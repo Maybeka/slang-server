@@ -218,11 +218,19 @@ std::optional<std::vector<lsp::LocationLink>> MethodScopeOverlay::defineImpl(
     if (!accepted || p.textDocument.uri != uri || !validForWork(config, ctx))
         return {};
     if (generalBody) {
-        if (!generalSite(p.position))
+        auto document = driver->getDocument(uri);
+        const auto at = toSourceLocation(document->getBuffer(), p.position, driver->sm);
+        if (!at || at->offset() < functionBegin || at->offset() >= bodyEnd)
+            return {};
+        // The body certificate also proves the unchanged prototype. Check the
+        // name as it was written in the selected occurrence, before any binding.
+        if (at->offset() < bodyBegin &&
+            (!functionNameRange || at->offset() < functionNameRange->start().offset() ||
+             at->offset() >= functionNameRange->end().offset()))
             return {};
         ensureGeneralBinding(config, ctx);
         ast::BodyQueryEvaluationGuard guard(bodyBlocked, bodyBlockedSyntax);
-        BodySourceProjection projection(driver->sm, driver->getDocument(uri)->getBuffer(),
+        BodySourceProjection projection(driver->sm, document->getBuffer(),
                                         miniAnalysis->getBuffer(), originalBodyEnd, bodyEnd,
                                         bodyBufferLimit,
                                         miniAnalysis->getShallowCompilation()->getBodyQueryRoots(),

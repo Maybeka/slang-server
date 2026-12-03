@@ -161,6 +161,7 @@ private:
                            size_t nextBodyEnd, size_t nextFunctionEnd, const lsp::RequestContext&,
                            DocumentEditTransaction& transaction);
     bool generalSite(const lsp::Position&) const;
+    std::optional<slang::SourceRange> functionNameRange;
     size_t functionBegin = 0, functionEnd = 0, bodyBegin = 0, bodyEnd = 0, localCount = 0;
     size_t originalBodyEnd = 0;
     std::vector<std::string> localDeclarations;

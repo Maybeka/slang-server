@@ -135,7 +135,10 @@ Each edit parses one method and binds new semantic objects against the retained
 original lexical scopes. The original member tables are never replaced or edited.
 Native completion classification, ordered candidate generation, deferred resolve
 and definition lookup operate on the detached body index. Definitions after the
-edited body receive projected current locations. Old local completion handles
+edited body receive projected current locations. A definition request on the
+edited method's unchanged declaration name can also use this index and keep the
+local body analysis active. Other header tokens use the full definition path.
+Old local completion handles
 cannot resolve to a later generation. This implementation retains one original
 semantic context in addition to the latest method; its memory cost must be included
 in measurements. It is no longer a DTO-only certificate.
