@@ -4821,10 +4821,18 @@ index 0000000000000000000000000000000000000000..c6206f30bb43542336634b1d225571eb
 +
 +} // namespace slang::analysis
 diff --git a/source/analysis/AnalysisScopeVisitor.h b/source/analysis/AnalysisScopeVisitor.h
-index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721f79cde69 100644
+index 3468a6543c590854d74ca80e0c47784d885d5dd4..e6221539e5bf555f089615b12b49441ace2e8790 100644
 --- a/source/analysis/AnalysisScopeVisitor.h
 +++ b/source/analysis/AnalysisScopeVisitor.h
-@@ -33,12 +33,31 @@ struct AnalysisScopeVisitor {
+@@ -13,6 +13,7 @@
+ #include "slang/ast/EvalContext.h"
+ #include "slang/diagnostics/AnalysisDiags.h"
+ #include "slang/diagnostics/GeneralDiags.h"
++#include "slang/syntax/AllSyntax.h"
+ #include "slang/util/TypeTraits.h"
+ 
+ namespace slang::analysis {
+@@ -33,12 +34,31 @@ struct AnalysisScopeVisitor {
      AnalysisManager& manager;
      AnalyzedScope& result;
      const AnalyzedProcedure* parentProcedure;
@@ -4858,7 +4866,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
  
      void visit(const InstanceSymbol& symbol) {
          if (symbol.body.flags.has(InstanceFlags::Uninstantiated))
-@@ -49,7 +68,7 @@ struct AnalysisScopeVisitor {
+@@ -49,7 +69,7 @@ struct AnalysisScopeVisitor {
          visitExprs(symbol);
  
          for (auto conn : symbol.getPortConnections())
@@ -4867,7 +4875,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
      }
  
      void visit(const CheckerInstanceSymbol& symbol) {
-@@ -64,7 +83,8 @@ struct AnalysisScopeVisitor {
+@@ -64,7 +84,8 @@ struct AnalysisScopeVisitor {
          for (auto& conn : symbol.getPortConnections()) {
              if (conn.formal.kind == SymbolKind::FormalArgument && conn.actual.index() == 0) {
                  if (auto expr = std::get<0>(conn.actual))
@@ -4877,7 +4885,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
              }
          }
      }
-@@ -76,7 +96,8 @@ struct AnalysisScopeVisitor {
+@@ -76,7 +97,8 @@ struct AnalysisScopeVisitor {
          for (auto expr : symbol.getPortConnections()) {
              if (expr->kind == ExpressionKind::Assignment) {
                  auto& assign = expr->as<AssignmentExpression>();
@@ -4887,7 +4895,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
              }
          }
      }
-@@ -116,13 +137,25 @@ struct AnalysisScopeVisitor {
+@@ -116,13 +138,25 @@ struct AnalysisScopeVisitor {
      template<typename T>
          requires(IsAnyOf<T, ProceduralBlockSymbol, ContinuousAssignSymbol>)
      void visit(const T& symbol) {
@@ -4914,7 +4922,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
          auto checkClassMethod = [&]() {
              // If this is a virtual method that overrides a base class method
              // it counts as used, since a call to the concrete base method may
-@@ -203,7 +236,7 @@ struct AnalysisScopeVisitor {
+@@ -203,7 +237,7 @@ struct AnalysisScopeVisitor {
  
              auto args = func->getArguments();
              if (args.size() == 1) {
@@ -4923,7 +4931,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
                  if (!drivers.empty()) {
                      auto& diag = context.addDiag(symbol, diag::NTResolveArgModify,
                                                   drivers[0]->getSourceRange());
-@@ -265,7 +298,7 @@ struct AnalysisScopeVisitor {
+@@ -265,7 +299,7 @@ struct AnalysisScopeVisitor {
              }
          }
          else if (symbol.kind == SymbolKind::ClockVar) {
@@ -4932,7 +4940,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
                                        symbol.as<ClockVarSymbol>());
          }
          else if (symbol.kind == SymbolKind::ClassProperty) {
-@@ -313,9 +346,13 @@ struct AnalysisScopeVisitor {
+@@ -313,9 +347,13 @@ struct AnalysisScopeVisitor {
          // of any of the enum values as a usage of the typedef itself
          // (since there's no good way otherwise to introduce enum values
          // without the typedef).
@@ -4949,7 +4957,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
                  if (auto valSyntax = val.getSyntax()) {
                      auto [valUsed, _] = isReferenced(*valSyntax);
                      if (valUsed)
-@@ -360,7 +397,7 @@ struct AnalysisScopeVisitor {
+@@ -360,7 +398,7 @@ struct AnalysisScopeVisitor {
      void visit(const PortSymbol& symbol) {
          checkShadow(symbol);
          visitExprs(symbol);
@@ -4958,7 +4966,26 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
      }
  
      void visit(const MultiPortSymbol& symbol) {
-@@ -428,11 +465,15 @@ private:
+@@ -386,9 +424,17 @@ struct AnalysisScopeVisitor {
+         visitMembers(symbol);
+     }
+ 
++    void visit(const CoverpointSymbol& symbol) {
++        // The expression can supply an implicit name without declaring a label.
++        if (auto* declaration = symbol.getSyntax();
++            declaration && declaration->as<syntax::CoverpointSyntax>().label)
++            checkShadow(symbol);
++        visitExprs(symbol);
++    }
++
+     template<typename T>
+         requires(IsAnyOf<T, EnumValueSymbol, InterfacePortSymbol, ModportSymbol, SpecparamSymbol,
+-                         PrimitiveSymbol, AssertionPortSymbol, CoverpointSymbol>)
++                         PrimitiveSymbol, AssertionPortSymbol>)
+     void visit(const T& symbol) {
+         // These just check for shadowing.
+         checkShadow(symbol);
+@@ -428,11 +474,15 @@ private:
              return;
  
          auto syntax = symbol.getSyntax();
@@ -4975,7 +5002,7 @@ index 3468a6543c590854d74ca80e0c47784d885d5dd4..9fdadd2437c2cf260111228c1c10b721
          auto portRef = symbol.getFirstPortBackref();
          if (portRef) {
              // This is a variable or net connected internally to a port.
-@@ -577,7 +618,47 @@ private:
+@@ -577,7 +627,47 @@ private:
      }
  
      std::pair<bool, bool> isReferenced(const syntax::SyntaxNode& node) const {
@@ -24288,7 +24315,7 @@ index 9b9c0dd9895938441404c19ae94afed6e940c742..d488498b68279e662589509b23eec40a
      auto& code = R"(
  int baz, bar, biz;
 diff --git a/tests/unittests/analysis/UnusedTests.cpp b/tests/unittests/analysis/UnusedTests.cpp
-index 49cf361c069275e94a3bd47ac08ffb18996a6c75..2a24aeff051c5cf395fb6434114e3be99857aecd 100644
+index 49cf361c069275e94a3bd47ac08ffb18996a6c75..cd9470664ce3253663d794c3458798bd70c77a70 100644
 --- a/tests/unittests/analysis/UnusedTests.cpp
 +++ b/tests/unittests/analysis/UnusedTests.cpp
 @@ -313,6 +313,40 @@ endmodule
@@ -24332,6 +24359,32 @@ index 49cf361c069275e94a3bd47ac08ffb18996a6c75..2a24aeff051c5cf395fb6434114e3be9
  TEST_CASE("Unused diagnostics cover the symbol name") {
      auto& text = R"(
  module m;
+@@ -1133,6 +1167,25 @@ endmodule
+     CHECK(diags[3].code == diag::ShadowValue);
+ }
+ 
++TEST_CASE("Only explicit coverpoint labels trigger shadowing warnings") {
++    const std::string text = R"(
++class C;
++    int a, b;
++    covergroup cg;
++        coverpoint a;
++        b: coverpoint b;
++    endgroup
++    function new();
++        cg = new();
++    endfunction
++endclass
++)";
++    Compilation compilation;
++    auto diags = analyzeShadow(text, compilation);
++    REQUIRE(diags.size() == 1);
++    CHECK(diags[0].code == diag::ShadowHierarchy);
++}
++
+ TEST_CASE("Shadowing false positives") {
+     auto& text = R"(
+ interface intf;
 diff --git a/tests/unittests/ast/ClassTests.cpp b/tests/unittests/ast/ClassTests.cpp
 index 2c874366000f50468d6aa3973954d5ce294d052e..4b6d35b29a79d7dd2e5235a7936ec1463f4232ab 100644
 --- a/tests/unittests/ast/ClassTests.cpp

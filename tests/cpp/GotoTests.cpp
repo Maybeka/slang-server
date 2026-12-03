@@ -238,12 +238,54 @@ endmodule
         auto hover = doc.getHoverAt(cursor.m_offset);
         REQUIRE(hover);
         CHECK(rfl::get<lsp::MarkupContent>(hover->contents).value.find(name) != std::string::npos);
+        if (name == std::string_view("sample")) {
+            const auto& content = rfl::get<lsp::MarkupContent>(hover->contents).value;
+            CHECK(content.find("**Built-in method** `sample` in `top.sample_group`") !=
+                  std::string::npos);
+            CHECK(content.find("function void sample(input int value)") != std::string::npos);
+        }
         CHECK(cursor.getDefinitions().empty());
         auto items = std::string_view(prefix).ends_with('.') ? cursor.getCompletions(".")
                                                              : cursor.getCompletions();
         CHECK(std::ranges::any_of(items,
                                   [&](const auto& item) { return item.m_item.label == name; }));
     }
+}
+
+TEST_CASE("Embedded covergroup references navigate to the covergroup declaration") {
+    ServerHarness server;
+    auto doc = server.openFile("embedded_covergroup.sv", R"(
+class A;
+    int a;
+    covergroup cg;
+        coverpoint a;
+    endgroup
+    function new();
+        cg = new();
+    endfunction
+endclass
+module test;
+    initial begin
+        automatic A a = new();
+        a.a = 1;
+        a.cg.sample();
+    end
+endmodule
+)");
+    CHECK(doc.getDiagnostics().empty());
+    auto declaration = doc.after("covergroup ").getPosition();
+    for (auto cursor : {doc.before("cg ="), doc.before("cg.sample")}) {
+        auto links = cursor.getDefinitions();
+        REQUIRE(links.size() == 1);
+        CHECK(links.front().targetSelectionRange.start == declaration);
+    }
+    auto sample = doc.after("cg.");
+    auto hover = doc.getHoverAt(sample.m_offset);
+    REQUIRE(hover);
+    const auto& content = rfl::get<lsp::MarkupContent>(hover->contents).value;
+    CHECK(content.find("**Built-in method** `sample` in `A::cg`") != std::string::npos);
+    CHECK(content.find("function void sample()") != std::string::npos);
+    CHECK(sample.getDefinitions().empty());
 }
 
 TEST_CASE("Nested array with clauses preserve the enclosing iterator and constraint context") {

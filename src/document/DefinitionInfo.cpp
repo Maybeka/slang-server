@@ -601,15 +601,31 @@ void renderSymbolValue(markup::Paragraph& infoPg, const ast::Symbol& symbol,
 void renderSymbolHeader(markup::Paragraph& infoPg, const ast::Symbol& symbol,
                         const SourceManager& sm, std::string_view kindOverride = {}) {
     // <Kind/Type> <Name> in <Scope>
+    auto* parent = symbol.getParentScope();
+    const bool covergroupMethod = symbol.kind == ast::SymbolKind::Subroutine && !symbol.getSyntax() &&
+                                  parent && parent->asSymbol().kind == ast::SymbolKind::CovergroupBody;
+    if (covergroupMethod)
+        kindOverride = "Built-in method";
     renderSymbolHeaderName(infoPg, symbol, kindOverride);
 
-    auto* parent = symbol.getParentScope();
     if (!parent) {
         infoPg.newLine();
         return;
     }
     auto& parentSym = parent->asSymbol();
     auto lexicalPath = bodyQueryLexicalPath(parentSym, sm);
+    const auto* covergroupScope = covergroupMethod ? parentSym.getParentScope() : nullptr;
+    if (covergroupScope && covergroupScope->asSymbol().name.empty()) {
+        // Embedded covergroup types are anonymous; the source declares the property name.
+        const auto* declaration = covergroupScope->asSymbol().getSyntax();
+        if (const auto* group = declaration ? declaration->as_if<syntax::CovergroupDeclarationSyntax>()
+                                            : nullptr;
+            group && !group->name.valueText().empty()) {
+            if (!lexicalPath.empty())
+                lexicalPath += "::";
+            lexicalPath += group->name.valueText();
+        }
+    }
     if (parentSym.isType()) {
         const auto& type = parentSym.as<ast::Type>();
         auto scope = type.getParentScope();

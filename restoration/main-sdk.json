@@ -277,7 +277,7 @@
     "source/analysis/AbstractFlowAnalysis.cpp": "790ff156820a66c1b76bd0199f14ad58dbbbddbd26ee5fb03b6121b137eea0b5",
     "source/analysis/AnalysisManager.cpp": "5c31001510dbb8446e7d83cddefa4eb166a4205612aae25c91eb2af7dd81d191",
     "source/analysis/AnalysisQueries.cpp": "87ded33b677b2c5b2696e0b6e7b21cbe7dc3519634bb8aa4cbafc0900ebe8c90",
-    "source/analysis/AnalysisScopeVisitor.h": "9488bc25f6bfd4099f0e305a20e03b456a809e105f607a537df2465af97a30a6",
+    "source/analysis/AnalysisScopeVisitor.h": "8021b3eed69a7ad3df96a9b4518a8931d5649c4c44d791feb894d4600fccb308",
     "source/analysis/AnalyzedAssertion.cpp": "f5d53b26a0706417dead12acdf99278ad6712e897be8d3bc69b80d137fbbfbfb",
     "source/analysis/AnalyzedProcedure.cpp": "ccc4392adf3795c1a82617418d862f847574bf0cf5218b5b70c3bded328ebeb8",
     "source/analysis/CaseDecisionDag.cpp": "722385e15b6520bf71920c5658493ae16ef76be64bd48bbaf7a3385d95f0d984",
@@ -501,7 +501,7 @@
     "tests/unittests/analysis/MultiAssignTests.cpp": "3b35d4317d02b758dadb87597449b87c12263f4efe26c27cf9e74966150ca973",
     "tests/unittests/analysis/PortAnalysisTests.cpp": "26001895c605b74cc0f3ff7c90695f27d5cb5fa6946be7d75d1d6bf2533fd44c",
     "tests/unittests/analysis/SensitivityTests.cpp": "0e9129616802fdd7b1cd792b568e04bc92ea214a179ea60cb6cfab90b195aa2e",
-    "tests/unittests/analysis/UnusedTests.cpp": "c1ff599676c9d5846886a4f1654dfe68eb809c063683e8bc46533f7af58b08ce",
+    "tests/unittests/analysis/UnusedTests.cpp": "199c3730af36bc48fc4cd051345cd622c20479193c08d9cae564d31a2ba14315",
     "tests/unittests/ast/AssertionTests.cpp": "115c1d2d2871596560a158c854417b3476f7ebca22a9c1d2e84c3ee84bf77cc6",
     "tests/unittests/ast/CheckerTests.cpp": "d6f018f3472bd3c827047b7b294bf57c4d5d65c1eba26b1eac374d34c628a6e6",
     "tests/unittests/ast/ClassTests.cpp": "07fd551f8e726a594b0dfa29457384cb1cfa74d6417a4feef8562d707646e531",
@@ -745,5 +745,5 @@
     "tools/tidy/tests/XilinxDoNotCareValuesTest.cpp": "ca43761c0273045d9b6815c78e253c51decf7216c316fa2baaefcf65079e446b"
   },
   "format": 1,
-  "patch_sha256": "48742dd0e06b6d17bcad1b0978c3388bd1816af1ad502b4b0c6b26268409e440"
+  "patch_sha256": "a1ec38329a212a27cc519945975ecb1270c2346ea612b54d34f5ea013e80ec2a"
 }
