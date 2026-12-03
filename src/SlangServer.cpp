@@ -109,7 +109,7 @@ void republishDriverDiagnostics(ServerDriver& driver) {
         auto found = driver.diagClient->renderedDiagnostics().find(uri);
         auto rendered = found == driver.diagClient->renderedDiagnostics().end()
                             ? std::vector<lsp::Diagnostic>{}
-                            : found->second;
+                            : found->second.values();
         driver.diagClient->replaceRendered(uri, std::move(rendered));
     }
     driver.diagClient->pushDiags();
@@ -662,6 +662,13 @@ void SlangServer::refreshContextFileWatches() {
                         .registerOptions = rfl::to_generic<rfl::UnderlyingEnums>(options)}}});
 }
 
+void SlangServer::discardActiveDiagnosticSnapshot() {
+    if (m_activeDiagnosticSnapshot) {
+        m_diagnosticProcess->cancel();
+        m_activeDiagnosticSnapshot.reset();
+    }
+}
+
 void SlangServer::setExplore() {
     // Clear any existing diagnostics and set mode to explore
     m_buildfile = std::nullopt;
@@ -671,6 +678,7 @@ void SlangServer::setExplore() {
     const auto workspacePath = m_workspaceFolder ? std::optional<std::string_view>(
                                                        m_workspaceFolder->uri.getPath())
                                                  : std::nullopt;
+    discardActiveDiagnosticSnapshot();
     m_driver = ServerDriver::createForExplore(m_indexer, m_client, m_config, workspacePath,
                                               m_driver.get());
     republishDriverDiagnostics(*m_driver);
@@ -710,6 +718,7 @@ std::monostate SlangServer::setTopLevel(const std::string& path) {
     m_buildfile = std::nullopt;
     m_topFile = topPath.string();
 
+    discardActiveDiagnosticSnapshot();
     m_driver = ServerDriver::createFromTop(m_indexer, m_client, m_config, URI::fromFile(topPath),
                                            workspacePath, m_driver.get());
     republishDriverDiagnostics(*m_driver);
@@ -740,6 +749,7 @@ std::monostate SlangServer::setBuildFile(const std::string& path) {
     const auto workspacePath = m_workspaceFolder ? std::optional<std::string_view>(
                                                        m_workspaceFolder->uri.getPath())
                                                  : std::nullopt;
+    discardActiveDiagnosticSnapshot();
     m_driver = ServerDriver::createFromFileLists(m_indexer, m_client, m_config,
                                                  std::vector<std::string>{path}, workspacePath,
                                                  m_driver.get());
@@ -757,6 +767,10 @@ std::vector<hier::InstanceSet> SlangServer::getScopesByModule(const std::monosta
         ERROR("No compilation available, cannot get scopes by module");
         return {};
     }
+    if (m_methodScope) {
+        if (auto result = m_methodScope->getScopesByModule(m_config, ctx))
+            return std::move(*result);
+    }
     return m_driver->comp->getScopesByModule(ctx);
 }
 
@@ -766,7 +780,12 @@ std::vector<hier::QualifiedInstance> SlangServer::getInstancesOfModule(
         ERROR("No compilation available, cannot get instances of module {}", moduleName);
         return {};
     }
-    auto instances = m_driver->comp->getInstancesOfModule(moduleName, ctx);
+    if (auto projected = m_driver->comp->getProjectedModuleInstances(moduleName, ctx)) {
+        if (projected->empty())
+            m_client.showError(fmt::format("Module {} not found", moduleName));
+        return std::move(*projected);
+    }
+    const auto& instances = m_driver->comp->getInstancesOfModule(moduleName, ctx);
     if (instances.empty()) {
         m_client.showError(fmt::format("Module {} not found", moduleName));
         return {};
@@ -781,6 +800,7 @@ std::vector<hier::QualifiedInstance> SlangServer::getInstancesOfModule(
 }
 
 bool SlangServer::expandMacros(ExpandMacroArgs args) {
+    m_driver->requireFixedScopeQueryCoordinates(URI::fromFile(args.src));
     auto doc = m_driver->getDocument(URI::fromFile(args.src));
 
     if (!doc) {
@@ -1053,6 +1073,7 @@ void SlangServer::onWaveformLoaded(const std::string& path) {
 
 std::optional<std::vector<lsp::CallHierarchyItem>> SlangServer::getDocPrepareCallHierarchy(
     const lsp::CallHierarchyPrepareParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     if (!m_driver->comp) {
         ERROR("No compilation available, cannot trace cones");
         return std::nullopt;
@@ -1175,6 +1196,7 @@ bool SlangServer::loadConfig(const Config& config, bool forceIndexing, bool requ
     m_config = config;
     m_cancelObsoleteDocumentQueries.store(config.experimentalMethodBodyQueries.value(),
                                           std::memory_order_relaxed);
+    discardActiveDiagnosticSnapshot();
     m_driver = std::move(newDriver);
     m_contextRetirement.admitInputs();
     m_contextRetirement.clearRequest();
@@ -1188,6 +1210,8 @@ bool SlangServer::loadConfig(const Config& config, bool forceIndexing, bool requ
     else if (!replacingDriver)
         m_driver->diagClient->pushDiags();
 
+    m_indexer.setReuseStandaloneSources(m_config.experimentalMethodScopeOverlay.value() ||
+                                        m_config.experimentalMethodBodyCertification.value());
     if (!m_config.indexGlobs.get().empty() || !m_config.excludeDirs.get().empty()) {
         // Deprecated config globs
         WARN("Using legacy indexGlobs or excludeDirs from config, please migrate to 'index' "
@@ -1631,6 +1655,7 @@ bool SlangServer::autoConfigure(const std::monostate&) {
 
 rfl::Variant<lsp::Definition, std::vector<lsp::DefinitionLink>, std::monostate> SlangServer::
     getDocDefinition(const lsp::DefinitionParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     recoverMethodInputs(ctx);
     ensureMethodScopeDriver();
     if (m_methodScope) {
@@ -1645,17 +1670,25 @@ rfl::Variant<lsp::Definition, std::vector<lsp::DefinitionLink>, std::monostate> 
         certifyMethodInputs(ctx);
         discardMethodScope();
     }
-    if (auto instance = m_driver->getDesignInstancePathAt(params.textDocument.uri, params.position,
-                                                          ctx)) {
-        activateInstance(
-            {
-                .hierPath = std::move(*instance),
-                .interactionSource = SlangLspClient::InteractionSource::editor,
-            },
-            ctx);
+    const auto doc = m_driver->getDocument(params.textDocument.uri);
+    auto analysis = doc ? doc->getQueryAnalysis(params.position, ctx) : nullptr;
+    if (analysis) {
+        if (const auto location = toSourceLocation(analysis->getBuffer(), params.position,
+                                                   m_driver->sm)) {
+            const auto* token = analysis->syntaxes.getNavigationTokenAt(*location);
+            if (auto instance = analysis->getDesignInstancePathAtToken(token)) {
+                analysis.reset();
+                activateInstance({.hierPath = std::move(*instance),
+                                  .interactionSource = SlangLspClient::InteractionSource::editor},
+                                 ctx);
+                // Activation can invalidate the old selection and its query view.
+                analysis = doc->getQueryAnalysis(params.position, ctx);
+            }
+        }
     }
 
-    auto info = m_driver->getDefinitionInfoAt(params.textDocument.uri, params.position, ctx);
+    auto info = m_driver->getDefinitionInfoAt(params.textDocument.uri, params.position, ctx,
+                                               std::move(analysis));
     ctx.throwIfCancelled("after definition lookup");
     if (m_client.capabilities.definitionLinksSupported)
         return info ? info->getDefinitionLspLinks() : std::vector<lsp::DefinitionLink>{};
@@ -1665,6 +1698,7 @@ rfl::Variant<lsp::Definition, std::vector<lsp::DefinitionLink>, std::monostate> 
 
 std::optional<lsp::Hover> SlangServer::getDocHover(const lsp::HoverParams& params,
                                                    lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     recoverMethodInputs(ctx);
     ensureMethodScopeDriver();
     if (m_methodScope) {
@@ -1679,6 +1713,7 @@ std::optional<lsp::Hover> SlangServer::getDocHover(const lsp::HoverParams& param
 
 std::optional<lsp::Hover> SlangServer::previewHover(const PreviewHoverArgs& args,
                                                     const lsp::RequestContext& ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(args.textDocument.uri);
     using View = Config::HoverConfig::MacroView;
     std::optional<View> view;
     if (args.macroView == "source")
@@ -1703,6 +1738,7 @@ std::optional<lsp::Hover> SlangServer::previewHover(const PreviewHoverArgs& args
 
 std::optional<std::vector<rfl::Variant<lsp::Command, lsp::CodeAction>>> SlangServer::
     getDocCodeAction(const lsp::CodeActionParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     auto results = m_driver->codeActions.getCodeActions(params, ctx);
     if (results.empty())
         return std::nullopt;
@@ -1711,6 +1747,7 @@ std::optional<std::vector<rfl::Variant<lsp::Command, lsp::CodeAction>>> SlangSer
 
 std::optional<std::vector<lsp::DocumentLink>> SlangServer::getDocDocumentLink(
     const lsp::DocumentLinkParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     auto doc = m_driver->getDocument(params.textDocument.uri);
     if (!doc) {
         return std::nullopt;
@@ -1721,6 +1758,7 @@ std::optional<std::vector<lsp::DocumentLink>> SlangServer::getDocDocumentLink(
 rfl::Variant<std::vector<lsp::SymbolInformation>, std::vector<lsp::DocumentSymbol>, std::monostate>
 SlangServer::getDocDocumentSymbol(const lsp::DocumentSymbolParams& params,
                                   lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     auto doc = m_driver->getDocument(params.textDocument.uri);
     if (doc) {
         return doc->getSymbols(ctx);
@@ -1731,6 +1769,7 @@ SlangServer::getDocDocumentSymbol(const lsp::DocumentSymbolParams& params,
 
 std::optional<std::vector<lsp::DocumentHighlight>> SlangServer::getDocDocumentHighlight(
     const lsp::DocumentHighlightParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     return m_driver->getDocDocumentHighlight(params.textDocument.uri, params.position, ctx);
 }
 
@@ -1773,9 +1812,11 @@ void SlangServer::certifyMethodInputs(const lsp::RequestContext& ctx) {
     if (m_methodScope && m_config.experimentalMethodBodyCertification.value()) {
         // Native consumers, including deferred save indexing, must first admit
         // the complete current inputs of a provisional local body.
-        if (m_methodScope->observedInputChange() || !m_methodScope->valid(m_config, ctx)) {
-            m_methodInputReloadPending = true;
+        const auto admission = m_methodScope->admitNativeInputs(m_config, ctx);
+        if (admission != MethodScopeOverlay::NativeAdmission::KeepOverlay)
             discardMethodScope();
+        if (admission == MethodScopeOverlay::NativeAdmission::ReloadInputs) {
+            m_methodInputReloadPending = true;
             recoverMethodInputs(ctx);
         }
     }
@@ -1812,11 +1853,12 @@ void SlangServer::certifyFrozenInputs(const lsp::RequestContext* ctx) {
         if (ctx)
             ctx->throwIfCancelled("during frozen input certification");
     };
-    auto reason = m_driver->frozenInputWitnessFailure(checkCancelled);
+    slang::SourceManager::RecordedLookupProof lookupProof;
+    auto reason = m_driver->frozenInputWitnessFailure(checkCancelled, ctx ? &lookupProof : nullptr);
     if (!reason || reason->starts_with("source context cannot")) {
         m_driver->setFrozenWitnessFailure(reason);
         if (!reason && ctx)
-            m_driver->noteSuccessfulFrozenInputWitness(*ctx);
+            m_driver->noteSuccessfulFrozenInputWitness(*ctx, lookupProof);
         return; // Discard composed views too before returning to native parsing.
     }
     m_frozenContextReason = *reason;
@@ -1841,13 +1883,14 @@ void SlangServer::certifyFrozenInputs(const lsp::RequestContext* ctx) {
     if (!(layersChanged ? loadConfig(false, true) : loadConfig(m_config, false, false, true, true)))
         throw lsp::RequestFailed("Changed frozen inputs could not be reloaded: " + *reason);
     ++m_frozenContextReloads;
-    if (auto failure = m_driver->frozenInputWitnessFailure(checkCancelled)) {
+    if (auto failure = m_driver->frozenInputWitnessFailure(checkCancelled,
+                                                          ctx ? &lookupProof : nullptr)) {
         m_driver->setFrozenWitnessFailure(failure);
         if (!failure->starts_with("source context cannot"))
             throw lsp::RequestFailed("Frozen inputs changed during reload; retry: " + *failure);
     }
     else if (ctx)
-        m_driver->noteSuccessfulFrozenInputWitness(*ctx);
+        m_driver->noteSuccessfulFrozenInputWitness(*ctx, lookupProof);
 }
 
 void SlangServer::onForegroundComplete() {
@@ -1875,7 +1918,7 @@ void SlangServer::onForegroundComplete() {
     phases.mark("foreground-file-watches");
     if (m_activeDiagnosticSnapshot &&
         (!m_driver || (certifiedLocal && !m_driver->hasPendingDiagnostics()) ||
-         !m_driver->isDiagnosticSnapshotCurrent(*m_activeDiagnosticSnapshot))) {
+         m_driver->shouldCancelDiagnosticSnapshot(*m_activeDiagnosticSnapshot))) {
         m_diagnosticProcess->cancel();
         m_activeDiagnosticSnapshot.reset();
     }
@@ -1929,9 +1972,7 @@ void SlangServer::runBackgroundWork(const lsp::RequestContext& ctx) {
         return;
     if (retirementIsOnlyBackgroundWork() && m_contextRetry.remaining().count())
         return;
-    if (m_contextRetirement.awaitsInputs()) {
-        admitRetirementInputs(ctx);
-    }
+    auto inputWitnessScope = ctx.backgroundInputWitnessScope();
     recoverMethodInputs(ctx);
     ctx.throwIfCancelled("before frozen input certification");
     certifyFrozenInputs(&ctx);
@@ -1960,9 +2001,10 @@ void SlangServer::runBackgroundWork(const lsp::RequestContext& ctx) {
             m_client.showWarning("Diagnostics are running sequentially: " + std::string(reason));
         }
     };
+    ServerDriver::SequentialDiagnosticInputs sequential;
     auto runPending = [&] {
         try {
-            m_driver->runPendingDiagnostics(ctx);
+            m_driver->runPendingDiagnostics(ctx, &sequential);
         }
         catch (const slang::SourceManager::FastCwdContextError& error) {
             reportFastCwdFailure(error);
@@ -1973,42 +2015,35 @@ void SlangServer::runBackgroundWork(const lsp::RequestContext& ctx) {
         m_diagnosticWake->ready.exchange(false);
         if (auto result = m_diagnosticProcess->takeResult()) {
             if (m_activeDiagnosticSnapshot && result->jobId == m_diagnosticJobId &&
-                result->generation == m_activeDiagnosticSnapshot->diagnosticGeneration &&
-                m_driver->isDiagnosticSnapshotCurrent(*m_activeDiagnosticSnapshot)) {
-                if (result->error.empty()) {
-                    auto output = rfl::json::read<DiagnosticJobOutput, rfl::UnderlyingEnums>(
-                        result->output);
-                    if (output) {
-                        // Retain the snapshot until commit succeeds; cancellation
-                        // cannot lose the only pending complete result.
-                        try {
-                            m_driver->commitDiagnosticSnapshot(*m_activeDiagnosticSnapshot,
-                                                               std::move(output).value(), ctx);
-                            m_activeDiagnosticSnapshot.reset();
-                            if (!m_diagnosticFallbackReason.empty()) {
-                                m_diagnosticFallbackReason.clear();
-                                m_client.showInfo("Package diagnostics are isolated again");
-                            }
-                            return;
-                        }
-                        catch (const slang::SourceManager::FastCwdContextError& error) {
-                            reportFastCwdFailure(error);
-                            throw;
-                        }
-                        catch (const std::exception& error) {
-                            result->error = error.what();
-                        }
-                    }
-                    else
-                        result->error = output.error().what();
+                result->generation == m_activeDiagnosticSnapshot->diagnosticGeneration) {
+                using Outcome = ServerDriver::DiagnosticSnapshotOutcome;
+                Outcome outcome;
+                try {
+                    outcome =
+                        m_driver->finishDiagnosticSnapshot(*m_activeDiagnosticSnapshot, *result, ctx);
                 }
-                ctx.error("Isolated diagnostics unavailable for this generation: {}. Using "
-                          "sequential diagnostics.",
-                          result->error);
-                reportFallback(result->error);
-                m_activeDiagnosticSnapshot.reset();
-                runPending();
-                return;
+                catch (const slang::SourceManager::FastCwdContextError& error) {
+                    reportFastCwdFailure(error);
+                    throw;
+                }
+                if (outcome == Outcome::Published) {
+                    m_activeDiagnosticSnapshot.reset();
+                    if (!m_diagnosticFallbackReason.empty()) {
+                        m_diagnosticFallbackReason.clear();
+                        m_client.showInfo("Package diagnostics are isolated again");
+                    }
+                    return;
+                }
+                if (outcome == Outcome::Failed) {
+                    ctx.error("Isolated diagnostics unavailable for this generation: {}. Using "
+                              "sequential diagnostics.",
+                              result->error);
+                    reportFallback(result->error);
+                    sequential = std::move(m_activeDiagnosticSnapshot->sequential);
+                    m_activeDiagnosticSnapshot.reset();
+                    runPending();
+                    return;
+                }
             }
             m_activeDiagnosticSnapshot.reset();
         }
@@ -2023,26 +2058,25 @@ void SlangServer::runBackgroundWork(const lsp::RequestContext& ctx) {
     certifyMethodInputs(ctx);
     if (!m_diagnosticExecutable.empty()) {
         try {
-            if (!m_diagnosticProcess) {
-                auto state = m_diagnosticWake;
-                auto wake = backgroundWakeCallback();
-                m_diagnosticProcess = std::make_unique<isolated_diagnostics::DiagnosticProcess>(
-                    m_diagnosticExecutable, isolated_diagnostics::Limits{}, [state, wake] {
-                        state->ready.store(true);
-                        wake();
-                    });
-            }
             ensureMethodScopeDriver();
             auto snapshot = m_methodScope ? m_methodScope->diagnostics(m_config, ctx)
                                           : std::optional<ServerDriver::DiagnosticSnapshot>{};
             if (!snapshot) {
                 if (m_methodScope && !m_methodScope->isBodyQuery())
                     discardMethodScope();
-                snapshot = m_driver->captureDiagnosticSnapshot(ctx);
+                snapshot = m_driver->captureDiagnosticSnapshot(ctx, &sequential, true);
             }
             if (snapshot) {
+                if (!m_diagnosticProcess) {
+                    auto state = m_diagnosticWake;
+                    auto wake = backgroundWakeCallback();
+                    m_diagnosticProcess = std::make_unique<isolated_diagnostics::DiagnosticProcess>(
+                        m_diagnosticExecutable, isolated_diagnostics::Limits{}, [state, wake] {
+                            state->ready.store(true);
+                            wake();
+                        });
+                }
                 auto metadata = snapshot->metadata;
-                auto input = snapshot->input;
                 isolated_diagnostics::Job job;
                 job.generation = snapshot->diagnosticGeneration;
                 job.jobId = ++m_diagnosticJobId;
@@ -2051,11 +2085,13 @@ void SlangServer::runBackgroundWork(const lsp::RequestContext& ctx) {
                         return tree.frozenPrefix.has_value();
                     }))
                     job.sessionKey = m_driver->completions.getCompletionEpoch();
-                job.encode = [metadata = std::move(metadata), input] {
-                    return encodeDiagnosticJob(metadata, *input);
+                job.encode = [metadata = std::move(metadata), input = std::move(snapshot->input),
+                              replacement = std::exchange(snapshot->sourceReplacement, {})]() mutable {
+                    return prepareDiagnosticJob(metadata, std::move(input), std::move(replacement));
                 };
                 if (!m_diagnosticProcess->submit(std::move(job)))
                     throw std::runtime_error("diagnostic helper is stopped");
+                snapshot->sequential = std::move(sequential);
                 m_activeDiagnosticSnapshot = std::move(snapshot);
                 ctx.info("Submitted isolated diagnostic snapshot job {}", m_diagnosticJobId);
                 return;
@@ -2080,6 +2116,9 @@ void SlangServer::runBackgroundWork(const lsp::RequestContext& ctx) {
 
 void SlangServer::onDocDidOpen(const lsp::DidOpenTextDocumentParams& params) {
     if (m_contextRetirement.awaitsInputs()) {
+        if (m_driver->retainFixedScopeOpen(params.textDocument.uri, params.textDocument.text,
+                                           params.textDocument.version))
+            return;
         m_driver->deferDocumentOpen(params);
         return;
     }
@@ -2092,6 +2131,8 @@ void SlangServer::onDocDidOpen(const lsp::DidOpenTextDocumentParams& params) {
 
 void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
                                  lsp::RequestContext ctx) {
+    if (m_driver->retainFixedScopeChanges(params))
+        return;
     if (m_contextRetirement.awaitsInputs()) {
         m_driver->deferDocumentChanges(params);
         m_contextRetirement.request();
@@ -2122,10 +2163,15 @@ void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
                 else {
                     auto& edit = rfl::get<lsp::TextDocumentContentChangePartial>(
                         params.contentChanges[0]);
-                    auto loc = toSourceLocation(doc->getBuffer(), edit.range.start, m_driver->sm);
+                    const auto& start = edit.range.start;
+                    const bool utf8 = m_client.capabilities.utf8Positions;
+                    auto loc = m_driver->sm.getSourceLocation(doc->getBuffer(), start.line + 1,
+                                                              utf8 ? start.character + 1 : 1);
                     if (!loc)
                         throw std::runtime_error("invalid edit location");
                     offset = loc->offset();
+                    if (!utf8)
+                        offset += utf16ColumnToByte(doc->getText().substr(offset), start.character);
                 }
                 m_methodScope = std::make_unique<MethodScopeOverlay>(*m_driver, m_config,
                                                                      params.textDocument.uri,
@@ -2151,7 +2197,7 @@ void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
                 discardMethodScope();
             if (transaction.canSynchronize())
                 transaction.synchronize([&] {
-                    m_driver->onDocDidChange(params, {});
+                    m_driver->onDocDidChange(params, {}, &transaction);
                 }); // Cancellation never drops text synchronization.
             if (m_config.experimentalCooperativeAnalysis.value())
                 maybeRetireParsedContext(); // Cancelled notifications still count toward the limit.
@@ -2166,14 +2212,17 @@ void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
                 throw; // Text may already be committed: never replay an incremental range.
         }
     }
-    transaction.synchronize([&] { m_driver->onDocDidChange(params, ctx); });
+    transaction.synchronize([&] { m_driver->onDocDidChange(params, ctx, &transaction); });
     recoverMethodInputs(ctx);
     // Seed a replacement with the latest unsaved text. Rebuilding before this
     // notification would parse the previous version and immediately invalidate it.
     maybeRetireParsedContext();
 }
 
-void SlangServer::onDocDidSave(const lsp::DidSaveTextDocumentParams& params) {
+void SlangServer::onDocDidSave(const lsp::DidSaveTextDocumentParams& params,
+                             lsp::RequestContext ctx) {
+    if (m_driver->retainFixedScopeSave(params))
+        return;
     if (m_contextRetirement.awaitsInputs()) {
         m_driver->deferDocumentSave(params);
         return;
@@ -2202,7 +2251,7 @@ void SlangServer::onDocDidSave(const lsp::DidSaveTextDocumentParams& params) {
         }
     }
 
-    m_driver->onDocDidSave(*doc);
+    m_driver->onDocDidSave(*doc, bool(ctx));
 }
 
 void SlangServer::onDocDidClose(const lsp::DidCloseTextDocumentParams& params) {
@@ -2351,6 +2400,7 @@ SlangServer::getWorkspaceSymbol(const lsp::WorkspaceSymbolParams& params) {
 
 rfl::Variant<std::vector<lsp::CompletionItem>, lsp::CompletionList, std::monostate> SlangServer::
     getDocCompletion(const lsp::CompletionParams& params, lsp::RequestContext requestCtx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     recoverMethodInputs(requestCtx);
     ensureMethodScopeDriver();
     if (m_methodScope) {
@@ -2442,6 +2492,7 @@ lsp::CompletionItem SlangServer::getCompletionItemResolve(const lsp::CompletionI
 
 std::optional<std::vector<lsp::InlayHint>> SlangServer::getDocInlayHint(
     const lsp::InlayHintParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     auto doc = m_driver->getDocument(params.textDocument.uri);
     if (!doc) {
         return {};
@@ -2454,6 +2505,7 @@ std::optional<std::vector<lsp::InlayHint>> SlangServer::getDocInlayHint(
 
 std::optional<std::vector<lsp::CodeLens>> SlangServer::getDocCodeLens(
     const lsp::CodeLensParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     auto doc = m_driver->getDocument(params.textDocument.uri);
     if (!doc) {
         return std::nullopt;
@@ -2532,26 +2584,15 @@ std::optional<std::vector<lsp::CodeLens>> SlangServer::getDocCodeLens(
             continue;
         }
 
-        const auto& instances = m_driver->comp->getInstancesOfModule(moduleName, ctx);
-        if (instances.empty()) {
-            continue;
-        }
-
-        // Module isn't reachable from the active build.
-        auto* activeInstance = m_driver->comp->getActiveInstanceSymbol(moduleName);
+        auto [instancePaths, activeInstance] = m_driver->comp->getModuleInstancePaths(moduleName, ctx);
         if (!activeInstance) {
             continue;
         }
 
-        std::vector<std::string> instancePaths;
-        instancePaths.reserve(instances.size());
-        for (auto* instance : instances)
-            instancePaths.push_back(instance->getHierarchicalPath());
-
         auto range = toRange(nameToken.location(), m_driver->sm, nameToken.rawText().size());
         auto title = fmt::format("{} ({})", activeInstance->getHierarchicalPath(),
-                                 instances.size());
-        auto selectCommand = instances.size() == 1
+                                 instancePaths.size());
+        auto selectCommand = instancePaths.size() == 1
                                  ? lsp::Command{
                                        .title = title,
                                        .tooltip = "Show active instance in hierarchy",
@@ -2612,6 +2653,7 @@ std::optional<std::vector<lsp::CodeLens>> SlangServer::getDocCodeLens(
 
 std::optional<std::vector<lsp::Location>> SlangServer::getDocReferences(
     const lsp::ReferenceParams& params, lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     auto references = m_driver->getDocReferences(params.textDocument.uri, params.position,
                                                  params.context.includeDeclaration, ctx);
     auto doc = m_driver->getDocument(params.textDocument.uri);
@@ -2622,6 +2664,7 @@ std::optional<std::vector<lsp::Location>> SlangServer::getDocReferences(
 
 std::optional<lsp::WorkspaceEdit> SlangServer::getDocRename(const lsp::RenameParams& params,
                                                             lsp::RequestContext ctx) {
+    m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     return m_driver->getDocRename(params.textDocument.uri, params.position, params.newName, ctx);
 }
 

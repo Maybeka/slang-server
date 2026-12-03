@@ -15,7 +15,17 @@ class RpcError(AssertionError):
 
 
 class Client:
-    def __init__(self, binary, root, extra_env=None):
+    def __init__(self, binary, root, extra_env=None, *, test_mode=True):
+        environment = dict(os.environ)
+        if test_mode:
+            environment["SLANG_SERVER_TESTS"] = "YES"
+        else:
+            environment.pop("SLANG_SERVER_TESTS", None)
+        for name, value in (extra_env or {}).items():
+            if value is None:
+                environment.pop(name, None)
+            else:
+                environment[name] = value
         self.stderr = open(root / "server.stderr", "wb")
         self.process = subprocess.Popen(
             [str(binary)],
@@ -23,7 +33,7 @@ class Client:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=self.stderr,
-            env={**os.environ, "SLANG_SERVER_TESTS": "YES", **(extra_env or {})},
+            env=environment,
         )
         self.messages = queue.Queue()
         self.pending = []

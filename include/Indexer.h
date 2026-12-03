@@ -39,6 +39,7 @@ struct Indexer {
 
     // Configure threading
     void setNumThreads(uint32_t numThreads) { numThreads_ = numThreads; }
+    void setReuseStandaloneSources(bool enabled);
 
     //////////////////////////////////////////
     // Updating interface
@@ -178,6 +179,8 @@ private:
 
     struct IndexedPath {
         const std::filesystem::path* path = nullptr;
+        // Only the standalone parser records the exact bytes behind its entry.
+        std::shared_ptr<const std::string> standaloneSource;
         slang::SmallVector<GlobalSymbol> symbols;
         slang::SmallVector<std::string> macros;
         slang::SmallVector<std::string> referencedSymbols;
@@ -284,6 +287,7 @@ private:
 
     // Threading - uses reader-writer lock pattern
     uint32_t numThreads_ = 0;
+    bool reuseStandaloneSources_ = false;
     uint64_t revision_ = 0;
     mutable std::shared_mutex indexMutex_;
     mutable std::condition_variable_any indexingCondition_;

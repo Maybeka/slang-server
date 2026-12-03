@@ -3,6 +3,7 @@
 
 #include "utils/ServerHarness.h"
 #include <algorithm>
+#include <catch2/generators/catch_generators.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -249,4 +250,320 @@ endmodule
     auto active = server.getActiveInstance("leaf");
     REQUIRE(active);
     CHECK(active->instPath == "top.leaf8");
+}
+
+TEST_CASE("Background diagnostics preserve the last sole instance across unsaved edits",
+          "[background][lifecycle]") {
+    struct Harness : ServerHarness {
+        using ServerHarness::ServerHarness;
+        using SlangServer::runBackgroundWork;
+    };
+    Harness server("active_instance_hover");
+    REQUIRE(server.loadConfig(Config{.experimentalCooperativeAnalysis = true}));
+    server.setBuildFile("design.f");
+    auto top = server.openFile("top.sv");
+    const auto& uri = top.doc->getURI();
+
+    auto analyze = [&](int version, const std::string& declarations) {
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = version, .uri = uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+                "module top;\n" + declarations + "endmodule\n"}}});
+        REQUIRE(server.m_driver->hasPendingDiagnostics());
+        lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+        bool publishedFullModel = false;
+        ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+            if (phase == "before full-model publication")
+                publishedFullModel = true;
+        });
+        server.runBackgroundWork(ctx);
+        REQUIRE(publishedFullModel);
+        REQUIRE_FALSE(server.m_driver->hasPendingDiagnostics());
+        REQUIRE(server.client.diagnosticVersions.at(uri) == version);
+    };
+
+    analyze(2, "leaf a();\n");
+    analyze(3, "leaf b();\n");
+    analyze(4, "leaf a();\nleaf b();\n");
+
+    auto active = server.getActiveInstance("leaf");
+    REQUIRE(active);
+    CHECK(active->instPath == "top.b");
+}
+
+TEST_CASE("First configured hierarchy uses projection only with cooperative analysis",
+          "[projection]") {
+    const bool cooperative = GENERATE(false, true);
+    ServerHarness server("active_instance_hover");
+    REQUIRE(server.loadConfig(Config{.experimentalCooperativeAnalysis = cooperative}));
+    server.setBuildFile("design.f");
+
+    lsp::RequestContext ctx("slang/instancesOfModule", std::nullopt);
+    bool projected = false;
+    ctx.setCheckpointObserverForTesting([&](std::string_view checkpoint) {
+        if (checkpoint == "during projected module path collection")
+            projected = true;
+    });
+    const auto paths = server.getInstancesOfModule("leaf", ctx);
+    REQUIRE(paths.size() == 2);
+    CHECK(paths[0].instPath == "top.leaf8");
+    CHECK(paths[1].instPath == "top.leaf16");
+    CHECK(projected == cooperative);
+}
+
+TEST_CASE("First definition and hover keep current overrides in a request-only view",
+          "[projection]") {
+    ServerHarness server("active_instance_hover");
+    REQUIRE(server.loadConfig(Config{.experimentalCooperativeAnalysis = true}));
+    server.setBuildFile("design.f");
+    auto leaf = server.openFile("leaf.sv");
+    REQUIRE(server.setActiveInstance("top.leaf16"));
+
+    const bool hierarchicalBind = GENERATE(false, true);
+    std::string edited = R"(
+module leaf #(parameter int WIDTH = 1, parameter bit ENABLED = 0) ();
+    localparam int CURRENT_WIDTH = WIDTH + 2;
+endmodule
+module extra #(parameter int EXTRA_WIDTH = 5) ();
+endmodule
+)";
+    if (hierarchicalBind)
+        edited += "bind top.leaf8 extra aux();\n";
+    else
+        edited += "bind leaf extra aux();\n";
+    const auto& uri = leaf.doc->getURI();
+    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+        .textDocument = {.version = 2, .uri = uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{edited}}});
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+    REQUIRE_FALSE(leaf.doc->hasAnalysis());
+
+    const lsp::Position widthUse{2, 36};
+    const auto destination = server.getDocDefinition(lsp::DefinitionParams{
+        .textDocument = {.uri = uri}, .position = widthUse});
+    const auto& definition = rfl::get<lsp::Definition>(destination);
+    const auto& locations = rfl::get<std::vector<lsp::Location>>(definition);
+    REQUIRE(locations.size() == 1);
+    CHECK(locations.front().uri == uri);
+    CHECK(locations.front().range.start == lsp::Position{1, 28});
+    CHECK(leaf.doc->hasAnalysis() == hierarchicalBind);
+
+    const lsp::Position width{2, 19};
+    lsp::RequestContext ctx("textDocument/hover", std::nullopt);
+    size_t rebuiltViews = 0;
+    ctx.setCheckpointObserverForTesting([&](std::string_view step) {
+        rebuiltViews += step == "before analysis construction";
+    });
+    auto atWidthUse = server.m_driver->getDocHover(uri, widthUse, ctx);
+    REQUIRE(atWidthUse);
+    CHECK(rfl::get<lsp::MarkupContent>(atWidthUse->contents).value.find("Value: `16`") !=
+          std::string::npos);
+    CHECK(rebuiltViews == 0);
+    CHECK(leaf.doc->hasAnalysis() == hierarchicalBind);
+
+    auto analysis = leaf.doc->getQueryAnalysis(width, ctx);
+    CHECK(analysis->getShallowCompilation()->isRequestScoped() == !hierarchicalBind);
+    CHECK(leaf.doc->hasAnalysis() == hierarchicalBind);
+    auto scoped = server.m_driver->getDocHover(uri, width, ctx, {}, analysis);
+    REQUIRE(scoped);
+    CHECK(rfl::get<lsp::MarkupContent>(scoped->contents).value.find("Value: `18`") !=
+          std::string::npos);
+
+    auto other = server.m_driver->getDocHover(uri, lsp::Position{4, 31}, ctx);
+    REQUIRE(other);
+    CHECK(rfl::get<lsp::MarkupContent>(other->contents).value.find("Value: `5`") !=
+          std::string::npos);
+    auto complete = server.m_driver->getDocHover(uri, width, ctx, {}, leaf.doc->getAnalysis(ctx));
+    REQUIRE(complete);
+    CHECK(rfl::get<lsp::MarkupContent>(scoped->contents).value ==
+          rfl::get<lsp::MarkupContent>(complete->contents).value);
+    auto fullDefinition = server.m_driver->getDefinitionInfoAt(uri, widthUse, ctx);
+    REQUIRE(fullDefinition);
+    CHECK(rfl::json::write(locations) == rfl::json::write(fullDefinition->getDefinitionLspLocs()));
+    REQUIRE(server.setActiveInstance("top.leaf8"));
+    auto newSelection = server.m_driver->getDocHover(uri, widthUse, ctx);
+    REQUIRE(newSelection);
+    CHECK(rfl::get<lsp::MarkupContent>(newSelection->contents).value.find("Value: `8`") !=
+          std::string::npos);
+}
+
+TEST_CASE("First scoped definition resolves the declaration after activating the instance",
+          "[projection]") {
+    ServerHarness server("active_instance_hover");
+    REQUIRE(server.loadConfig(Config{.experimentalCooperativeAnalysis = true}));
+    server.setBuildFile("design.f");
+    auto top = server.openFile("top.sv");
+    auto leaf = server.openFile("leaf.sv");
+    REQUIRE(server.setActiveInstance("top.leaf16"));
+
+    const auto& uri = top.doc->getURI();
+    std::string edited(top.doc->getText());
+    edited.pop_back(); // The retained source buffer includes its terminator.
+    edited += '\n';
+    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+        .textDocument = {.version = 2, .uri = uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{edited}}});
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+    REQUIRE_FALSE(top.doc->hasAnalysis());
+
+    lsp::RequestContext ctx("textDocument/definition", std::nullopt);
+    size_t projections = 0;
+    ctx.setCheckpointObserverForTesting([&](std::string_view name) {
+        if (name == "during query projection syntax validation")
+            ++projections;
+    });
+    const auto destination = server.getDocDefinition(lsp::DefinitionParams{
+        .textDocument = {.uri = uri}, .position = {1, 13}}, ctx);
+    const auto& locations = rfl::get<std::vector<lsp::Location>>(
+        rfl::get<lsp::Definition>(destination));
+    REQUIRE(locations.size() == 1);
+    CHECK(locations.front().uri == leaf.doc->getURI());
+    CHECK(locations.front().range.start == leaf.before("WIDTH").getPosition());
+    REQUIRE_FALSE(server.client.m_activeInstanceChanges.empty());
+    CHECK(server.client.m_activeInstanceChanges.back().hierPath == "top.leaf8");
+    CHECK(projections > 0);
+    REQUIRE(server.getActiveInstance("leaf"));
+    CHECK(server.getActiveInstance("leaf")->instPath == "top.leaf8");
+}
+
+TEST_CASE("Completed design queries skip unrelated modules in the same source", "[projection]") {
+    struct Harness : ServerHarness {
+        using ServerHarness::ServerHarness;
+        using SlangServer::runBackgroundWork;
+    };
+    Harness server("active_instance_hover");
+    REQUIRE(server.loadConfig(Config{.experimentalCooperativeAnalysis = true}));
+    server.setBuildFile("design.f");
+    auto leaf = server.openFile("leaf.sv");
+    REQUIRE(server.setActiveInstance("top.leaf16"));
+    const auto& uri = leaf.doc->getURI();
+    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+        .textDocument = {.version = 2, .uri = uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{R"(
+module leaf #(parameter int WIDTH = 1, parameter bit ENABLED = 0) ();
+    localparam int CURRENT_WIDTH = WIDTH + 2;
+endmodule
+module extra #(parameter int EXTRA_WIDTH = 5) ();
+endmodule
+bind leaf extra aux();
+)"}}});
+    const lsp::Position widthUse{2, 36};
+    const lsp::DefinitionParams query{.textDocument = {.uri = uri}, .position = widthUse};
+    const auto before = server.getDocDefinition(query);
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+    server.runBackgroundWork(lsp::RequestContext("background/diagnostics", std::nullopt));
+    REQUIRE_FALSE(server.m_driver->hasPendingDiagnostics());
+    REQUIRE(server.client.diagnosticVersions.at(uri) == 2);
+    REQUIRE_FALSE(leaf.doc->hasAnalysis());
+
+    lsp::RequestContext ctx("textDocument/definition", std::nullopt);
+    size_t fullIndexes = 0;
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        fullIndexes += phase == "during full-model instance indexing";
+    });
+    const auto after = server.getDocDefinition(query, ctx);
+    const auto& locations = rfl::get<std::vector<lsp::Location>>(
+        rfl::get<lsp::Definition>(after));
+    REQUIRE(locations.size() == 1);
+    CHECK(locations.front().uri == uri);
+    CHECK(locations.front().range.start == lsp::Position{1, 28});
+    CHECK(rfl::json::write(before) == rfl::json::write(after));
+    CHECK(fullIndexes == 0);
+    CHECK_FALSE(leaf.doc->hasAnalysis());
+    auto selected = server.m_driver->getDocHover(uri, widthUse, ctx);
+    REQUIRE(selected);
+    CHECK(rfl::get<lsp::MarkupContent>(selected->contents).value.find("Value: `16`") !=
+          std::string::npos);
+
+    auto other = server.m_driver->getDocHover(uri, lsp::Position{4, 31}, ctx);
+    REQUIRE(other);
+    CHECK(rfl::get<lsp::MarkupContent>(other->contents).value.find("Value: `5`") !=
+          std::string::npos);
+    REQUIRE(server.setActiveInstance("top.leaf8"));
+    auto newSelection = server.m_driver->getDocHover(uri, widthUse, ctx);
+    REQUIRE(newSelection);
+    CHECK(rfl::get<lsp::MarkupContent>(newSelection->contents).value.find("Value: `8`") !=
+          std::string::npos);
+}
+
+TEST_CASE("Projected instance publication and code lenses retry cancelled work", "[projection]") {
+    struct Harness : ServerHarness {
+        using ServerHarness::ServerHarness;
+        using SlangServer::runBackgroundWork;
+    };
+    Harness server("active_instance_hover");
+    REQUIRE(server.loadConfig(Config{.experimentalCooperativeAnalysis = true}));
+    server.setBuildFile("design.f");
+    auto top = server.openFile("top.sv");
+    auto leaf = server.openFile("leaf.sv");
+    const auto uri = top.doc->getURI();
+    const lsp::CodeLensParams request{.textDocument = {leaf.doc->getURI()}};
+
+    auto edit = [&](int version, const std::string& instances) {
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = version, .uri = uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+                "module top;\n" + instances + "endmodule\n"}}});
+        REQUIRE(server.m_driver->hasPendingDiagnostics());
+    };
+    auto background = [&] {
+        lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+        bool projected = false;
+        ctx.setCheckpointObserverForTesting([&](std::string_view checkpoint) {
+            if (checkpoint == "during projected active selection")
+                projected = true;
+        });
+        server.runBackgroundWork(ctx);
+        REQUIRE(projected);
+        REQUIRE_FALSE(server.m_driver->hasPendingDiagnostics());
+    };
+
+    edit(2, "leaf cancelled();\nleaf other();\n");
+    const auto published = server.client.diagnosticPublications.size();
+    lsp::RequestContext cancelModel("background/diagnostics", std::nullopt);
+    cancelModel.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "during projected hierarchy publication")
+            cancelModel.cancel();
+    });
+    REQUIRE_THROWS_AS(server.runBackgroundWork(cancelModel), lsp::RequestCancelled);
+    CHECK(server.client.diagnosticPublications.size() == published);
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+
+    edit(3, "leaf a();\nleaf unfinished;\n");
+    background();
+    REQUIRE(server.client.diagnosticVersions.at(uri) == 3);
+    REQUIRE_FALSE(top.getDiagnostics().empty());
+    lsp::RequestContext activeQuery("slang/activeInstance", std::nullopt);
+    activeQuery.setCheckpointObserverForTesting([&](std::string_view phase) {
+        CHECK(phase != "during projected module path collection");
+        CHECK(phase != "during full-model instance indexing");
+    });
+    const auto active = server.getActiveInstance("leaf", activeQuery);
+    REQUIRE(active);
+    CHECK(active->instPath == "top.a");
+    lsp::RequestContext cancelQuery("textDocument/codeLens", std::nullopt);
+    cancelQuery.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "during projected module path collection")
+            cancelQuery.cancel();
+    });
+    REQUIRE_THROWS_AS(server.getDocCodeLens(request, cancelQuery), lsp::RequestCancelled);
+    auto lenses = server.getDocCodeLens(request);
+    REQUIRE(lenses);
+    REQUIRE_FALSE(lenses->empty());
+    auto paths = server.getInstancesOfModule("leaf");
+    REQUIRE(paths.size() == 2);
+    CHECK(paths[0].instPath == "top.a");
+    CHECK(paths[1].instPath == "top.unfinished");
+
+    edit(4, "leaf b();\nleaf a();\n");
+    background();
+    REQUIRE(server.client.diagnosticVersions.at(uri) == 4);
+    CHECK(top.getDiagnostics().empty());
+    paths = server.getInstancesOfModule("leaf");
+    REQUIRE(paths.size() == 2);
+    CHECK(paths[0].instPath == "top.b");
+    CHECK(paths[1].instPath == "top.a");
+    auto finalLenses = server.getDocCodeLens(request);
+    REQUIRE(finalLenses);
+    CHECK(finalLenses->size() == lenses->size());
 }

@@ -35,9 +35,21 @@ TEST_CASE("A declined local candidate leaves native text application available",
           "[document-edit-transaction]") {
     DocumentEditTransaction transaction;
     std::string text = "abcd";
+    const slang::BufferID source(1, "edit preview source");
+    const std::vector<lsp::TextDocumentContentChangeEvent> changes{
+        lsp::TextDocumentContentChangePartial{.range = {{0, 1}, {0, 2}}, .text = "XY"}};
+    CHECK(transaction.preview(source, std::string_view("abcd\0", 5), changes, true) ==
+          "aXYcd");
+    CHECK_FALSE(transaction.preparedBuffer(source));
     CHECK_THROWS_AS(transaction.commitOverlay(), std::logic_error);
     REQUIRE(transaction.canSynchronize());
-    transaction.synchronize([&] { text.replace(1, 1, "XY"); });
+    transaction.synchronize([&] {
+        CHECK_FALSE(transaction.preparedBuffer(slang::BufferID(2, "different source")));
+        auto* prepared = transaction.preparedBuffer(source);
+        REQUIRE(prepared);
+        REQUIRE(prepared->back() == '\0');
+        text.assign(prepared->data(), prepared->size() - 1);
+    });
     CHECK(transaction.state() == DocumentEditTransaction::State::TextApplied);
     transaction.commitOverlay();
     CHECK_FALSE(transaction.canSynchronize());

@@ -41,6 +41,8 @@ public:
     ~MethodScopeOverlay();
     bool belongsTo(const ServerDriver&) const;
     bool valid(const Config&, const lsp::RequestContext&) const;
+    enum class NativeAdmission { KeepOverlay, DiscardOverlay, ReloadInputs };
+    NativeAdmission admitNativeInputs(const Config&, const lsp::RequestContext&) const;
     /// The transaction forbids replay once native synchronization has started.
     bool apply(const lsp::DidChangeTextDocumentParams&, const Config&, const lsp::RequestContext&,
                DocumentEditTransaction& transaction, bool deferBinding = false);
@@ -63,6 +65,8 @@ public:
     }
     bool publishLocalDiagnostics(const Config&, const lsp::RequestContext&,
                                  bool deferTransport = false);
+    std::optional<std::vector<hier::InstanceSet>> getScopesByModule(
+        const Config&, const lsp::RequestContext&);
     uint64_t localDiagnosticUpdates() const;
     std::pair<uint64_t, uint64_t> localDiagnosticProcedureCounts() const;
     std::pair<uint64_t, uint64_t> localDiagnosticRenderingCounts() const;
@@ -92,7 +96,6 @@ private:
         SlangDoc* document;
         uint32_t buffer;
         int version;
-        std::string text;
     };
     struct ResolvedSource {
         std::shared_ptr<slang::syntax::SyntaxTree> tree;
@@ -101,13 +104,17 @@ private:
         std::shared_ptr<SlangDoc> document;
     };
     ResolvedSource resolveSource(const Config&, const lsp::RequestContext&, UvmPhaseTrace&);
+    void captureFixedPackageNamespace(slang::BufferID, std::vector<slang::BufferID>&,
+                                      const lsp::RequestContext&);
     void captureWitnesses(const Config&, slang::ast::Compilation&, slang::BufferID,
                           const lsp::RequestContext&, UvmPhaseTrace&);
     ServerDriver* driver;
     mutable bool inputChanged = false;
     LocalDiagnosticSession localDiagnostics;
     bool optimizedCertification(const Config&) const;
-    bool validContext(const Config&, const lsp::RequestContext&) const;
+    bool hasExternalBodyDependents() const;
+    bool validContext(const Config&) const;
+    bool validateInputs(const Config&, const lsp::RequestContext&) const;
     bool validForWork(const Config&, const lsp::RequestContext&) const;
     std::optional<std::vector<lsp::CompletionItem>> completeImpl(const lsp::CompletionParams&,
                                                                  const Config&,
@@ -115,6 +122,12 @@ private:
     std::optional<std::vector<lsp::LocationLink>> defineImpl(const lsp::DefinitionParams&,
                                                              const Config&,
                                                              const lsp::RequestContext&);
+    std::optional<std::optional<lsp::Hover>> hoverFixedProvider(
+        const URI&, const lsp::Position&, const lsp::RequestContext&,
+        std::optional<Config::HoverConfig::MacroView>);
+    std::optional<std::optional<lsp::Hover>> hoverIndependentPackage(
+        const URI&, const lsp::Position&, const Config&, const lsp::RequestContext&,
+        std::optional<Config::HoverConfig::MacroView>);
     std::optional<std::optional<lsp::Hover>> hoverImpl(
         const URI&, const lsp::Position&, const Config&, const lsp::RequestContext&,
         std::optional<Config::HoverConfig::MacroView>);
@@ -141,10 +154,10 @@ private:
     std::unique_ptr<slang::BumpAllocator> macroArena;
     std::vector<const slang::syntax::DefineDirectiveSyntax*> bodyMacros;
     bool generalApply(const lsp::DidChangeTextDocumentParams&, const Config&,
-                      const lsp::RequestContext&, DocumentEditTransaction&, std::string next,
+                      const lsp::RequestContext&, DocumentEditTransaction&, std::string_view next,
                       size_t nextBodyEnd, size_t nextFunctionEnd, bool bindOnly = false);
     void ensureGeneralBinding(const Config&, const lsp::RequestContext&);
-    void commitGeneralText(const lsp::DidChangeTextDocumentParams&, std::string next,
+    void commitGeneralText(const lsp::DidChangeTextDocumentParams&, std::string_view next,
                            size_t nextBodyEnd, size_t nextFunctionEnd, const lsp::RequestContext&,
                            DocumentEditTransaction& transaction);
     bool generalSite(const lsp::Position&) const;
@@ -153,6 +166,7 @@ private:
     std::vector<std::string> localDeclarations;
     uint32_t originalBuffer = 0, currentBuffer = 0;
     int version = 0;
+    std::optional<int> publishedLocalVersion;
     uint64_t accepted = 0, inputRevision = 0, indexRevision = 0;
     uint64_t renewals = 0;
     uint32_t certificateEdits = 0;
@@ -190,12 +204,13 @@ private:
     std::unique_ptr<slang::SourceManager> miniManager;
     std::shared_ptr<slang::syntax::SyntaxTree> miniTree;
     std::shared_ptr<ShallowAnalysis> miniAnalysis;
+    std::weak_ptr<TrustedUvmLibrary> fixedPackageNamespace;
 
     static std::optional<std::string> read(const std::string&, bool fastPath = false,
                                            const lsp::RequestContext& ctx = {});
     static bool readMatches(const std::string&, const std::optional<std::string>&, bool fastPath,
                             const lsp::RequestContext&);
-    static std::string plain(const SlangDoc&);
+    static std::string_view plain(const SlangDoc&);
     static void require(bool, const char*);
     const DTO& completion(size_t context, size_t index) const;
     const Site* site(const lsp::Position&) const;

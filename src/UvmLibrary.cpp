@@ -22,6 +22,7 @@
 #include "slang/driver/SourceLoader.h"
 #include "slang/parsing/ParserMetadata.h"
 #include "slang/syntax/AllSyntax.h"
+#include "slang/util/OS.h"
 
 namespace server {
 namespace fs = std::filesystem;
@@ -72,7 +73,8 @@ bool ServerDriver::uvmConfigurationError(std::string_view message, bool requireV
     return false;
 }
 
-bool ServerDriver::configureUvmLibrary(const fs::path& base, bool requireValidConfig) {
+bool ServerDriver::configureUvmLibrary(const fs::path& base, bool requireValidConfig,
+                                       std::span<const fs::path> uvmEditorPaths) {
     if (!m_config.uvm.value())
         return true;
     const auto& config = *m_config.uvm.value();
@@ -218,9 +220,31 @@ bool ServerDriver::configureUvmLibrary(const fs::path& base, bool requireValidCo
             }
             if (retained && retained->uvmParseTree && retained->preparseKey == m_uvmPreparseKey) {
                 m_uvmPreparseDependencies = retained->preparseDependencies;
-                m_uvmProjectCacheHit = !shipped;
+                m_uvmEditorSyntax = retained->editorSyntax;
+                m_uvmProjectCacheHit = !shipped && !m_uvmEditorSyntax;
                 driver.precompiledUvm = syntax::SyntaxTree::sharedPrefixView(retained->uvmParseTree,
                                                                              sm, &parseOptions);
+            }
+            else if (std::ranges::any_of(uvmEditorPaths, [&](const fs::path& path) {
+                const auto editor = sm.readSource(path);
+                if (!editor)
+                    return false;
+                SmallVector<char> disk;
+                return OS::readFile(path, disk) ||
+                       std::string_view(disk.data(), disk.size()) != editor->data;
+            })) {
+                if (shipped)
+                    throw std::runtime_error("the shipped default UVM archive is immutable; "
+                                             "configure uvm.sourceDirectory to rebuild edited UVM");
+                const auto start = Clock::now();
+                auto source = sm.readSource(entry, nullptr, 0);
+                if (!source)
+                    throw std::runtime_error(source.error().message());
+                // The rebuild seeded the editor overlays in this manager. Keep
+                // their parse in memory; a later server must start from disk bytes.
+                driver.precompiledUvm = syntax::SyntaxTree::fromBuffer(*source, sm, parseOptions);
+                m_uvmParseMs = elapsed(start);
+                m_uvmEditorSyntax = true;
             }
             else {
                 auto load = [&](const fs::path& path, std::string_view expected) {
@@ -376,6 +400,11 @@ bool ServerDriver::prepareTrustedUvmLibrary() {
         m_trustedUvmReason = "trusted semantic reuse requires explicit uvm inputs";
         return false;
     }
+    const auto maxMiB = m_config.uvmSemanticBudgetMiB();
+    if (maxMiB && (!*maxMiB || *maxMiB > 1024)) {
+        m_trustedUvmReason = "uvm.semanticMaxMiB is zero or outside 1..1024; using native analysis";
+        return false;
+    }
     std::shared_ptr<syntax::SyntaxTree> prefix = driver.precompiledUvm;
     for (auto& tree : driver.syntaxTrees) {
         if (prefix)
@@ -411,6 +440,20 @@ bool ServerDriver::prepareTrustedUvmLibrary() {
             return false;
         }
     }
+    const auto budget = maxMiB ? std::optional<size_t>(size_t(*maxMiB) * 1024 * 1024)
+                               : std::nullopt;
+    const auto syntaxBytes = prefix->getRetainedSyntaxBytes();
+    size_t sourceBytes = 0;
+    if (budget) {
+        // The retained syntax and its source bytes are already part of the
+        // charge. If they cannot fit, no isolated semantic bind can succeed.
+        if (syntaxBytes <= *budget)
+            sourceBytes = prefix->getRetainedSourceBytes();
+        if (syntaxBytes > *budget || sourceBytes > *budget - syntaxBytes) {
+            m_trustedUvmReason = "UVM syntax exceeds semanticMaxMiB; using native analysis";
+            return false;
+        }
+    }
     auto compilationOptions = options.getOrDefault<ast::CompilationOptions>();
     compilationOptions.flags |= ast::CompilationFlags::PackageAnalysis;
     compilationOptions.topModules.clear();
@@ -422,11 +465,11 @@ bool ServerDriver::prepareTrustedUvmLibrary() {
         m_trustedUvmReason = "isolated UVM semantic preparation has errors; using native analysis";
         return false;
     }
-    const auto maxMiB = m_config.uvmSemanticBudgetMiB();
-    const size_t charged = compilation->getTotalBytesAllocated() +
-                           prefix->getRetainedSyntaxBytes() + prefix->getRetainedSourceBytes() +
+    if (!budget)
+        sourceBytes = prefix->getRetainedSourceBytes();
+    const size_t charged = compilation->getTotalBytesAllocated() + syntaxBytes + sourceBytes +
                            sm.getSourceLocationTableBytes() + sm.getMemoryUsage();
-    if (maxMiB && (!*maxMiB || *maxMiB > 1024 || charged > size_t(*maxMiB) * 1024 * 1024)) {
+    if (budget && charged > *budget) {
         m_trustedUvmReason = "UVM semantic owner exceeds semanticMaxMiB; using native analysis";
         return false;
     }
@@ -442,6 +485,7 @@ bool ServerDriver::prepareTrustedUvmLibrary() {
     m_trustedUvm->preparseDependencies = m_uvmPreparseDependencies;
     m_trustedUvm->parseCachePath = m_uvmParseCachePath;
     m_trustedUvm->preparseKey = m_uvmPreparseKey;
+    m_trustedUvm->editorSyntax = m_uvmEditorSyntax;
     for (auto id : prefix->getSourceBufferIds()) {
         const auto& path = sm.getFullPath(id);
         if (!path.empty())
@@ -465,40 +509,64 @@ bool ServerDriver::isTrustedUvmSource(const fs::path& path) const {
 
 std::optional<ServerDriver::PackageIncludeContext> ServerDriver::trustedLibrarySourceContext(
     const URI& uri) const {
+    auto fixed = fixedProviderSourceContext(uri);
+    if (!fixed || !hasCompatibleTrustedNamespace())
+        return std::nullopt;
+    return fixed;
+}
+
+void ServerDriver::requireUnchangedFixedScopeOverlays() const {
+    if (!m_trustedScopes)
+        return;
+    const auto generation = m_trustedScopes->generation;
+    const auto revision = m_snapshotRevision;
+    if (m_fixedScopeOverlayWitness &&
+        m_fixedScopeOverlayWitness->libraryGeneration == generation &&
+        m_fixedScopeOverlayWitness->inputRevision == revision)
+        return;
+
     // The fixed-dependency contract avoids filesystem authentication. An explicit
     // editor modification is nevertheless visible and must not receive stale
-    // matching-version consumer diagnostics. Rebuilding preserves these overlays.
-    if (m_trustedScopes) {
-        for (const auto& openUri : m_openDocs) {
-            auto document = docs.find(openUri);
-            if (document == docs.end())
-                continue;
-            auto current = document->second->getBuffer();
-            const auto& path = sm.getFullPath(current);
-            if (!isTrustedScopeSource(path))
-                continue;
-            for (const auto& fixedTree : m_trustedScopes->compilation->getSyntaxTrees())
-              for (auto fixed : fixedTree->getSourceBufferIds()) {
+    // matching-version consumer diagnostics. Each editor input revision needs
+    // this check once, even when queries, replay and retirement all use it.
+    for (const auto& openUri : m_openDocs) {
+        const auto document = docs.find(openUri);
+        if (document == docs.end())
+            continue;
+        const auto& doc = *document->second;
+        const auto current = doc.getBuffer();
+        if (current == doc.m_checkedTrustedScopeOverlay && sm.isLatestData(current))
+            continue;
+        const auto& path = sm.getFullPath(current);
+        if (isTrustedScopeSource(path)) {
+            const auto currentText = sm.getSourceText(current);
+            for (const auto& fixedTree : m_trustedScopes->compilation->getSyntaxTrees()) {
                 const auto& fixedSources = fixedTree->sourceManager();
-                if (fixedSources.getFullPath(fixed) == path &&
-                    sm.getSourceText(current) != fixedSources.getSourceText(fixed))
-                    throw lsp::RequestFailed("Fixed scope source was edited; run "
-                                             "slang.rebuildScopeLibrary to rebuild its "
-                                             "semantic generation: " +
-                                             path.string());
-              }
+                for (auto fixed : fixedTree->getSourceBufferIds()) {
+                    if (fixedSources.getFullPath(fixed) != path)
+                        continue;
+                    const auto fixedText = fixedSources.getSourceText(fixed);
+                    if (currentText.data() != fixedText.data() && currentText != fixedText)
+                        throw lsp::RequestFailed("Fixed scope source was edited; run "
+                                                 "slang.rebuildScopeLibrary to rebuild its "
+                                                 "semantic generation: " +
+                                                 path.string());
+                }
+            }
         }
+        doc.m_checkedTrustedScopeOverlay = current;
     }
+    m_fixedScopeOverlayWitness = FixedScopeOverlayWitness{generation, revision};
+}
+
+std::optional<ServerDriver::PackageIncludeContext> ServerDriver::fixedProviderSourceContext(
+    const URI& uri) const {
+    requireUnchangedFixedScopeOverlays();
     if (!isTrustedUvmSource(uri.getPath()) && !isTrustedScopeSource(uri.getPath()))
         return std::nullopt;
     if (m_trustedScopes && m_trustedScopes->nativeRemainderFiles.contains(
             std::filesystem::path(uri.getPath()).lexically_normal().generic_string()))
         return std::nullopt; // Private projected trees omit native remainder scopes.
-    // Even an unchanged provider query must observe namespace conflicts in the
-    // current configured unit. Returning its private owner would otherwise bypass
-    // native ambiguity checks and expose a stale package binding in exploration.
-    if (!hasCompatibleTrustedNamespace())
-        return std::nullopt;
     const auto& tree = isTrustedScopeSource(uri.getPath())
                            ? m_trustedScopes->compilation->getSyntaxTrees().front()
                        : m_trustedUvm ? m_trustedUvm->compilation->getSyntaxTrees().front()

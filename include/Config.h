@@ -9,6 +9,7 @@
 #include "rfl/Deprecated.hpp"
 #include "rfl/Description.hpp"
 #include "rfl/config.hpp"
+#include <limits>
 #include <map>
 #include <optional>
 #include <rfl/Result.hpp>
@@ -230,7 +231,7 @@ struct Config {
 
     rfl::Description<
         "Experimental authenticated syntax-prefix reuse for configured single-unit inputs. "
-        "Default off. Requires cooperative analysis and prepared fixed scope semantics. "
+        "Default off. Requires cooperative analysis and a frozen source or prepared scope. "
         "The server checks preceding mutable roots and includes before reusing their syntax. "
         "Semantic reuse follows the frozenSources selection.", bool>
         experimentalSyntaxPrefixCache = false;
@@ -263,13 +264,18 @@ struct Config {
                          "caching.",
                          std::vector<std::string>>
             instances;
-        rfl::Description<"Optional retention limit in MiB (0 to 512). Defaults to 256 for "
-                         "experimentalFrozenSources and to unlimited for semantic reuse. "
+        rfl::Description<"Optional retention limit in MiB (0 to 512). Omit for unlimited "
+                         "retention. Zero disables retention. "
                          "Oversized entries use ordinary analysis. This is not a process RSS limit.",
                          std::optional<uint32_t>>
             maxMiB;
 
-        uint32_t syntaxBudgetMiB() const { return maxMiB.value().value_or(256); }
+        bool syntaxBudgetValid() const { return maxMiB.value().value_or(0) <= 512; }
+        size_t syntaxBudgetBytes() const {
+            if (!maxMiB.value())
+                return std::numeric_limits<size_t>::max();
+            return syntaxBudgetValid() ? size_t(*maxMiB.value()) * 1024 * 1024 : 0;
+        }
     };
     rfl::Description<"Frozen source selections and cache budget. Does not enable the experiment.",
                      std::optional<FrozenSourcesConfig>>

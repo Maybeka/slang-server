@@ -117,7 +117,8 @@ void prepareUvmPrefix(std::shared_ptr<syntax::SyntaxTree>& prefix, const SourceB
 std::shared_ptr<syntax::SyntaxTree> cachedUvmTree(std::shared_ptr<syntax::SyntaxTree>& prefix,
                                                   std::span<const SourceBuffer> buffers,
                                                   SourceManager& sm, const Bag& options,
-                                                  bool trustedSemantics = false) {
+                                                  bool trustedSemantics,
+                                                  std::optional<std::string>& refusal) {
     if (buffers.size() < 2)
         throw std::runtime_error("multiple ordered roots required");
     prepareUvmPrefix(prefix, buffers[0], sm, options);
@@ -126,10 +127,24 @@ std::shared_ptr<syntax::SyntaxTree> cachedUvmTree(std::shared_ptr<syntax::Syntax
     pp.predefines.clear();
     suffixOptions.set(pp);
     auto suffix = syntax::SyntaxTree::afterCachedPrefix(prefix, buffers.subspan(1), suffixOptions);
-    if (!trustedSemantics)
-        validateUvmMacroEnvironment(*prefix, *suffix);
+    if (!trustedSemantics) {
+        try {
+            validateUvmMacroEnvironment(*prefix, *suffix);
+        }
+        catch (const std::runtime_error& error) {
+            // The suffix used ordinary preprocessing. Its exact syntax is
+            // also the native result when the extra UVM macro contract fails.
+            refusal = error.what();
+        }
+    }
+    if (refusal) {
+        auto nativeOptions = prefix->options();
+        nativeOptions.insertOrGet<parsing::PreprocessorOptions>().captureUvmPrefix = false;
+        return syntax::SyntaxTree::withCachedPrefixOwnedSuffix(prefix, std::move(suffix),
+                                                               nativeOptions);
+    }
     cacheTrace("prefix-reused");
-    return syntax::SyntaxTree::withCachedPrefix(prefix, suffix);
+    return syntax::SyntaxTree::withCachedPrefixOwnedSuffix(prefix, std::move(suffix));
 }
 } // namespace
 
@@ -303,7 +318,7 @@ void SlangDoc::adoptNativeCompilationUnit(const SlangDoc& unit) {
     m_tree = unit.m_tree;
     replaceCompletionSourceBuffer(m_buffer, unit.m_buffer, m_completionTextIdentity);
     m_options = unit.m_options;
-    m_analysis.reset();
+    invalidateAnalysis();
 }
 
 std::shared_ptr<SlangDoc> SlangDoc::open(ServerDriver& driver, const URI& uri) {
@@ -314,8 +329,8 @@ std::shared_ptr<SlangDoc> SlangDoc::open(ServerDriver& driver, const URI& uri) {
 }
 
 std::optional<std::vector<std::shared_ptr<SlangDoc>>>
-SlangDoc::getNativeDesignCompilationUnits(const lsp::RequestContext& ctx) {
-    return m_driver.getNativeDesignCompilationUnits(ctx);
+SlangDoc::getNativeDesignCompilationUnits(const lsp::RequestContext& ctx, bool& cachedTreesValidated) {
+    return m_driver.getNativeDesignCompilationUnits(ctx, cachedTreesValidated);
 }
 
 const std::string_view SlangDoc::getText() const {
@@ -348,12 +363,16 @@ std::shared_ptr<syntax::SyntaxTree> SlangDoc::getSyntaxTree(const lsp::RequestCo
                                                             bool syntaxOnly) {
     auto cwdPhase = m_sourceManager.beginFastCwdPhase();
     ctx.throwIfCancelled("before syntax tree");
-    if (isNativeCompilationUnit())
-        m_driver.refreshNativeCompilationUnit(*this, ctx);
+    bool nativeSyntaxCurrent = false;
+    if (isNativeCompilationUnit()) {
+        ctx.checkpoint("before native compilation-unit syntax lookup");
+        nativeSyntaxCurrent = m_driver.refreshNativeCompilationUnit(*this, ctx);
+    }
     if (m_includeCompilation && m_driver.isPackageContextDeferred(m_uri)) {
         m_includeCompilation.reset();
         m_tree.reset();
-        m_analysis.reset();
+        invalidateAnalysis();
+        nativeSyntaxCurrent = false;
     }
     if (!isNativeCompilationUnit() && !m_driver.isPackageContextDeferred(m_uri) &&
         !m_driver.hasConfiguredCompilationInputs() && !m_driver.hasSourceContextHints() &&
@@ -368,7 +387,7 @@ std::shared_ptr<syntax::SyntaxTree> SlangDoc::getSyntaxTree(const lsp::RequestCo
             auto tree = compilation->getSyntaxTree();
             if (m_includeCompilation != compilation || m_tree != tree ||
                 m_buffer.id != context.buffer) {
-                m_analysis.reset();
+                invalidateAnalysis();
                 m_tree = tree;
                 replaceCompletionSourceBuffer(
                     m_buffer,
@@ -385,10 +404,10 @@ std::shared_ptr<syntax::SyntaxTree> SlangDoc::getSyntaxTree(const lsp::RequestCo
         if (m_includeCompilation) {
             m_includeCompilation.reset();
             m_tree.reset();
-            m_analysis.reset();
+            invalidateAnalysis();
         }
     }
-    if (!m_tree || !hasValidBuffers(m_sourceManager, m_tree)) {
+    if (!nativeSyntaxCurrent && !hasValidBuffers(m_sourceManager, m_tree)) {
         if (requiresNativeReplay())
             throw std::runtime_error("Native compilation unit requires SourceLoader replay to "
                                      "preserve preprocessing context");
@@ -406,6 +425,7 @@ std::shared_ptr<syntax::SyntaxTree> SlangDoc::getSyntaxTree(const lsp::RequestCo
             parseRequest.apply(parseOptions);
             std::vector<SourceBuffer> buffers;
             buffers.reserve(unit.rootPaths.size());
+            const std::filesystem::path documentPath(m_uri.getPath());
             for (size_t i = 0; i < unit.rootPaths.size(); ++i) {
                 ctx.throwIfCancelled("before compilation-unit root");
                 auto buffer = m_sourceManager.readSource(unit.rootPaths[i], unit.library,
@@ -415,27 +435,49 @@ std::shared_ptr<syntax::SyntaxTree> SlangDoc::getSyntaxTree(const lsp::RequestCo
                         fmt::format("Cannot reload compilation-unit root {}: {}",
                                     unit.rootPaths[i].string(), buffer.error().message()));
                 buffers.push_back(*buffer);
-                if (unit.rootPaths[i] == std::filesystem::path(m_uri.getPath()))
+                if (unit.rootPaths[i] == documentPath)
                     replaceCompletionSourceBuffer(m_buffer, *buffer, m_completionTextIdentity);
             }
             std::shared_ptr<syntax::SyntaxTree> tree;
+            bool nativeArchiveParse = false;
             tree = m_driver.resumeScopeLibrary(unit.rootPaths, buffers, parseOptions,
-                                               unit.requiresNativeReplay, ctx);
+                                               unit.requiresNativeReplay, ctx,
+                                               /*frozenFallback=*/false, &nativeArchiveParse);
             if (!tree && m_driver.isFrozenSourcesEnabled())
                 tree = m_driver.resumeFrozenSources(unit.rootPaths, buffers, parseOptions,
-                                                    unit.requiresNativeReplay);
-            if (!tree && m_driver.isUvmPrefixCacheEnabled() && !m_uvmPrefixDisabled) {
+                                                    unit.requiresNativeReplay, m_tree.get(), ctx);
+            const bool allowUvmPrefix = m_driver.isUvmPrefixCacheEnabled() && !m_uvmPrefixDisabled;
+            const auto* archive = parseOptions.get<syntax::PrecompiledUvmSyntax>();
+            const bool nativeArchive =
+                allowUvmPrefix && archive && archive->tree &&
+                buffers.size() > 1 && &archive->tree->sourceManager() == &m_sourceManager &&
+                unit.rootPaths.front() ==
+                    (archive->entry.empty() ? archive->root / "uvm_pkg.sv" : archive->entry) &&
+                // The native archive parser removes every occurrence of its entry.
+                // Preserve the optional custom parse's root order for a repeated entry.
+                (archive->forbidSourceParsing ||
+                 std::ranges::count(unit.rootPaths, unit.rootPaths.front()) == 1);
+            const bool trustedUvm = bool(m_driver.options.get<TrustedUvmImport>());
+            auto declineUvmPrefix = [&](const char* reason) {
+                m_uvmPrefixTree.reset();
+                m_uvmPrefixDisabled = true;
+                cacheTrace(reason);
+            };
+            if (!tree && allowUvmPrefix && !nativeArchive) {
                 try {
+                    std::optional<std::string> refusal;
                     tree = cachedUvmTree(m_uvmPrefixTree, buffers, m_sourceManager, parseOptions,
-                                         bool(m_driver.options.get<TrustedUvmImport>()));
+                                         trustedUvm, refusal);
+                    if (refusal) {
+                        declineUvmPrefix(refusal->c_str());
+                        cacheTrace("native-prefix-result");
+                    }
                 }
                 catch (const lsp::RequestCancelled&) {
                     throw;
                 }
                 catch (const std::exception& error) {
-                    m_uvmPrefixTree.reset();
-                    m_uvmPrefixDisabled = true;
-                    cacheTrace(error.what());
+                    declineUvmPrefix(error.what());
                 }
             }
             if (!tree) {
@@ -450,6 +492,20 @@ std::shared_ptr<syntax::SyntaxTree> SlangDoc::getSyntaxTree(const lsp::RequestCo
                 }
                 else
                     tree = syntax::SyntaxTree::fromBuffers(buffers, m_sourceManager, parseOptions);
+                nativeArchiveParse = nativeArchive;
+            }
+            if (nativeArchive && nativeArchiveParse) {
+                // A macro refusal disables optional UVM prefix consumers. The
+                // completed native tree remains available to bind.
+                cacheTrace("archive-native-parse");
+                try {
+                    if (!trustedUvm)
+                        validateUvmMacroEnvironment(*archive->tree, *tree, true);
+                    cacheTrace("prefix-reused");
+                }
+                catch (const std::exception& error) {
+                    declineUvmPrefix(error.what());
+                }
             }
             tree->isLibraryUnit = unit.isLibraryUnit;
             m_tree = std::move(tree);
@@ -479,16 +535,17 @@ std::shared_ptr<syntax::SyntaxTree> SlangDoc::getSyntaxTree(const lsp::RequestCo
 }
 
 void SlangDoc::releaseSemanticCaches() {
-    m_analysis.reset();
+    invalidateAnalysis();
     m_includeCompilation.reset();
 }
 
-bool SlangDoc::releaseUnborrowedDesignAnalysis() {
+void SlangDoc::releaseUnborrowedDesignAnalysis() {
     if (!m_analysis || m_analysis.use_count() != 1 ||
         !m_analysis->getShallowCompilation()->hasActiveDesign())
-        return false;
+        return;
+    if (m_version)
+        m_releasedDesignAnalysisTree = m_analysis->getSyntaxTree();
     m_analysis.reset();
-    return true;
 }
 
 SlangDoc::AnalysisInputs SlangDoc::getAnalysisInputs(const lsp::RequestContext& ctx) {
@@ -564,12 +621,13 @@ std::shared_ptr<ShallowAnalysis> SlangDoc::refreshAnalysis(const lsp::RequestCon
 }
 
 std::shared_ptr<ShallowAnalysis> SlangDoc::buildAnalysis(const AnalysisInputs& inputs,
-                                                         const lsp::RequestContext& ctx) {
+                                                       const lsp::RequestContext& ctx,
+                                                       const lsp::Position* queryPosition) {
     const auto& [buffer, tree, trees, indexRevision] = inputs;
     (void)indexRevision;
     ctx.checkpoint("before analysis construction");
     auto analysisOptions = m_options;
-    analysisOptions.set(PackageQueryViewOptions{m_driver.isCooperativeAnalysisEnabled()});
+    analysisOptions.set(ShallowQueryViewOptions{m_driver.isCooperativeAnalysisEnabled()});
     if (auto trusted = m_driver.options.get<TrustedUvmImport>()) {
         auto import = *trusted;
         import.enabled = m_driver.hasCompatibleTrustedNamespace();
@@ -577,12 +635,16 @@ std::shared_ptr<ShallowAnalysis> SlangDoc::buildAnalysis(const AnalysisInputs& i
             ++import.library->namespaceDeclines;
         analysisOptions.set(std::move(import));
     }
+    const auto queryLocation = queryPosition
+        ? toSourceLocation(buffer, *queryPosition, m_sourceManager)
+        : std::nullopt;
     auto analysis = m_includeCompilation && m_includeCompilation->getSyntaxTree() == tree
                         ? std::make_shared<ShallowAnalysis>(buffer, m_includeCompilation, ctx)
                         : std::make_shared<ShallowAnalysis>(m_sourceManager, buffer, tree,
                                                             analysisOptions, trees,
                                                             m_driver.comp.get(), ctx,
-                                                            m_driver.isPackageQueryContext(m_uri));
+                                                            m_driver.isPackageQueryContext(m_uri),
+                                                            queryLocation);
     auto topNames = analysis->getCompilation()->getRoot().topInstances |
                     std::views::transform([](const auto& top) { return top->name; });
     ctx.info("Analyzed {} with tops: {}", getWsRelativePath(), fmt::join(topNames, ", "));
@@ -592,30 +654,84 @@ std::shared_ptr<ShallowAnalysis> SlangDoc::buildAnalysis(const AnalysisInputs& i
 }
 
 std::pair<SlangDoc::AnalysisInputs, std::shared_ptr<ShallowAnalysis>> SlangDoc::
-    getAnalysisAndInputs(const lsp::RequestContext& ctx) {
+    getAnalysisAndInputs(const lsp::RequestContext& ctx, const lsp::Position* queryPosition) {
     UvmPhaseTrace phases;
     auto cwdPhase = m_sourceManager.beginFastCwdPhase();
+    auto& cached = m_driver.m_scopedQueryView;
+    if (cached && (!queryPosition || cached->uri != m_uri ||
+                   cached->position != *queryPosition ||
+                   cached->snapshotRevision != m_driver.getContextInputRevision() ||
+                   !m_driver.comp || !m_driver.comp->hasCurrentModel()))
+        cached.reset();
     auto inputs = getAnalysisInputs(ctx);
     phases.mark("analysis-resolved-graph");
     ctx.checkpoint("before resolved analysis reuse");
+    const auto snapshot = m_driver.getContextInputRevision();
+    const auto context = m_driver.getExplicitContextRevision(m_uri);
+    const auto currentModel = [&] {
+        return m_driver.comp->createActiveDesignContext({}, ctx).retainCompilation();
+    };
+    if (queryPosition && cached) {
+        if (cached->uri == m_uri && cached->position == *queryPosition &&
+            cached->snapshotRevision == snapshot && cached->indexRevision == inputs.indexRevision &&
+            cached->indexRevision == m_driver.getDependencyIndexRevision() &&
+            cached->contextRevision == context && cached->analysis->getBuffer() == inputs.buffer &&
+            cached->analysis->getSyntaxTree() == inputs.tree && cached->inputs == inputs.trees &&
+            cached->analysis->hasValidBuffers() && m_driver.comp && m_driver.comp->hasCurrentModel() &&
+            cached->analysis->getShallowCompilation()->usesActiveDesign(*currentModel())) {
+            m_driver.requireExplicitContext(m_uri);
+            ctx.throwIfCancelled("before scoped query view reuse");
+            phases.mark("scoped-query-view-reused");
+            cwdPhase.finish();
+            return {std::move(inputs), cached->analysis};
+        }
+        cached.reset();
+    }
     auto analysis = m_analysis;
     if (!hasAnalysis() || m_analysisIndexRevision != inputs.indexRevision ||
         m_analysisIndexRevision != m_driver.getDependencyIndexRevision() ||
         m_analysisContextRevision != m_driver.getExplicitContextRevision(m_uri) ||
         m_analysis->getBuffer() != inputs.buffer || m_analysis->getSyntaxTree() != inputs.tree)
-        analysis = buildAnalysis(inputs, ctx);
+        analysis = buildAnalysis(inputs, ctx, queryPosition);
     phases.mark("analysis-resolved-reuse");
     m_driver.requireExplicitContext(m_uri);
     ctx.checkpoint("after resolved analysis reuse");
     cwdPhase.finish();
-    m_analysis = analysis;
-    m_analysisIndexRevision = inputs.indexRevision;
-    m_analysisContextRevision = m_driver.getExplicitContextRevision(m_uri);
+    if (!analysis->getShallowCompilation()->isRequestScoped()) {
+        m_analysis = analysis;
+        m_analysisIndexRevision = inputs.indexRevision;
+        m_analysisContextRevision = m_driver.getExplicitContextRevision(m_uri);
+    }
+    else if (queryPosition && snapshot == m_driver.getContextInputRevision() &&
+             context == m_driver.getExplicitContextRevision(m_uri) &&
+             inputs.indexRevision == m_driver.getDependencyIndexRevision() && m_driver.comp &&
+             m_driver.comp->hasCurrentModel() &&
+             analysis->getShallowCompilation()->usesActiveDesign(*currentModel())) {
+        cached.emplace(ServerDriver::ScopedQueryView{m_uri, *queryPosition, snapshot,
+            inputs.indexRevision, context, analysis, inputs.trees});
+    }
     return {std::move(inputs), std::move(analysis)};
 }
 
 bool SlangDoc::hasAnalysis() const {
     return m_analysis && m_analysis->hasValidBuffers();
+}
+
+std::shared_ptr<ShallowAnalysis> SlangDoc::getQueryAnalysis(const lsp::Position& position,
+                                                         const lsp::RequestContext& ctx) {
+    if (hasAnalysis() || !m_driver.isCooperativeAnalysisEnabled() || !m_driver.comp)
+        return getAnalysis(ctx);
+
+    return getAnalysisAndInputs(ctx, &position).second;
+}
+
+bool SlangDoc::hasMethodBodyQueryContext() const {
+    if (hasAnalysis())
+        return true;
+    // An edit may restore a released view only after full diagnostics have
+    // completed on the current root. Never do that for a dirty or partial model.
+    return m_version && m_driver.comp && !m_driver.comp->needsDiagnosticPreparation() &&
+           hasValidBuffers(m_sourceManager, m_releasedDesignAnalysisTree.lock());
 }
 
 std::shared_ptr<ShallowAnalysis> SlangDoc::getAnalysis(const lsp::RequestContext& ctx) {
@@ -694,7 +810,6 @@ SmallVector<char> applyDocumentChanges(
     // cases are tried later.
     SmallVector<char> buffer;
     std::string_view textView = currentText;
-    std::vector<size_t> lineOffsets;
 
     if (contentChanges.size() == 0) {
         throw std::invalid_argument("Empty document change list");
@@ -702,23 +817,39 @@ SmallVector<char> applyDocumentChanges(
 
     // LSP Position.character is UTF-16 code units unless the client negotiated utf-8
 
-    auto getOffsets = [&](lsp::Range range) {
-        // Only one thread is able to call onchange, so the offsets remain valid without locking
-        SourceManager::computeLineOffsets(textView, lineOffsets);
-        auto& start = range.start;
-        auto& end = range.end;
-        if (start.line >= lineOffsets.size() || end.line >= lineOffsets.size()) {
-            throw std::runtime_error(fmt::format("Range out of bounds: {},{} / {}", start.line,
-                                                 end.line, lineOffsets.size()));
+    auto getOffsets = [&](const lsp::Range& range) {
+        const auto& start = range.start;
+        const auto& end = range.end;
+        size_t startLine = 0;
+        size_t endLine = 0;
+        size_t cursor = 0;
+        const auto lastLine = std::max(start.line, end.line);
+        // The edit needs two line starts. Do not scan or index the suffix
+        // after the later line. Match SourceManager's paired-newline rules.
+        for (size_t line = 0; line < lastLine;) {
+            const auto newline = textView.find_first_of("\r\n", cursor);
+            if (newline == std::string_view::npos)
+                throw std::runtime_error(fmt::format("Range out of bounds: {},{} / {}", start.line,
+                                                     end.line, line + 1));
+            cursor = newline + 1;
+            if (cursor < textView.size() && textView[cursor] != textView[newline] &&
+                (textView[cursor] == '\r' || textView[cursor] == '\n'))
+                ++cursor;
+            ++line;
+            if (line == start.line)
+                startLine = cursor;
+            if (line == end.line)
+                endLine = cursor;
         }
-        auto colToOffset = [&](lsp::uint line, lsp::uint character) -> size_t {
-            size_t lineStart = lineOffsets[line];
+        auto colToOffset = [&](size_t lineStart, lsp::uint character) -> size_t {
             if (utf8Cols)
                 return lineStart + character;
             return lineStart + utf16ColumnToByte(textView.substr(lineStart), character);
         };
-        auto startOffset = colToOffset(start.line, start.character);
-        auto endOffset = colToOffset(end.line, end.character);
+        auto startOffset = colToOffset(startLine, start.character);
+        auto endOffset = startLine == endLine && start.character == end.character
+                             ? startOffset
+                             : colToOffset(endLine, end.character);
         if (startOffset > endOffset || endOffset >= textView.size()) {
             throw std::runtime_error(fmt::format("Range out of bounds: {}:{}-{}:{} / {} bytes",
                                                  start.line, start.character, end.line,
@@ -752,7 +883,6 @@ SmallVector<char> applyDocumentChanges(
     // More than one change is rare- typically things like rename actions, or if there's some lag.
     for (size_t i = 1; i < contentChanges.size(); i++) {
         textView = std::string_view{buffer.data(), buffer.size()};
-        lineOffsets.clear();
         rfl::visit(
             [&](const auto& change) {
                 using T = std::decay_t<decltype(change)>;
@@ -779,19 +909,21 @@ SmallVector<char> applyDocumentChanges(
     return buffer;
 }
 
-void SlangDoc::onChange(const std::vector<lsp::TextDocumentContentChangeEvent>& contentChanges) {
+void SlangDoc::onChange(const std::vector<lsp::TextDocumentContentChangeEvent>& contentChanges,
+                        SmallVector<char>* prepared) {
     if (contentChanges.empty()) {
         ERROR("Empty onChange event");
         return;
     }
-    auto buffer = applyDocumentChanges(getText(), contentChanges,
-                                       m_driver.client.capabilities.utf8Positions);
+    auto buffer = prepared ? std::move(*prepared)
+                           : applyDocumentChanges(getText(), contentChanges,
+                                                  m_driver.client.capabilities.utf8Positions);
     m_buffer = m_sourceManager.replaceBuffer(m_buffer.id, std::move(buffer));
     m_completionTextIdentity = completionTextIdentity.fetch_add(1, std::memory_order_relaxed);
 
     // Invalidate pointers to old buffer
     m_tree.reset();
-    m_analysis.reset();
+    invalidateAnalysis();
     m_includeCompilation.reset();
 }
 bool SlangDoc::reloadBuffer() {
@@ -804,7 +936,7 @@ bool SlangDoc::reloadBuffer() {
     m_completionTextIdentity = completionTextIdentity.fetch_add(1, std::memory_order_relaxed);
     m_version.reset();
     m_tree.reset();
-    m_analysis.reset();
+    invalidateAnalysis();
     m_includeCompilation.reset();
     return true;
 }
@@ -818,11 +950,20 @@ void SlangDoc::issueParseDiagnostics(DiagnosticEngine& diagEngine) {
     }
 }
 
-void SlangDoc::issueDiagnosticsTo(DiagnosticEngine& diagEngine, const lsp::RequestContext& ctx,
-                                  SemanticDiagnosticBatch* batch) {
+std::shared_ptr<ShallowAnalysis> SlangDoc::issueDiagnosticsTo(
+    DiagnosticEngine& diagEngine, const lsp::RequestContext& ctx, SemanticDiagnosticBatch* batch,
+    const AnalysisInputs* inputs) {
     std::shared_ptr<ShallowAnalysis> analysis;
     try {
-        analysis = getAnalysis(ctx);
+        if (inputs && !hasAnalysis()) {
+            m_driver.requireExplicitContext(m_uri);
+            analysis = buildAnalysis(*inputs, ctx);
+            m_analysis = analysis;
+            m_analysisIndexRevision = inputs->indexRevision;
+            m_analysisContextRevision = m_driver.getExplicitContextRevision(m_uri);
+        }
+        else
+            analysis = getAnalysis(ctx);
     }
     catch (const lsp::RequestFailed&) {
         if (!m_driver.hasExplicitContextError(m_uri))
@@ -838,27 +979,36 @@ void SlangDoc::issueDiagnosticsTo(DiagnosticEngine& diagEngine, const lsp::Reque
         for (const auto& diag : tree->diagnostics())
             if (diagnosticLocation(m_sourceManager, diag.location).buffer() == buffer)
                 diagEngine.issue(diag);
-        return;
+        return {};
     }
     m_driver.issueExplorePreincludeDiagnostics(analysis->getBuffer());
     // Without a uniquely validated automatic owner, context-dependent macro/type
     // diagnostics would be misleading. The driver emits a one-time selection warning.
     if (m_driver.isPackageContextDeferred(m_uri))
-        return;
+        return analysis;
 
     // Included documents must use their owner's preprocessing context, not a standalone parse.
     auto analysisBuffer = analysis->getBuffer();
     diagEngine.setMappingsFromPragmas(analysisBuffer);
     bool included = analysisBuffer != analysis->getSyntaxTree()->getSourceBufferIds().front();
+    const bool hasPreincludes = m_driver.hasExplorePreincludes();
+    flat_hash_map<BufferID, bool> preincludeBuffers;
     for (auto& diag : analysis->getSyntaxTree()->diagnostics()) {
-        auto location = diagnosticLocation(m_sourceManager, diag.location);
-        auto path = location.valid() ? m_sourceManager.getFullPath(location.buffer())
-                                     : std::filesystem::path{};
-        if (!path.empty() && m_driver.isExplorePreinclude(URI::fromFile(path)))
-            continue; // Shared preinclude diagnostics were issued once above.
-        if (!included ||
-            diagnosticLocation(m_sourceManager, diag.location).buffer() == analysisBuffer)
-            diagEngine.issue(diag);
+        if (included || hasPreincludes) {
+            auto location = diagnosticLocation(m_sourceManager, diag.location);
+            if (included && location.buffer() != analysisBuffer)
+                continue;
+            if (hasPreincludes && location.valid()) {
+                auto [entry, inserted] = preincludeBuffers.try_emplace(location.buffer(), false);
+                if (inserted) {
+                    const auto& path = m_sourceManager.getFullPath(location.buffer());
+                    entry->second = !path.empty() && m_driver.isExplorePreinclude(URI::fromFile(path));
+                }
+                if (entry->second)
+                    continue; // Shared preinclude diagnostics were issued once above.
+            }
+        }
+        diagEngine.issue(diag);
     }
 
     // Parse and shallow compilation diagnostics
@@ -869,22 +1019,15 @@ void SlangDoc::issueDiagnosticsTo(DiagnosticEngine& diagEngine, const lsp::Reque
     auto semantic = batch ? batch->collect(analysis)
                           : SemanticDiagnosticBatch::Result{analysis->getSemanticDiagnostics(),
                                                             false};
-    const auto& semanticDiagnostics = semantic.diagnostics;
     ctx.throwIfCancelled("before publishing semantic diagnostics");
-    for (auto& diag : semanticDiagnostics) {
-        if (diagnosticLocation(m_sourceManager, diag.location).buffer() != analysisBuffer) {
-            continue;
-        }
-        if (diag.code == slang::diag::MaxInstanceDepthExceeded) {
-            continue;
-        }
-        diagEngine.issue(diag);
-    }
+    semantic.issueForBuffer(diagEngine, m_sourceManager, analysisBuffer);
 
     // Analysis on the shallow compilation (unused, multidriven, etc)
     // Eligible reuse requires no top instances, so the producer and recipient have
     // no driver-analysis diagnostics. Avoid triggering private semantic work again.
-    auto analysisDiagnostics = semantic.reused ? Diagnostics{} : analysis->getAnalysisDiags();
+    static const Diagnostics emptyAnalysisDiagnostics;
+    const auto& analysisDiagnostics =
+        semantic.reused ? emptyAnalysisDiagnostics : analysis->getAnalysisDiags();
     ctx.throwIfCancelled("before publishing analysis diagnostics");
     for (auto& diag : analysisDiagnostics) {
         if (diagnosticLocation(m_sourceManager, diag.location).buffer() != analysisBuffer) {
@@ -892,23 +1035,47 @@ void SlangDoc::issueDiagnosticsTo(DiagnosticEngine& diagEngine, const lsp::Reque
         }
         diagEngine.issue(diag);
     }
+    return analysis;
 }
 
-std::vector<lsp::Range> SlangDoc::getInactiveRegions(const lsp::RequestContext& ctx) {
+std::vector<lsp::Range> SlangDoc::getInactiveRegions(const lsp::RequestContext& ctx,
+                                                   std::shared_ptr<ShallowAnalysis> analysis) {
     ctx.throwIfCancelled("before collecting inactive regions");
     std::vector<lsp::Range> result;
-    std::shared_ptr<ShallowAnalysis> analysis;
+    std::vector<SourceRange> syntaxRegions;
     try {
-        analysis = getAnalysis(ctx);
+        // The publishing pass just resolved the owner. Reuse its preprocessing
+        // view while inputs and context still match.
+        if (!analysis || analysis != m_analysis || !analysis->hasValidBuffers() ||
+            m_analysisIndexRevision != m_driver.getDependencyIndexRevision() ||
+            m_analysisContextRevision != m_driver.getExplicitContextRevision(m_uri) ||
+            m_driver.hasExplicitContextError(m_uri)) {
+            if (m_driver.comp && m_driver.hasConfiguredCompilationInputs()) {
+                // The configured source graph establishes the preprocessing
+                // occurrence. Publishing its disabled text needs no symbols.
+                auto inputs = getAnalysisInputs(ctx);
+                analysis = m_analysis;
+                if (!analysis || analysis->getSyntaxTree() != inputs.tree ||
+                    analysis->getBuffer() != inputs.buffer) {
+                    analysis.reset();
+                    syntaxRegions = SyntaxIndexer::collectInactiveRegions(*inputs.tree,
+                                                                         inputs.buffer);
+                    ctx.checkpoint("after collecting syntax-only inactive regions");
+                }
+            }
+            else
+                analysis = getAnalysis(ctx);
+        }
     }
     catch (const lsp::RequestFailed&) {
         if (!m_driver.hasExplicitContextError(m_uri))
             throw;
         return result;
     }
-    result.reserve(analysis->syntaxes.disabledRegions.size());
+    const auto& regions = analysis ? analysis->syntaxes.disabledRegions : syntaxRegions;
+    result.reserve(regions.size());
 
-    for (const auto& region : analysis->syntaxes.disabledRegions) {
+    for (const auto& region : regions) {
         result.push_back(toRange(region, m_sourceManager));
     }
 

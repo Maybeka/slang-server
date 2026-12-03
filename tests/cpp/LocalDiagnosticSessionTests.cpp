@@ -52,16 +52,28 @@ TEST_CASE("Diagnostic preparation preserves capture failure until a new successf
           "[local-diagnostic-session]") {
     LocalDiagnosticSession session;
     size_t captures = 0;
+    size_t preparations = 0;
+    bool coverageRefused = false;
     auto unavailable = [&]() -> std::shared_ptr<const BodyDiagnosticBaseline> {
         ++captures;
         throw std::runtime_error("external receiver is not eligible");
     };
-    session.capture(1, unavailable);
-    session.capture(1, unavailable);
-    CHECK(captures == 1);
-    session.prepare(1, true, [](auto&) -> std::unique_ptr<BodyDiagnosticCache> {
+    SECTION("refused during capture") {
+        session.capture(1, unavailable);
+        session.capture(1, unavailable);
+        CHECK(captures == 1);
+    }
+    SECTION("refused by earlier admission") {
+        coverageRefused = true;
+        session.rejectCapture(1, "external receiver is not eligible", true);
+        session.capture(1, unavailable);
+        CHECK(captures == 0);
+    }
+    session.prepare(1, true, [&](auto&) -> std::unique_ptr<BodyDiagnosticCache> {
+        ++preparations;
         throw std::runtime_error("completed baseline is unavailable");
     });
+    CHECK(preparations == (coverageRefused ? 0 : 1));
     CHECK(session.decline() == "external receiver is not eligible");
     session.capture(2, [&] { return baseline(); });
     CHECK(session.decline().empty());

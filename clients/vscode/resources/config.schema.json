@@ -171,7 +171,7 @@
           "default": 2
         },
         "experimentalSyntaxPrefixCache": {
-          "description": "Experimental authenticated syntax-prefix reuse for configured single-unit inputs. Default off. Requires cooperative analysis and prepared fixed scope semantics. The server checks preceding mutable roots and includes before reusing their syntax. Semantic reuse follows the frozenSources selection.",
+          "description": "Experimental authenticated syntax-prefix reuse for configured single-unit inputs. Default off. Requires cooperative analysis and a frozen source or prepared scope. The server checks preceding mutable roots and includes before reusing their syntax. Semantic reuse follows the frozenSources selection.",
           "type": "boolean",
           "default": false
         },
@@ -384,7 +384,7 @@
           }
         },
         "maxMiB": {
-          "description": "Optional retention limit in MiB (0 to 512). Defaults to 256 for experimentalFrozenSources and to unlimited for semantic reuse. Oversized entries use ordinary analysis. This is not a process RSS limit.",
+          "description": "Optional retention limit in MiB (0 to 512). Omit for unlimited retention. Zero disables retention. Oversized entries use ordinary analysis. This is not a process RSS limit.",
           "anyOf": [
             {
               "type": "integer"

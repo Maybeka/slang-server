@@ -22,6 +22,7 @@
 #pragma once
 #include <filesystem>
 #include <fmt/format.h>
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -30,7 +31,6 @@ public:
     using ReflectionType = std::string;
 
     URI() = default;
-    ~URI() = default;
 
     URI(const std::string& uri_str);
 
@@ -55,6 +55,7 @@ public:
     bool operator==(URI const& other) const;
 
 private:
+    friend struct std::hash<URI>;
     std::string underlying_;
     std::string fsPath_;
 
@@ -75,7 +76,7 @@ namespace std {
 template<>
 struct hash<URI> {
     std::size_t operator()(const URI& uri) const noexcept {
-        return std::hash<std::string>{}(uri.str());
+        return std::hash<std::string>{}(uri.underlying_);
     }
 };
 

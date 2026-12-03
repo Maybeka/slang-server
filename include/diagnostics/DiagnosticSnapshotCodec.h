@@ -12,6 +12,14 @@
 #include "slang/text/SourceManager.h"
 #include "slang/util/Bag.h"
 
+namespace isolated_diagnostics {
+struct RequestFrame;
+}
+
+namespace server {
+struct DiagnosticSourceReplacement;
+}
+
 namespace server::diagnostic_snapshot {
 
 class CodecError : public std::runtime_error {
@@ -120,6 +128,8 @@ struct OwnedOptions {
 
 // Throws for unknown Bag entries and any live preprocessor callback.
 OwnedOptions captureOptions(const slang::Bag& options, const Limits& limits = {});
+// For an in-process cache key whose caller compares the archive separately.
+OwnedOptions captureOptionsForLocalArchive(const slang::Bag& options);
 
 // Keep this object alive until every consumer of bag() (including SyntaxTrees
 // and compilations that copy options) has been destroyed. It cannot move: a
@@ -140,6 +150,7 @@ private:
 
 struct Input {
     slang::SourceManager::SourceSnapshot sources;
+    std::vector<slang::SourceManager::PinnedSourceBytes> pinnedSourceBytes;
     OwnedOptions options;
     std::vector<OwnedOptions> treeOptions;
     slang::DiagnosticEngine::SettingsSnapshot settings;
@@ -151,7 +162,9 @@ struct Input {
 // slang's terminating NUL and may contain any other bytes, including NUL.
 // These functions neither consult the filesystem nor apply engine settings.
 // readInput consumes one frame only; the caller owns EOF / enclosing framing.
-void writeInput(std::ostream& stream, const Input& input, const Limits& limits = {});
+void appendInput(isolated_diagnostics::RequestFrame& frame, const Input& input,
+                 const Limits& limits = {},
+                 const DiagnosticSourceReplacement* replacement = nullptr);
 Input readInput(std::istream& stream, const Limits& limits = {});
 
 } // namespace server::diagnostic_snapshot

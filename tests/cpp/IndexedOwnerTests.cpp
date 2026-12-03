@@ -825,13 +825,15 @@ TEST_CASE("One edit shares completed package diagnostics across open siblings",
     for (size_t count : {1u, 2u, 4u, 8u}) {
         DYNAMIC_SECTION(count << " open headers") {
             OwnerWorkspace workspace;
-            std::string owner = "package p; typedef int value_t; "
+            std::string owner = "`define DECLARE_BAD(T) T bad;\n"
+                                "package p; typedef int value_t; "
                                 "class box #(type T=int); T data; endclass\n";
             std::vector<std::string> sources;
             for (size_t i = 0; i < count; ++i) {
                 auto name = "item" + std::to_string(i);
-                sources.push_back("class " + name + "; value_t value; missing_" +
-                                  std::to_string(i) + " bad; " + name +
+                auto badType = "missing_" + std::to_string(i);
+                auto declaration = i % 2 ? "`DECLARE_BAD(" + badType + ") " : badType + " bad; ";
+                sources.push_back("class " + name + "; value_t value; " + declaration + name +
                                   " handle; box#(value_t) boxed; function value_t get(); "
                                   "value = handle; return value; endfunction endclass\n");
                 workspace.write(name + ".svh", sources.back());
@@ -854,8 +856,11 @@ TEST_CASE("One edit shares completed package diagnostics across open siblings",
                 CHECK(after.hits - before.hits == count - 1);
                 auto producer = headers[changed].doc->getAnalysis();
                 previous = producer;
+                const auto& semanticDiagnostics = producer->getSemanticDiagnostics();
+                CHECK(after.indexedDiagnostics - before.indexedDiagnostics ==
+                      (count > 1 ? semanticDiagnostics.size() : 0));
                 auto complete = slang::DiagnosticEngine::reportAll(
-                    server.sourceManager(), producer->getSemanticDiagnostics());
+                    server.sourceManager(), semanticDiagnostics);
                 std::vector<std::string> expected;
                 for (size_t i = 0; i < count; ++i) {
                     auto& header = headers[i];
@@ -932,7 +937,8 @@ TEST_CASE("Semantic diagnostic batch rejects incomplete and non-package contexts
     auto second = makeAnalysis();
     REQUIRE(first->getCompilation().get() != second->getCompilation().get());
     server::SemanticDiagnosticBatch::Statistics statistics;
-    std::weak_ptr<server::ShallowAnalysis> producer = first;
+    std::weak_ptr<server::ShallowAnalysis> firstIndex = first;
+    std::weak_ptr<server::ShallowCompilation> producer = first->getShallowCompilation();
     {
         server::SemanticDiagnosticBatch batch(statistics);
         auto original = batch.collect(first);
@@ -944,7 +950,9 @@ TEST_CASE("Semantic diagnostic batch rejects incomplete and non-package contexts
             CHECK(&original.diagnostics == &repeated.diagnostics);
             CHECK_FALSE(second->getCompilation()->isElaborated());
             first.reset();
+            CHECK(firstIndex.expired());
             CHECK_FALSE(producer.expired());
+            CHECK_FALSE(repeated.diagnostics.empty());
         }
     }
     first.reset();
@@ -972,6 +980,18 @@ TEST_CASE("Semantic diagnostic batch requires exact ordered dependency trees", "
     CHECK_FALSE(batch.collect(makeAnalysis(otherOwner, Trees{otherOwner, left, right})).reused);
     CHECK(batch.collect(makeAnalysis(owner, Trees{owner, left, right})).reused);
     CHECK(statistics.computations == 4);
+    CHECK(statistics.hits == 1);
+
+    auto candidate = makeAnalysis(owner, Trees{owner, left, right});
+    std::string_view updated = "package left; int value; endpackage";
+    slang::SmallVector<char> replacement(updated.begin(), updated.end());
+    replacement.push_back('\0');
+    const auto buffer = left->getSourceBufferIds().front();
+    sm.replaceBuffer(buffer, std::move(replacement));
+    CHECK_FALSE(candidate->hasValidBuffers());
+    auto previousValidations = statistics.bufferValidations;
+    CHECK_FALSE(batch.collect(candidate).reused);
+    CHECK(statistics.bufferValidations == previousValidations + 1);
     CHECK(statistics.hits == 1);
 }
 

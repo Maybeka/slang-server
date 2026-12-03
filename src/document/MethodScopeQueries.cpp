@@ -11,6 +11,7 @@
 
 #include "slang/ast/EvalContext.h"
 #include "slang/ast/symbols/ClassSymbols.h"
+#include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/SubroutineSymbols.h"
 #include "slang/ast/symbols/VariableSymbols.h"
 #include "slang/syntax/AllSyntax.h"
@@ -103,6 +104,10 @@ std::optional<std::optional<lsp::Hover>> MethodScopeOverlay::hover(
     const URI& target, const lsp::Position& position, const Config& config,
     const lsp::RequestContext& ctx, std::optional<Config::HoverConfig::MacroView> view) try {
     auto result = hoverImpl(target, position, config, ctx, view);
+    if (!result && optimizedCertification(config))
+        result = hoverFixedProvider(target, position, ctx, view);
+    if (!result && optimizedCertification(config))
+        result = hoverIndependentPackage(target, position, config, ctx, view);
     if (result && optimizedCertification(config)) {
         ctx.checkpoint("before method hover certification");
         if (!valid(config, ctx))
@@ -241,6 +246,170 @@ catch (const lsp::RequestCancelled&) {
 }
 catch (const std::exception&) {
     return {};
+}
+
+std::optional<std::optional<lsp::Hover>> MethodScopeOverlay::hoverFixedProvider(
+    const URI& target, const lsp::Position& position, const lsp::RequestContext& ctx,
+    std::optional<Config::HoverConfig::MacroView> view) {
+    if (target == uri || !accepted || !generalBody || !miniAnalysis ||
+        hasExternalBodyDependents() || driver->hasExplicitContextError(target) ||
+        (!driver->isTrustedScopeSource(target.getPath()) &&
+         !driver->isTrustedUvmSource(target.getPath())))
+        return {};
+    const auto setting = driver->options.get<TrustedUvmImport>();
+    if (!setting || !setting->enabled || !setting->library ||
+        fixedPackageNamespace.lock() != setting->library)
+        return {};
+    const auto original =
+        driver->sm.getSourceText(BufferID(originalBuffer, "frozen package namespace"));
+    const auto oldMethod = original.substr(functionBegin, originalBodyEnd - functionBegin);
+    const auto currentMethod = std::string_view(text).substr(functionBegin, bodyEnd - functionBegin);
+    // Keep the preprocessing environment and every later source position fixed.
+    if (oldMethod.size() != currentMethod.size())
+        return {};
+    for (size_t i = 0; i < oldMethod.size(); ++i) {
+        const char before = oldMethod[i];
+        const char after = currentMethod[i];
+        if (before == '`' || after == '`' ||
+            (before != after && (before == '\r' || before == '\n' || after == '\r' || after == '\n')))
+            return {};
+    }
+    auto fixed = driver->fixedProviderSourceContext(target);
+    if (!fixed || fixed->tree != setting->library->compilation->getSyntaxTrees().front())
+        return {};
+    ctx.checkpoint("before certified frozen package hover");
+    auto analysis = std::make_shared<ShallowAnalysis>(driver->sm, fixed->buffer, fixed->tree,
+        slang::Bag{*setting}, std::vector{fixed->tree}, nullptr, ctx, true);
+    if (analysis->getCompilation() != setting->library->compilation)
+        return {};
+    UvmPhaseTrace().mark("method-namespace-provider-hover");
+    return std::optional<std::optional<lsp::Hover>>(std::in_place,
+        driver->getDocHover(target, position, ctx, view, std::move(analysis)));
+}
+
+std::optional<std::optional<lsp::Hover>> MethodScopeOverlay::hoverIndependentPackage(
+    const URI& target, const lsp::Position& position, const Config& config,
+    const lsp::RequestContext& ctx, std::optional<Config::HoverConfig::MacroView> view) {
+    if (target == uri || !miniAnalysis || !driver->comp || !driver->m_designUsesConfiguredUnits ||
+        !driver->isCooperativeAnalysisEnabled() || !documents.contains(target) ||
+        driver->hasExplicitContextError(target) || !validForWork(config, ctx))
+        return {};
+    const auto document = driver->docs.find(target);
+    if (document == driver->docs.end())
+        return {};
+    auto& sm = driver->sm;
+    const auto editorBuffer = document->second->getBuffer();
+    const auto& path = sm.getFullPath(editorBuffer);
+    const auto contents = sm.getSourceText(editorBuffer);
+    if (driver->m_includeSelections.contains(path) || contents.find('`') != contents.npos ||
+        contents.find("slang-server:") != contents.npos)
+        return {};
+
+    // Only use a single direct occurrence in the configured input. In particular,
+    // a standalone parse cannot substitute for an included or ambiguous occurrence.
+    std::shared_ptr<syntax::SyntaxTree> owner;
+    BufferID buffer;
+    for (const auto& tree : driver->m_currentConfiguredTrees) {
+        ctx.checkpoint("during independent package source resolution");
+        for (const auto id : tree->getSourceBufferIds()) {
+            if (sm.getFullPath(id) != path)
+                continue;
+            if (owner || !sm.isLatestData(id) || sm.getIncludedFrom(id))
+                return {};
+            const auto configured = sm.getSourceText(id);
+            // Configured roots and editor aliases may use different IDs for
+            // the same immutable source storage.
+            if (configured.data() != contents.data() || configured.size() != contents.size())
+                return {};
+            owner = tree;
+            buffer = id;
+        }
+    }
+    if (!owner)
+        return {};
+    const auto* unit = owner->root().as_if<syntax::CompilationUnitSyntax>();
+    if (!unit)
+        return {};
+    const syntax::ModuleDeclarationSyntax* package = nullptr;
+    for (const auto* member : unit->members) {
+        const auto first = sm.getFullyExpandedLoc(member->getFirstToken().location()).buffer();
+        const auto last = sm.getFullyExpandedLoc(member->getLastToken().location()).buffer();
+        if (first != buffer && last != buffer)
+            continue;
+        if (package || first != buffer || last != buffer ||
+            member->kind != syntax::SyntaxKind::PackageDeclaration)
+            return {};
+        package = &member->as<syntax::ModuleDeclarationSyntax>();
+    }
+    if (!package || !package->attributes.empty())
+        return {};
+
+    const auto location = toSourceLocation(buffer, position, sm);
+    if (!location)
+        return {};
+    // The declaration of a scalar integer literal requires no name lookup in
+    // the edited model. Other members can still depend on the current design.
+    const syntax::DeclaratorSyntax* declaration = nullptr;
+    for (const auto* member : package->members) {
+        const auto* stmt = member->as_if<syntax::ParameterDeclarationStatementSyntax>();
+        if (!stmt || !stmt->attributes.empty())
+            continue;
+        const auto* param = stmt->parameter->as_if<syntax::ParameterDeclarationSyntax>();
+        if (!param || param->keyword.kind != parsing::TokenKind::LocalParamKeyword)
+            continue;
+        auto scalar = [&] {
+            if (auto* type = param->type->as_if<syntax::IntegerTypeSyntax>())
+                return type->dimensions.empty();
+            if (auto* type = param->type->as_if<syntax::ImplicitTypeSyntax>())
+                return type->dimensions.empty();
+            return false;
+        };
+        if (!scalar())
+            continue;
+        for (const auto* decl : param->declarators) {
+            const auto name = decl->name.range();
+            if (name.start().buffer() != buffer || *location < name.start() ||
+                *location >= name.end())
+                continue;
+            if (declaration || !decl->dimensions.empty() || !decl->initializer ||
+                decl->initializer->expr->kind != syntax::SyntaxKind::IntegerLiteralExpression)
+                return {};
+            declaration = decl;
+        }
+    }
+    if (!declaration)
+        return {};
+    const auto name = package->header->name.valueText();
+    for (const auto& tree : driver->m_currentConfiguredTrees)
+        if (std::ranges::any_of(tree->getMetadata().nodeMeta, [&](const auto& entry) {
+                const auto* node = entry.first;
+                return node != package && node->kind == syntax::SyntaxKind::PackageDeclaration &&
+                       node->header->name.valueText() == name;
+            }))
+            return {};
+
+    // Borrow the original declaration and its source locations. Never install
+    // this view as the configured unit or use it to publish diagnostics.
+    ctx.checkpoint("before independent package hover");
+    const syntax::MemberSyntax* member = package;
+    auto selected = syntax::SyntaxTree::selectCompilationUnitMembers(owner, {&member, 1}, true);
+    auto options = Bag{document->second->getOptions().getOrDefault<ast::CompilationOptions>()};
+    auto analysis = std::make_shared<ShallowAnalysis>(sm, buffer, selected, options,
+                                                     std::vector{selected}, nullptr, ctx, true);
+    auto info = driver->getDefinitionInfoAt(target, position, ctx, analysis);
+    if (!info || info->targets.size() != 1)
+        return {};
+    const auto* found = std::get_if<DefinitionInfo::SymbolTarget>(&info->targets.front());
+    if (!found || !found->symbol || !found->symbol->as_if<ast::ParameterSymbol>() ||
+        found->symbol->getSyntax() != declaration || found->syntaxes.size() != 1 ||
+        found->nameToken().location() != declaration->name.location())
+        return {};
+    auto hovers = config.hovers.value();
+    if (view)
+        hovers.macroView = *view;
+    UvmPhaseTrace().mark("method-independent-package-hover");
+    return std::optional<std::optional<lsp::Hover>>(std::in_place, lsp::Hover{
+        .contents = info->getHover(buffer, hovers)});
 }
 
 std::optional<std::optional<lsp::Hover>> MethodScopeOverlay::hoverImpl(

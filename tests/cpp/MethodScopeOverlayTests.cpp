@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "completions/MemberCompletions.h"
+#include "diagnostics/DiagnosticSnapshotCodec.h"
 #include "document/BodyDiagnosticCache.h"
 #include "document/BodyLineProof.h"
 
@@ -12,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <rfl/json/write.hpp>
 #include <thread>
 #include <unordered_set>
@@ -195,6 +197,52 @@ TEST_CASE("Method overlay declines unsupported body and interface changes", "[me
             CHECK(document.doc->getVersion() == 2);
         }
     }
+}
+
+TEST_CASE("Method diagnostic snapshots share frozen bytes across unsaved versions",
+          "[method-overlay]") {
+    struct Harness : ServerHarness {
+        using ServerHarness::ServerHarness;
+        using SlangServer::m_methodScope;
+    };
+    Workspace workspace;
+    Harness server(workspace.params());
+    auto document = server.openFile("item.svh", header);
+    document.doc->getAnalysis();
+
+    change(server, document.m_uri, 2, edited());
+    REQUIRE(server.m_methodScope);
+    auto first = server.m_methodScope->diagnostics(server.getConfig(), {});
+    REQUIRE(first);
+    REQUIRE(first->sourceReplacement);
+
+    change(server, document.m_uri, 3, header);
+    REQUIRE(server.m_methodScope);
+    auto latest = server.m_methodScope->diagnostics(server.getConfig(), {});
+    REQUIRE(latest);
+    REQUIRE(latest->sourceReplacement);
+    REQUIRE(first->input == latest->input);
+    const auto& replacement = *first->sourceReplacement;
+    CHECK(replacement.bytes == edited() + '\0');
+    CHECK(latest->sourceReplacement->fileIndex == replacement.fileIndex);
+    CHECK(latest->sourceReplacement->bytes == header + '\0');
+    CHECK(first->input->sources.files.at(replacement.fileIndex).bytes == header + '\0');
+    CHECK_FALSE(server.m_driver->isDiagnosticSnapshotCurrent(*first));
+    REQUIRE(server.m_driver->isDiagnosticSnapshotCurrent(*latest));
+
+    auto copied = *first->input;
+    auto& copiedBytes = copied.sources.files.at(replacement.fileIndex).bytes;
+    copiedBytes = replacement.bytes;
+    copiedBytes.insert(copiedBytes.size() - 1, " // longer");
+    const server::DiagnosticSourceReplacement longer{
+        replacement.fileIndex, copied.sources.files.at(replacement.fileIndex).bytes};
+    CHECK(server::encodeDiagnosticJob(first->metadata, *first->input, &longer) ==
+          server::encodeDiagnosticJob(first->metadata, copied));
+
+    auto result = server::executeDiagnosticJob(
+        server::encodeDiagnosticJob(latest->metadata, *latest->input, &*latest->sourceReplacement));
+    server.m_driver->commitDiagnosticSnapshot(*latest, std::move(result), {});
+    CHECK(server.client.diagnosticVersions.at(document.m_uri) == 3);
 }
 
 TEST_CASE("Method overlay lifecycle invalidation keeps current editor text", "[method-overlay]") {
@@ -1366,6 +1414,129 @@ void checkNativeDiagnostics(Workspace& workspace, ServerHarness& server, const s
 }
 } // namespace
 
+TEST_CASE("Frozen package hover preserves a certified method body edit",
+          "[method-body-diagnostics][body-hover][body-fixed-package-hover]") {
+    Workspace workspace;
+    auto config = localDiagnosticConfig;
+    config.insert(1, "\"experimentalMethodBodyCertification\":true,"
+                     "\"experimentalCooperativeAnalysis\":true,"
+                     "\"experimentalScopeSemanticCache\":true,"
+                     "\"frozenSources\":{\"packages\":[\"prelude\"]},");
+    const std::string provider = "package prelude; localparam int fixed_marker = 32; endpackage\n";
+    workspace.write(".slang/server.json", config);
+    workspace.write("prelude.sv", provider);
+    BodyTestServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto fixed = server.openFile("prelude.sv", provider);
+    auto doc = server.openFile("item.svh", header);
+    doc.doc->getAnalysis();
+
+    const lsp::HoverParams request{.textDocument = {.uri = fixed.m_uri},
+                                   .position = fixed.getPosition(provider.find("fixed_marker") + 2)};
+    const auto originalHover = server.getDocHover(request);
+    REQUIRE(originalHover);
+    REQUIRE(rfl::json::write(originalHover).find("32") != std::string::npos);
+
+    const auto text = edited();
+    change(server, doc.m_uri, 2, text);
+    REQUIRE(state(server).active);
+    lsp::RequestContext canceled("textDocument/hover", 61);
+    bool reached = false;
+    canceled.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before certified frozen package hover") {
+            reached = true;
+            canceled.cancel();
+        }
+    });
+    REQUIRE_THROWS_AS(server.getDocHover(request, canceled), lsp::RequestCancelled);
+    REQUIRE(reached);
+    CHECK(state(server).active);
+    CHECK(doc.doc->getVersion() == 2);
+    CHECK(doc.doc->getText() == text + '\0');
+    CHECK(rfl::json::write(server.getDocHover(request)) == rfl::json::write(originalHover));
+    CHECK(state(server).active);
+    server.runBackgroundWork({});
+    CHECK(diagnosticState(server).localDiagnosticUpdates == 1);
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
+
+    SECTION("a fixed editor change preserves the certified consumer method") {
+        auto modifiedProvider = provider;
+        modifiedProvider.replace(modifiedProvider.find("32"), 2, "41");
+        change(server, fixed.m_uri, 2, modifiedProvider);
+        CHECK(state(server).active);
+        CHECK_THROWS_AS(server.getDocHover(request), lsp::RequestFailed);
+        CHECK(fixed.doc->getText() == provider + '\0');
+    }
+    SECTION("a new namespace conflict reloads inputs and keeps unsaved text") {
+        workspace.write("tail.sv", "package prelude; int duplicate; endpackage\n"
+                                   "module tail; int value; endmodule\n");
+        lsp::RequestContext current("textDocument/hover", 62);
+        bool reloaded = false;
+        current.setCheckpointObserverForTesting([&](std::string_view phase) {
+            if (phase == "after method input reload")
+                reloaded = true;
+        });
+        (void)server.getDocHover(request, current);
+        CHECK(reloaded);
+        CHECK_FALSE(state(server).active);
+        auto editedDoc = server.m_driver->getDocument(doc.m_uri);
+        CHECK(editedDoc->getVersion() == 2);
+        CHECK(editedDoc->getText() == text + '\0');
+    }
+}
+
+TEST_CASE("An independent package hover keeps a certified edit out of native replay",
+          "[method-body-diagnostics][body-hover][independent-package-hover]") {
+    const std::string kind = GENERATE("literal", "mixed", "macro", "dependency");
+    const bool independent = kind == "literal" || kind == "mixed";
+    Workspace workspace;
+    auto config = localDiagnosticConfig;
+    config.insert(1, "\"experimentalMethodBodyCertification\":true,"
+                     "\"experimentalCooperativeAnalysis\":true,"
+                     "\"experimentalSyntaxPrefixCache\":true,");
+    workspace.write(".slang/server.json", config);
+    workspace.write("design.f", "+incdir+.\nprelude.sv\nowner.sv\ntail.sv\npeer.sv\n");
+    workspace.write("prelude.sv", "`define PEER_VALUE 32\n"
+                                   "package prelude; localparam int value = 32; endpackage\n");
+    const std::string initializer = independent ? "32" :
+                                    kind == "macro" ? "`PEER_VALUE" : "prelude::value";
+    const std::string type = kind == "mixed" ? "" : "int ";
+    const std::string other = kind == "mixed" ? "localparam other = prelude::value; " : "";
+    const auto peerText = "package peer; localparam " + type + "peer_value = " + initializer +
+                          "; " + other + "endpackage\n";
+    workspace.write("peer.sv", peerText);
+    BodyTestServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto peer = server.openFile("peer.sv", peerText);
+    auto target = server.openFile("item.svh", header);
+    target.doc->getAnalysis();
+    const lsp::HoverParams request{.textDocument = {.uri = peer.m_uri},
+                                   .position = peer.getPosition(peerText.find("peer_value") + 2)};
+    const auto original = server.getDocHover(request);
+    REQUIRE(original);
+
+    const auto text = edited();
+    change(server, target.m_uri, 2, text);
+    REQUIRE(state(server).active);
+    const lsp::HoverParams methodRequest{
+        .textDocument = {.uri = target.m_uri}, .position = target.getPosition(text.rfind("local_0"))};
+    REQUIRE(server.getDocHover(methodRequest));
+
+    lsp::RequestContext ctx("textDocument/hover", 63);
+    bool usedIndependentView = false;
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before independent package hover")
+            usedIndependentView = true;
+    });
+    CHECK(rfl::json::write(server.getDocHover(request, ctx)) == rfl::json::write(original));
+    CHECK(usedIndependentView == independent);
+    CHECK(state(server).active == independent);
+    CHECK(target.doc->getVersion() == 2);
+    CHECK(target.doc->getText() == text + '\0');
+    server.runBackgroundWork({});
+    checkNativeDiagnostics(workspace, server, text, true);
+}
+
 TEST_CASE("Local diagnostics update outside usage without rebuilding the native root",
           "[method-body-diagnostics]") {
     Workspace workspace;
@@ -2470,6 +2641,8 @@ TEST_CASE("Local method paste uses slang expansion and guards both preprocessing
 
 TEST_CASE("Method certificates accept native source-data aliases but reject replacement data",
           "[body-certification][method-native-buffer-alias]") {
+    const bool secondary = GENERATE(false, true);
+    CAPTURE(secondary);
     Workspace workspace;
     const std::string source =
         "module owner; function automatic int work(input int arg); "
@@ -2479,13 +2652,18 @@ TEST_CASE("Method certificates accept native source-data aliases but reject repl
     CertificationServer server(workspace.params());
     server.setBuildFile((workspace.root / "design.f").string());
     auto doc = server.openFile("owner.sv", source);
+    if (secondary)
+        server.openFile("tail.sv");
     doc.doc->getAnalysis();
     server::MethodScopeOverlay certificate(*server.m_driver, server.m_config, doc.m_uri,
                                            source.find("arg + 1"), {});
     REQUIRE(certificate.valid(server.m_config, {}));
     auto& sources = server.m_driver->sm;
-    const auto original = doc.doc->getBuffer();
-    auto alias = sources.readSource(workspace.root / "owner.sv", nullptr,
+    auto observed = secondary ? server.m_driver->getDocument(URI::fromFile(workspace.root / "tail.sv"))
+                              : doc.doc;
+    const auto original = observed->getBuffer();
+    const auto path = sources.getFullPath(original);
+    auto alias = sources.readSource(path, nullptr,
                                     sources.getSortKey(original) + 1000);
     REQUIRE(alias);
     REQUIRE(alias->id != original);
@@ -2493,19 +2671,24 @@ TEST_CASE("Method certificates accept native source-data aliases but reject repl
     auto adopt = [&](SourceBuffer buffer) {
         auto tree = syntax::SyntaxTree::fromBuffer(buffer, sources, server.m_driver->options);
         auto unit = server::SlangDoc::fromTree(*server.m_driver, std::move(tree));
-        doc.doc->adoptNativeCompilationUnit(*unit);
+        observed->adoptNativeCompilationUnit(*unit);
     };
     adopt(*alias);
     CHECK(certificate.valid(server.m_config, {}));
     CHECK_FALSE(certificate.observedInputChange());
     SECTION("a fresh allocation with equal text is still a new input generation") {
-        SmallVector<char> copy(source.begin(), source.end());
-        copy.push_back('\0');
+        const auto bytes = observed->getText();
+        SmallVector<char> copy(bytes.begin(), bytes.end());
         const auto* previousData = sources.getSourceText(original).data();
         auto replacement = sources.replaceBuffer(original, std::move(copy));
         REQUIRE(sources.getSourceText(replacement.id).data() != previousData);
         adopt(replacement);
         CHECK_FALSE(certificate.valid(server.m_config, {}));
+    }
+    SECTION("a newer editor version cannot reuse the old witness even with the same buffer") {
+        observed->setVersion(2);
+        CHECK_FALSE(certificate.valid(server.m_config, {}));
+        CHECK_FALSE(certificate.observedInputChange());
     }
     SECTION("an external dependency change still invalidates the complete proof") {
         workspace.write("prelude.sv", "package prelude; int different; endpackage\n");
@@ -2682,6 +2865,103 @@ TEST_CASE("Prepared cooperative local diagnostics do not wait for a settling win
     REQUIRE(server.m_methodScope->hasPreparedLocalDiagnostics());
     CHECK(server.backgroundGracePeriod() == std::chrono::milliseconds(cooperative ? 0 : 2));
     checkNativeDiagnostics(workspace, server, text);
+}
+
+TEST_CASE("A body edit resumes its query view after native diagnostics released it",
+          "[body-certification][cached-query-diagnostics]") {
+    Workspace workspace;
+    workspace.write(".slang/server.json", certificationConfig());
+    const std::string original =
+        "module tail;\nfunction automatic int work(input int arg);\n"
+        "    return arg + 1;\nendfunction\n"
+        "initial void'(work(2));\nendmodule\n";
+    workspace.write("tail.sv", original);
+    CertificationServer server(workspace.params());
+    server.client.capabilities.inactiveRegionsSupported = false;
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("tail.sv", original);
+    auto text = original;
+    text.replace(text.find("arg + 1"), 7, "arg + 2");
+    server.m_driver->onDocDidChange(
+        {.textDocument = {.version = 2, .uri = doc.m_uri},
+         .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = text}}});
+    auto document = server.m_driver->getDocument(doc.m_uri);
+    REQUIRE(document->getAnalysis()->getShallowCompilation()->hasActiveDesign());
+    REQUIRE(server.m_driver->comp->needsDiagnosticPreparation());
+    server.runBackgroundWork({});
+    CHECK_FALSE(document->hasAnalysis());
+    REQUIRE(document->hasMethodBodyQueryContext());
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
+
+    const auto returnValue = text.find("arg + 2");
+    REQUIRE(returnValue != std::string::npos);
+    text.replace(returnValue, 7, "arg + unresolved_after_native");
+    change(server, doc.m_uri, 3, text);
+    REQUIRE(state(server).active);
+    server.runBackgroundWork({});
+    CHECK(diagnosticState(server).localDiagnosticUpdates == 1);
+    CHECK(document->textMatches(text));
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 3);
+    checkNativeDiagnostics(workspace, server, text, true, {}, {}, "tail.sv");
+}
+
+TEST_CASE("Certified method edits preserve the module index and project declaration ranges",
+          "[body-certification][method-hierarchy]") {
+    Workspace workspace;
+    workspace.write(".slang/server.json", certificationConfig());
+    const std::string original =
+        "module tail;\nfunction automatic int work(input int arg);\n"
+        "    return arg + 1;\nendfunction\n"
+        "leaf first(), second();\ninitial void'(work(2));\nendmodule\n"
+        "module leaf; endmodule\n";
+    workspace.write("tail.sv", original);
+    CertificationServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("tail.sv", original);
+    REQUIRE(server.setActiveInstance("tail.second"));
+    doc.doc->getAnalysis();
+    server.runBackgroundWork({});
+    const auto initial = server.getScopesByModule({});
+    auto text = original;
+    text.replace(text.find("arg + 1"), 7, "arg +\n        2");
+    change(server, doc.m_uri, 2, text);
+    INFO(state(server).decline);
+    REQUIRE(server.m_methodScope);
+    CHECK_FALSE(server.m_methodScope->getScopesByModule(server.m_config, {}));
+    server.runBackgroundWork({});
+    REQUIRE(diagnosticState(server).localDiagnosticUpdates == 1);
+    auto* compilation = server.m_driver->comp.get();
+    REQUIRE_FALSE(compilation->hasCurrentModel());
+    const auto listing = server.executeCommand(
+        {.command = "slang.getScopesByModule", .arguments = std::vector<lsp::LSPAny>{}});
+    REQUIRE(listing);
+    CHECK_FALSE(compilation->hasCurrentModel());
+
+    text.replace(text.find("        2"), 9, "\n        3");
+    change(server, doc.m_uri, 3, text);
+    REQUIRE(server.m_methodScope);
+    CHECK_FALSE(server.m_methodScope->getScopesByModule(server.m_config, {}));
+    server.runBackgroundWork({});
+    REQUIRE(diagnosticState(server).localDiagnosticUpdates == 2);
+    const auto local = server.getScopesByModule({});
+    CHECK_FALSE(compilation->hasCurrentModel());
+    const auto native = compilation->getScopesByModule();
+    CHECK(rfl::json::write(local) == rfl::json::write(native));
+    const auto leaf = std::ranges::find(local, "leaf", &hier::InstanceSet::declName);
+    const auto initialLeaf = std::ranges::find(initial, "leaf", &hier::InstanceSet::declName);
+    REQUIRE(leaf != local.end());
+    REQUIRE(initialLeaf != initial.end());
+    CHECK(leaf->declLoc.range.start.line == initialLeaf->declLoc.range.start.line + 2);
+    REQUIRE(leaf->inst);
+    CHECK(leaf->inst->instPath == "tail.second");
+
+    text.replace(text.find("leaf first(), second();"), 23, "leaf first(), second(), third();");
+    change(server, doc.m_uri, 4, text);
+    server.runBackgroundWork({});
+    const auto updated = server.getScopesByModule({});
+    const auto updatedLeaf = std::ranges::find(updated, "leaf", &hier::InstanceSet::declName);
+    REQUIRE(updatedLeaf != updated.end());
+    CHECK(updatedLeaf->instCount == 3);
 }
 
 TEST_CASE("Superseded first inputs retain one original native diagnostic baseline",
@@ -2985,6 +3265,221 @@ TEST_CASE("Native diagnostic routes avoid first-use retained formatting",
     checkNativeDiagnostics(workspace, server, text);
 }
 
+TEST_CASE("Method diagnostic admission checks complete source coverage once for open documents",
+          "[body-certification][native-diagnostic-routes]") {
+    const std::string_view mode = GENERATE("covered", "disk", "editor");
+    const bool outside = mode != "covered";
+    CAPTURE(mode);
+    Workspace workspace;
+    workspace.write(".slang/server.json", certificationConfig());
+    const std::string detached = "module detached; endmodule\n";
+    if (mode == "disk")
+        workspace.write("detached.sv", detached);
+    CertificationServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("item.svh", header);
+    server.openFile("tail.sv");
+    if (outside)
+        server.openFile("detached.sv", detached);
+    doc.doc->getAnalysis();
+    // This test compares admission in one live full-design driver. Background
+    // retirement has independent coverage and can choose a different mode.
+    auto* driver = server.m_driver.get();
+    server.m_contextEpoch = driver->completions.getCompletionEpoch();
+    server.m_contextBudget = server.m_contextHardBudget = std::numeric_limits<size_t>::max();
+    if (outside)
+        CHECK_THROWS_AS(server::BodyDiagnosticCache::capture(
+                            *server.m_driver, doc.m_uri, 0, header.size(), {},
+                            server::BodyDiagnosticCache::CaptureMode::DeferredDiagnostics),
+                        server::BodyDiagnosticCache::UncoveredOpenDocument);
+
+    size_t scans = 0;
+    lsp::RequestContext ctx("textDocument/didChange", 53);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        scans += phase == "before full-design source coverage";
+    });
+    auto text = header;
+    text.replace(text.find("alpha + bravo"), 13, "missing_initializer");
+    change(server, doc.m_uri, 2, text, ctx);
+    INFO(state(server).decline);
+    CHECK(scans == 1);
+    size_t backgroundCaptures = 0;
+    lsp::RequestContext background("background/diagnostics", std::nullopt);
+    background.setCheckpointObserverForTesting([&](std::string_view phase) {
+        backgroundCaptures += phase == "before method diagnostic capture";
+    });
+    server.runBackgroundWork(background);
+    if (outside)
+        CHECK(backgroundCaptures == 0);
+    REQUIRE(server.m_driver.get() == driver);
+    CHECK(diagnosticState(server).localDiagnosticUpdates == (outside ? 0 : 1));
+    CHECK(server.m_driver->getDocument(doc.m_uri)->textMatches(text));
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
+    bodyConfig(workspace, false);
+    BodyTestServer native(workspace.params());
+    native.setBuildFile((workspace.root / "design.f").string());
+    auto nativeDoc = native.openFile("item.svh", header);
+    native.openFile("tail.sv");
+    if (outside)
+        native.openFile("detached.sv", detached);
+    nativeDoc.doc->getAnalysis();
+    change(native, nativeDoc.m_uri, 2, text);
+    native.runBackgroundWork({});
+    // Empty internal buckets can remain after the server clears a diagnostic.
+    // Compare visible payloads separately, including every file in this test.
+    auto actual = diagnosticMap(server);
+    auto expected = diagnosticMap(native);
+    std::erase_if(actual, [](const auto& entry) { return entry.second.empty(); });
+    std::erase_if(expected, [](const auto& entry) { return entry.second.empty(); });
+    if (actual != expected) {
+        INFO(rfl::json::write(actual));
+        INFO(rfl::json::write(expected));
+        CHECK(actual == expected);
+    }
+    auto payload = [](auto& client, const URI& uri) {
+        std::vector<std::string> values;
+        for (const auto& diagnostic : client.getDiagnostics(uri))
+            values.push_back(rfl::json::write(diagnostic));
+        std::sort(values.begin(), values.end());
+        return values;
+    };
+    for (auto file : {"item.svh", "tail.sv", "detached.sv"}) {
+        auto uri = URI::fromFile(workspace.root / file);
+        INFO(file);
+        CHECK(payload(server.client, uri) == payload(native.client, uri));
+    }
+    if (mode == "editor") {
+        workspace.write(".slang/server.json", certificationConfig());
+        REQUIRE(server.m_methodScope);
+        REQUIRE(server.m_methodScope->valid(server.m_config, {}));
+        workspace.write("detached.sv", detached);
+        CHECK_FALSE(server.m_methodScope->valid(server.m_config, {}));
+        CHECK(server.m_methodScope->observedInputChange());
+    }
+}
+
+TEST_CASE("Local method admission can borrow source bytes beyond the worker snapshot limit",
+          "[body-certification][native-diagnostic-routes]") {
+    Workspace workspace;
+    workspace.write(".slang/server.json", certificationConfig());
+    CertificationServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("item.svh", header);
+    doc.doc->getAnalysis();
+    auto* driver = server.m_driver.get();
+    server.m_contextEpoch = driver->completions.getCompletionEpoch();
+    server.m_contextBudget = server.m_contextHardBudget = std::numeric_limits<size_t>::max();
+    // This recorded generated source models a large source inventory without
+    // introducing unrelated elaboration or disk-read cost into the test.
+    constexpr size_t workerLimit = 64 * 1024 * 1024;
+    const auto generated = driver->sm.assignText(std::string(workerLimit, ' '));
+    REQUIRE(generated.data.size() > workerLimit);
+    auto text = edited();
+    change(server, doc.m_uri, 2, text);
+    CHECK(state(server).active);
+    server.runBackgroundWork({});
+    CHECK(server.m_driver.get() == driver);
+    CHECK(diagnosticState(server).localDiagnosticUpdates == 1);
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
+    checkNativeDiagnostics(workspace, server, text, true);
+}
+
+TEST_CASE("Method edit previews synchronize negotiated columns on local and native routes",
+          "[body-certification][document-edit-transaction]") {
+    const bool utf8 = GENERATE(false, true);
+    CAPTURE(utf8);
+    Workspace workspace;
+    workspace.write(".slang/server.json", certificationConfig());
+    auto original = header;
+    original.insert(original.find("alpha + bravo"), "/* 🌱 */ ");
+    workspace.write("item.svh", original);
+    auto params = workspace.params();
+    params.capabilities.general = lsp::GeneralClientCapabilities{
+        .positionEncodings = std::vector<lsp::PositionEncodingKind>{utf8 ? "utf-8" : "utf-16"}};
+    CertificationServer server(params);
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("item.svh", original);
+    doc.doc->getAnalysis();
+    auto latest = original;
+    auto replacement = [&](std::string_view from, const std::string& to, size_t startAt = 0) {
+        const auto offset = latest.find(from, startAt);
+        REQUIRE(offset != std::string::npos);
+        const auto start = latest.rfind('\n', offset) + 1;
+        const auto line = lsp::uint(std::count(latest.begin(), latest.begin() + start, '\n'));
+        auto column = offset - start;
+        if (!utf8 && std::string_view(latest).substr(start, column).find("🌱") !=
+                         std::string_view::npos)
+            column -= 2;
+        latest.replace(offset, from.size(), to);
+        return lsp::TextDocumentContentChangePartial{
+            .range = {{line, lsp::uint(column)}, {line, lsp::uint(column + from.size())}},
+            .text = to};
+    };
+    server.SlangServer::onDocDidChange({
+        .textDocument = {.version = 2, .uri = doc.m_uri},
+        .contentChanges = {replacement("alpha + bravo", "missing_initializer"),
+                           replacement("local_1 + charl", "local_0 + charl")}});
+    REQUIRE(state(server).active);
+    CHECK(doc.doc->textMatches(latest));
+    REQUIRE(server.m_methodScope);
+    CHECK(server.m_methodScope->valid(server.m_config, {}));
+    server.runBackgroundWork({});
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
+
+    server.SlangServer::onDocDidChange({
+        .textDocument = {.version = 3, .uri = doc.m_uri},
+        .contentChanges = {replacement("missing_initializer", "alpha + bravo"),
+                           replacement("tail_field", "renamed_tail")}});
+    CHECK_FALSE(state(server).active);
+    CHECK(doc.doc->textMatches(latest));
+    server.runBackgroundWork({});
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 3);
+
+    bodyConfig(workspace, false);
+    BodyTestServer native(params);
+    native.setBuildFile((workspace.root / "design.f").string());
+    native.openFile("item.svh", latest);
+    CHECK(diagnosticMap(server) == diagnosticMap(native));
+}
+
+TEST_CASE("Method macro proof shares inherited definitions and still checks later arguments",
+          "[body-certification][method-body-diagnostics]") {
+    const bool unsafeArgument = GENERATE(false, true);
+    CAPTURE(unsafeArgument);
+    Workspace workspace;
+    workspace.write(".slang/server.json", certificationConfig());
+    const auto original = std::string(
+        "`define ID(V) V\n`define FILL 1\n`define VALUE `FILL\n"
+        "`define PASTE(V) V``_0\n") + header;
+    workspace.write("item.svh", original);
+    CertificationServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("item.svh", original);
+    doc.doc->getAnalysis();
+
+    size_t indices = 0, definitions = 0;
+    lsp::RequestContext ctx("textDocument/didChange", 54);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        indices += phase == "before inherited macro preprocessing index";
+        definitions += phase == "inspect macro expansion definition";
+    });
+    auto text = original;
+    const std::string old = "local_1 + charl";
+    text.replace(text.find(old), old.size(),
+                 std::string("`ID(local_1) + `ID(`VALUE) + `ID(`VALUE)") +
+                     (unsafeArgument ? " + `ID(`PASTE(local))" : ""));
+    change(server, doc.m_uri, 2, text, ctx);
+    CHECK(indices == 1);
+    CHECK(definitions == (unsafeArgument ? 4 : 3));
+    CHECK(state(server).active == !unsafeArgument);
+    if (unsafeArgument)
+        CHECK(state(server).decline == "macro token concatenation requires full preprocessing");
+    CHECK(server.m_driver->getDocument(doc.m_uri)->textMatches(text));
+    server.runBackgroundWork({});
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
+    checkNativeDiagnostics(workspace, server, text, true);
+}
+
 TEST_CASE("Initial source witnesses read duplicate paths once with final content proof",
           "[body-certification][native-diagnostic-routes]") {
     const bool mutate = GENERATE(false, true);
@@ -3048,29 +3543,41 @@ TEST_CASE("Cancelled native route capture rolls back and restores its client obs
     auto text = header;
     text.insert(0, "`define NATIVE_ONLY 1\n");
     change(server, doc.m_uri, 2, text);
-    size_t observed = 0;
+    size_t physicallyObserved = 0;
     auto client = server.m_driver->diagClient;
-    auto previous = client->exchangeReportObserver([&](const URI&) { ++observed; });
-    auto restore = slang::ScopeGuard([&] { client->exchangeReportObserver(std::move(previous)); });
+    auto previousPhysical = client->exchangePhysicalReportObserver(
+        [&](const URI&, lsp::Diagnostic) { ++physicallyObserved; });
+    auto restorePhysical = slang::ScopeGuard(
+        [&] { client->exchangePhysicalReportObserver(std::move(previousPhysical)); });
     lsp::RequestContext ctx("native cancellation", 53);
     size_t routes = 0;
+    size_t installations = 0;
     ctx.setCheckpointObserverForTesting([&](std::string_view where) {
+        if (where == "before installing native diagnostic route observers")
+            ++installations;
         if (where == "native diagnostic route capture" && ++routes == 2)
             ctx.cancel();
     });
     CHECK_THROWS_AS(server.runBackgroundWork(ctx), lsp::RequestCancelled);
     REQUIRE(routes == 2);
+    CHECK(installations == 1);
     CHECK(diagnosticMap(server) == original);
-    auto restored = client->exchangeReportObserver({});
-    REQUIRE(bool(restored));
-    restored(doc.m_uri);
-    CHECK(observed == 1);
-    client->exchangeReportObserver(std::move(restored));
-    server.runBackgroundWork({});
-    restored = client->exchangeReportObserver({});
-    REQUIRE(bool(restored));
-    restored(doc.m_uri);
-    CHECK(observed == 2);
+    auto restoredPhysical = client->exchangePhysicalReportObserver({});
+    REQUIRE(bool(restoredPhysical));
+    restoredPhysical(doc.m_uri, {});
+    CHECK(physicallyObserved == 1);
+    client->exchangePhysicalReportObserver(std::move(restoredPhysical));
+    lsp::RequestContext retry("native route retry", 54);
+    retry.setCheckpointObserverForTesting([&](std::string_view where) {
+        if (where == "before installing native diagnostic route observers")
+            ++installations;
+    });
+    server.runBackgroundWork(retry);
+    CHECK(installations == 2);
+    restoredPhysical = client->exchangePhysicalReportObserver({});
+    REQUIRE(bool(restoredPhysical));
+    restoredPhysical(doc.m_uri, {});
+    CHECK(physicallyObserved == 2);
     checkNativeDiagnostics(workspace, server, text);
 }
 
@@ -4856,10 +5363,14 @@ TEST_CASE("Class-outside peer evidence excludes repeated edited include contexts
     checkNativeDiagnostics(workspace, server, text);
 }
 
-TEST_CASE("Native consumers admit changed certificate inputs after provisional text sync",
+TEST_CASE("Native consumers distinguish changed inputs from late body dependents",
           "[body-certification][publication-only-proof]") {
     const auto route = GENERATE("native-protocol", "semantic-command", "native-hover-fallback",
-                                "background-only");
+                                "background-only", "late-dependent", "late-dependent-changed");
+    INFO(route);
+    const auto method = std::string_view(route);
+    const bool lateDependent = method.starts_with("late-dependent");
+    const bool diskChanged = method != "late-dependent";
     Workspace workspace;
     workspace.write(".slang/server.json", certificationConfig());
     workspace.write("prelude.sv", "package prelude; typedef logic [7:0] word_t; endpackage\n");
@@ -4877,18 +5388,35 @@ TEST_CASE("Native consumers admit changed certificate inputs after provisional t
     const lsp::HoverParams params{.textDocument = {.uri = doc.m_uri},
                                   .position = doc.getPosition(original.find("stable_word") + 3)};
     const auto previous = rfl::json::write(server.getDocHover(params));
+    std::shared_ptr<ast::Compilation> retained;
+    const ast::SubroutineSymbol* combine = nullptr;
+    if (lateDependent) {
+        auto design = server.m_driver->comp->createActiveDesignContext({});
+        retained = design.retainCompilation();
+        for (auto fn : design.getAnalysis().getAnalysisManager().getAnalyzedSubroutines())
+            if (fn->name == "combine")
+                combine = fn;
+        REQUIRE(combine);
+    }
     auto text = original;
-    text.replace(text.find("local_1 + charl"), 15, "local_0 + charl");
+    text.replace(text.find("local_1 + charl"), 15,
+                 lateDependent ? "missing_value + charl" : "local_0 + charl");
     change(server, doc.m_uri, 2, text);
     REQUIRE(server.m_methodScope);
     auto* previousDriver = server.m_driver.get();
-    const auto path = workspace.root / "prelude.sv";
-    const auto stamp = std::filesystem::last_write_time(path);
-    workspace.write("prelude.sv", "package prelude; typedef logic [9:0] word_t; endpackage\n");
-    std::filesystem::last_write_time(path, stamp);
-    const auto method = std::string_view(route);
+    if (lateDependent) {
+        REQUIRE(server.m_methodScope->valid(server.m_config, {}));
+        combine->bodyHasExternalDependents.store(true, std::memory_order_relaxed);
+        REQUIRE_FALSE(server.m_methodScope->valid(server.m_config, {}));
+    }
+    if (diskChanged) {
+        const auto path = workspace.root / "prelude.sv";
+        const auto stamp = std::filesystem::last_write_time(path);
+        workspace.write("prelude.sv", "package prelude; typedef logic [9:0] word_t; endpackage\n");
+        std::filesystem::last_write_time(path, stamp);
+    }
     lsp::RequestContext ctx("textDocument/inlayHint", lsp::ID_t{716});
-    if (method == "native-protocol") {
+    if (method == "native-protocol" || lateDependent) {
         server.onBeforeMessage(ctx);
         server.getDocInlayHint({.textDocument = {.uri = doc.m_uri}, .range = {{0, 0}, {100, 0}}});
     }
@@ -4901,11 +5429,15 @@ TEST_CASE("Native consumers admit changed certificate inputs after provisional t
         server.getDocHover(params, ctx);
     else
         server.runBackgroundWork({});
-    CHECK(server.m_driver.get() != previousDriver);
+    CHECK((server.m_driver.get() != previousDriver) == diskChanged);
+    if (lateDependent)
+        CHECK_FALSE(server.m_methodScope);
     CHECK(server.m_driver->getDocument(doc.m_uri)->getText() == text + '\0');
     const auto actual = rfl::json::write(server.getDocHover(params));
-    CHECK(actual != previous);
+    CHECK((actual != previous) == diskChanged);
     server.runBackgroundWork({});
+    REQUIRE(server.client.diagnosticVersions.contains(doc.m_uri));
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
     const auto actualDiagnostics = diagnosticMap(server);
     bodyConfig(workspace, false);
     BodyTestServer native(workspace.params());
@@ -5662,6 +6194,79 @@ TEST_CASE("Macro evidence retains include ancestors and external macro definitio
     CHECK(excluded > 0);
     REQUIRE(state(server).active);
     CHECK(diagnosticState(server).localDiagnosticUpdates == 1);
+    checkNativeDiagnostics(workspace, server, text, true);
+}
+
+TEST_CASE("Protocol save preserves pending configured diagnostics",
+          "[body-certification][query-background]") {
+    const bool covered = GENERATE(true, false);
+    Workspace workspace;
+    workspace.write(".slang/server.json", certificationConfig());
+    BodyTestServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("item.svh", header);
+    const std::string includingText = "package owner;\n`include \"item.svh\"\nendpackage\n";
+    auto owner = server.openFile("owner.sv", includingText);
+    server.runBackgroundWork({});
+    REQUIRE(server.client.diagnosticVersions.at(doc.m_uri) == 1);
+
+    const auto saved = header + "int saved_value;\n";
+    change(server, doc.m_uri, 2, saved);
+    doc.m_text = saved;
+    if (!covered)
+        change(server, owner.m_uri, 2, "package owner; int other; endpackage\n");
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+    server.onDocDidSave({.textDocument = {.uri = doc.m_uri}, .text = saved},
+                        lsp::RequestContext("textDocument/didSave", std::nullopt));
+    CHECK(server.m_driver->comp->hasCurrentModel() == !covered);
+    if (!covered)
+        return;
+
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 1);
+    REQUIRE(server.getDocHover({.textDocument = {.uri = doc.m_uri},
+                                .position = doc.getPosition(saved.find("saved_value") + 2)}));
+    const auto unsaved = header + "missing_unsaved_type saved_value;\n";
+    change(server, doc.m_uri, 3, unsaved);
+    server.runBackgroundWork({});
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 3);
+    CHECK(std::ranges::any_of(doc.getDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.message.find("missing_unsaved_type") != std::string::npos;
+    }));
+    CHECK(server.m_driver->getDocument(doc.m_uri)->textMatches(unsaved));
+    checkNativeDiagnostics(workspace, server, unsaved, true);
+}
+
+TEST_CASE("Completed query context can omit diagnostic capture",
+          "[body-certification][query-background]") {
+    Workspace workspace;
+    auto config = certificationConfig();
+    const std::string setting = "\"experimentalMethodBodyDiagnostics\":";
+    config.replace(config.find(setting) + setting.size(), 4, "false");
+    workspace.write(".slang/server.json", config);
+    BodyTestServer server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    auto doc = server.openFile("item.svh", header);
+    doc.doc->getAnalysis();
+    server.runBackgroundWork({});
+    REQUIRE_FALSE(server.m_driver->comp->needsDiagnosticPreparation());
+
+    size_t queryCaptures = 0, provenanceScans = 0;
+    lsp::RequestContext ctx("textDocument/didChange", 304);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        queryCaptures += phase == "after completed body query capture";
+        provenanceScans += phase == "native reference provenance snapshot";
+    });
+    auto text = edited();
+    change(server, doc.m_uri, 2, text, ctx);
+    doc.m_text = text;
+    CHECK(queryCaptures == 1);
+    CHECK(provenanceScans == 0);
+    REQUIRE(state(server).active);
+    REQUIRE(server.getDocHover({.textDocument = {.uri = doc.m_uri},
+                                .position = doc.getPosition(text.rfind("local_0") + 3)}));
+    server.runBackgroundWork({});
+    CHECK(diagnosticState(server).localDiagnosticUpdates == 0);
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
     checkNativeDiagnostics(workspace, server, text, true);
 }
 

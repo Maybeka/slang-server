@@ -283,7 +283,7 @@ std::vector<Indexer::IndexedPath> Indexer::indexPaths(const std::vector<fs::path
     }
     // Lambda that processes a range of files
     // Creates its own SourceManager and options to avoid contention when threaded
-    auto processRange = [&loadResults, &paths, preparsed](size_t start, size_t end) {
+    auto processRange = [this, &loadResults, &paths, preparsed](size_t start, size_t end) {
         SourceManager sourceManager;
         Bag options;
         options.set(PreprocessorOptions{.maxIncludeDepth = 0});
@@ -314,8 +314,20 @@ std::vector<Indexer::IndexedPath> Indexer::indexPaths(const std::vector<fs::path
                 continue;
             }
 
-            SourceBuffer buffer{.data = std::string_view(bufferData.data(), bufferData.size()),
-                                .id = BufferID::getPlaceholder()};
+            const std::string_view source(bufferData.data(), bufferData.size());
+            if (reuseStandaloneSources_) {
+                const auto uri = uniqueUris_.find(paths[i]);
+                if (uri != uniqueUris_.end()) {
+                    const auto prior = indexedFiles.find(&*uri);
+                    if (prior != indexedFiles.end() && prior->second.standaloneSource &&
+                        *prior->second.standaloneSource == source) {
+                        dest = prior->second;
+                        continue;
+                    }
+                }
+                dest.standaloneSource = std::make_shared<const std::string>(source);
+            }
+            SourceBuffer buffer{.data = source, .id = BufferID::getPlaceholder()};
 
             BumpAllocator alloc;
             Diagnostics diagnostics;
@@ -367,6 +379,17 @@ std::vector<Indexer::IndexedPath> Indexer::indexPaths(const std::vector<fs::path
 }
 
 Indexer::Indexer() = default;
+
+void Indexer::setReuseStandaloneSources(bool enabled) {
+    IndexWriteGuard guard(*this, false);
+    if (reuseStandaloneSources_ == enabled)
+        return;
+    reuseStandaloneSources_ = enabled;
+    if (!enabled) {
+        for (auto& [_, entry] : indexedFiles)
+            entry.standaloneSource.reset();
+    }
+}
 
 const fs::path* Indexer::internUri(const fs::path& path) {
     auto [it, inserted] = uniqueUris_.insert(path);
@@ -1327,19 +1350,24 @@ void Indexer::indexAndReport(std::vector<fs::path> pathsToIndex, bool inferInclu
 
     IndexWriteGuard guard(*this);
     ScopedTimer t_index("Workspace indexing");
-    directoryEntryCounts_ = std::move(directoryEntries);
-    indexedFiles.clear();
-    symbolToFiles_.clear();
-    macroToFiles_.clear();
-    symbolReferences_.clear();
-    headerSymbolToFiles_.clear();
-    includeReferences_.clear();
-    includers_.clear();
-    includedFiles_.clear();
-    resolvedIncluders_.clear();
     {
         ScopedTimer t_parse("Slang parsing and metadata indexing");
-        auto indexedPaths = indexPaths(pathsToIndex);
+        std::vector<IndexedPath> indexedPaths;
+        // Preserve existing entries for byte-exact comparison during input reload.
+        if (reuseStandaloneSources_)
+            indexedPaths = indexPaths(pathsToIndex);
+        directoryEntryCounts_ = std::move(directoryEntries);
+        indexedFiles.clear();
+        symbolToFiles_.clear();
+        macroToFiles_.clear();
+        symbolReferences_.clear();
+        headerSymbolToFiles_.clear();
+        includeReferences_.clear();
+        includers_.clear();
+        includedFiles_.clear();
+        resolvedIncluders_.clear();
+        if (!reuseStandaloneSources_)
+            indexedPaths = indexPaths(pathsToIndex);
         for (size_t i = 0; i < indexedPaths.size(); ++i)
             indexPath(pathsToIndex[i], indexedPaths[i]);
     }

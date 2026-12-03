@@ -22,8 +22,10 @@ public:
     const std::shared_ptr<const BodyDiagnosticBaseline>& baseline() const { return captured; }
     const std::string& decline() const noexcept { return failure; }
     bool isPrepared() const noexcept { return bool(preparedCache) && failure.empty(); }
+    bool canPrepare() const noexcept { return !baselineCoverageRefused; }
     uint64_t publications() const noexcept { return published; }
     void seed(std::shared_ptr<const BodyDiagnosticBaseline>);
+    void rejectCapture(int version, std::string reason, bool coverageRefused = false);
     void releasePrepared();
     void publicationSucceeded();
     void publicationFailed(std::string reason);
@@ -39,20 +41,20 @@ public:
                 throw std::logic_error("diagnostic capture returned no baseline");
             failure.clear();
             captureFailure.clear();
+            baselineCoverageRefused = false;
         }
         catch (const lsp::RequestCancelled&) {
             captureVersion = -1;
             throw;
         }
         catch (const std::exception& error) {
-            failure = error.what();
-            captureFailure = failure;
+            rejectCapture(version, error.what());
         }
     }
 
     template<typename Prepare>
     void prepare(int version, bool completeDeferred, Prepare&& prepare) {
-        if ((hasPendingCapture() && !completeDeferred) || preparedCache ||
+        if (!canPrepare() || (hasPendingCapture() && !completeDeferred) || preparedCache ||
             prepareVersion == version)
             return;
         prepareVersion = version;
@@ -83,6 +85,7 @@ private:
     std::unique_ptr<BodyDiagnosticCache> preparedCache;
     std::string failure, captureFailure;
     int captureVersion = -1, prepareVersion = -1;
+    bool baselineCoverageRefused = false;
     uint64_t published = 0;
 };
 } // namespace server

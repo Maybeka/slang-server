@@ -27,6 +27,7 @@ class SyntaxIndexer {
 private:
     slang::BufferID m_buffer;
     const slang::SourceManager* m_sourceManager = nullptr;
+    bool m_inactiveOnly = false;
     std::vector<slang::BufferID> m_includeAncestors;
     const slang::syntax::SyntaxNode* m_currentMacroUsage = nullptr;
     std::vector<const slang::parsing::Token*> m_currentExpansionTokens;
@@ -62,6 +63,8 @@ public:
     /// Also macro usage's parent pointers at the syntax's parents that they're trivia for
     /// An explicit buffer selects one included file within a shared syntax tree.
     SyntaxIndexer(const slang::syntax::SyntaxTree& tree, slang::BufferID buffer = {});
+    static std::vector<slang::SourceRange> collectInactiveRegions(
+        const slang::syntax::SyntaxTree& tree, slang::BufferID buffer);
 
     /// Select a word under the caret or ending exactly at the caret.
     const slang::parsing::Token* getNavigationTokenAt(slang::SourceLocation loc) const;
@@ -86,6 +89,7 @@ public:
     const slang::syntax::SyntaxNode* getSyntaxAt(slang::SourceLocation loc) const;
 
 private:
+    SyntaxIndexer(const slang::syntax::SyntaxTree&, slang::BufferID, bool inactiveOnly);
     /// Whether the editor considers this location to be inside the given range
     bool editorContains(slang::SourceRange range, slang::SourceLocation loc) const;
     /// Get the index of the token before the given location, or -1 if before the first token

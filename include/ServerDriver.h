@@ -31,8 +31,15 @@
 #include "slang/text/SourceManager.h"
 #include "slang/util/Bag.h"
 #include "slang/util/FlatMap.h"
+
+namespace isolated_diagnostics {
+struct Result;
+}
+
 namespace server {
 using namespace slang;
+struct DocumentAnalysisInputs;
+class DocumentEditTransaction;
 
 /// @brief Manages the document handles, which include open and referenced symbols/documents.
 /// Syntax trees and options are used to build one, after flags are processed via a slang driver.
@@ -41,6 +48,7 @@ using namespace slang;
 class ServerDriver {
     friend class MethodScopeOverlay;
     friend class BodyDiagnosticCache;
+    friend class SlangDoc;
     std::shared_ptr<driver::Driver> m_driverOwner;
     std::shared_ptr<SourceStorageRegistry> m_sourceRegistry;
     bool m_stagedRetirement = false;
@@ -96,6 +104,10 @@ public:
     std::string_view editorText(const URI& uri) const;
     std::optional<int> editorVersion(const URI& uri) const;
     size_t deferredEditorBytes() const;
+    bool retainFixedScopeOpen(const URI&, std::string_view text, int version);
+    bool retainFixedScopeChanges(const lsp::DidChangeTextDocumentParams&);
+    bool retainFixedScopeSave(const lsp::DidSaveTextDocumentParams&);
+    void requireFixedScopeQueryCoordinates(const URI&) const;
     SourceStorageRegistry::Usage sourceStorageUsage() { return m_sourceRegistry->usage(sm); }
 
     bool isUvmPrefixCacheEnabled() const {
@@ -106,9 +118,12 @@ public:
     rfl::Generic trustedUvmStatus() const;
     rfl::Generic scopeLibraryStatus() const;
     bool hasStaleSyntaxPrefixInputs() const { return m_syntaxInputFailure.has_value(); }
+    // A document requesting bundled native replay still validates the completed
+    // tree's UVM macro contract before offering it to optional prefix consumers.
     std::shared_ptr<syntax::SyntaxTree> resumeScopeLibrary(
         std::span<const std::filesystem::path> paths, std::span<const SourceBuffer> buffers,
-        const Bag& options, bool nativeReplay, const lsp::RequestContext& ctx = {});
+        const Bag& options, bool nativeReplay, const lsp::RequestContext& ctx = {},
+        bool frozenFallback = false, bool* usedNativeUvmArchive = nullptr);
     bool isTrustedScopeSource(const std::filesystem::path& path) const;
     void invalidateUvmParseCache();
     bool isTrustedUvmSource(const std::filesystem::path& path) const;
@@ -118,14 +133,19 @@ public:
         return m_config.experimentalCooperativeAnalysis.value();
     }
     std::optional<std::string> frozenInputWitnessFailure(
-        slang::function_ref<void()> checkCancelled = {}) const;
+        slang::function_ref<void()> checkCancelled = {},
+        SourceManager::RecordedLookupProof* lookupProof = nullptr) const;
     /// Only call after the complete current-input witness succeeds in this dispatch.
-    void noteSuccessfulFrozenInputWitness(const lsp::RequestContext& ctx) const {
+    void noteSuccessfulFrozenInputWitness(const lsp::RequestContext& ctx,
+                                          SourceManager::RecordedLookupProof lookupProof) {
         ctx.recordInputWitness(m_snapshotOwner, m_snapshotRevision);
+        m_frozenLookupProof = lookupProof;
+        m_frozenLookupProofRequest = ctx.id();
     }
     std::shared_ptr<syntax::SyntaxTree> resumeFrozenSources(
         std::span<const std::filesystem::path> paths, std::span<const SourceBuffer> buffers,
-        const Bag& options, bool nativeReplay);
+        const Bag& options, bool nativeReplay, const syntax::SyntaxTree* previousUnit,
+        const lsp::RequestContext& ctx);
     rfl::Generic frozenSourcesStatus() const;
     void refreshFrozenSources();
     void setFrozenWitnessFailure(const std::optional<std::string>& reason);
@@ -155,22 +175,43 @@ public:
 
     uint64_t getDependencyIndexRevision() const { return m_indexer.getRevision(); }
 
+    // Carries the first sequential target's graph across a failed isolation
+    // attempt. Sequential diagnostics recheck its document and source state.
+    struct SequentialDiagnosticInputs {
+        std::shared_ptr<const DocumentAnalysisInputs> graph;
+        const SlangDoc* document = nullptr;
+        uint64_t snapshotRevision = 0;
+        uint64_t ownerEpoch = 0;
+        size_t sourceEntries = 0;
+    };
     struct DiagnosticSnapshot {
         std::shared_ptr<const void> owner;
         uint64_t revision;
         uint64_t indexRevision;
         uint64_t diagnosticGeneration;
+        // Foreground cancellation is advisory. Publication still checks every input.
+        std::optional<size_t> schedulingSourceEntries;
         std::vector<BufferID> buffers;
         DiagnosticJobMetadata metadata;
         std::shared_ptr<const diagnostic_snapshot::Input> input;
+        std::optional<DiagnosticSourceReplacement> sourceReplacement;
+        SequentialDiagnosticInputs sequential;
     };
-    std::optional<DiagnosticSnapshot> captureDiagnosticSnapshot(const lsp::RequestContext& ctx);
+    std::optional<DiagnosticSnapshot> captureDiagnosticSnapshot(
+        const lsp::RequestContext& ctx, SequentialDiagnosticInputs* sequential = nullptr,
+        bool pinSourceBytes = false);
     bool isDiagnosticSnapshotCurrent(const DiagnosticSnapshot&) const;
+    bool shouldCancelDiagnosticSnapshot(DiagnosticSnapshot&) const;
+    enum class DiagnosticSnapshotOutcome { Obsolete, Published, Failed };
+    DiagnosticSnapshotOutcome finishDiagnosticSnapshot(const DiagnosticSnapshot&,
+                                                        isolated_diagnostics::Result&,
+                                                        const lsp::RequestContext&);
     void commitDiagnosticSnapshot(const DiagnosticSnapshot&, DiagnosticJobOutput,
                                   const lsp::RequestContext& ctx);
 
     bool hasPendingDiagnostics() const { return !m_pendingIncludedDiagnostics.empty(); }
-    void runPendingDiagnostics(const lsp::RequestContext& ctx = {});
+    void runPendingDiagnostics(const lsp::RequestContext& ctx = {},
+                               const SequentialDiagnosticInputs* sequential = nullptr);
     // DTOs have already passed their complete proof; only transport waits for
     // the current query response. No compiler state is retained here.
     void publishCertifiedLocalDiagnostics(const URI&, bool deferTransport);
@@ -180,10 +221,11 @@ public:
     bool hasCertifiedLocalDiagnostics() const { return m_certifiedLocalPublication.has_value(); }
 
     void onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
-                        const lsp::RequestContext& ctx = {});
+                        const lsp::RequestContext& ctx = {},
+                        DocumentEditTransaction* transaction = nullptr);
 
     /// @brief Update the index and refresh relevant diagnostics after a document is saved
-    void onDocDidSave(SlangDoc& doc);
+    void onDocDidSave(SlangDoc& doc, bool deferPendingDiagnostics = false);
 
     /// @brief Checks if a document is open
     bool isDocumentOpen(const URI& uri);
@@ -274,9 +316,10 @@ public:
     std::vector<std::filesystem::path> getContextWatchPaths() const;
     std::shared_ptr<const std::vector<std::filesystem::path>> getContextWatchCatalogue() const;
     bool configuredInputLoadFailed() const { return m_nativeInputsFailed; }
-    void refreshNativeCompilationUnit(SlangDoc& document, const lsp::RequestContext& ctx);
+    // Returns true when the document's cached native syntax was checked and is current.
+    bool refreshNativeCompilationUnit(SlangDoc& document, const lsp::RequestContext& ctx);
     std::optional<std::vector<std::shared_ptr<SlangDoc>>> getNativeDesignCompilationUnits(
-        const lsp::RequestContext& ctx);
+        const lsp::RequestContext& ctx, bool& cachedTreesValidated);
     bool isUvmConfigurationInput(const std::filesystem::path& path) const;
     uint64_t getOwnerDiscoveryAttemptCount() const { return m_ownerDiscoveryAttempts; }
     const SemanticDiagnosticBatch::Statistics& getSemanticDiagnosticBatchStatistics() const {
@@ -287,6 +330,9 @@ public:
     /// Ordered preprocessing sources for an exploration document. Macro-header
     /// documents themselves are parsed normally, including nested preinclude files.
     std::vector<SourceBuffer> getExplorePreincludeBuffers(BufferID target);
+    bool hasExplorePreincludes() const {
+        return !comp && !m_config.explorePreincludeFiles.value().empty();
+    }
     bool isExplorePreinclude(const URI& uri) const;
     void issueExplorePreincludeDiagnostics(BufferID target);
 
@@ -304,11 +350,6 @@ public:
     std::optional<DefinitionInfo> getDefinitionInfoAt(
         const URI& uri, const lsp::Position& position, const lsp::RequestContext& ctx = {},
         std::shared_ptr<ShallowAnalysis> analysis = {});
-
-    /// Return the concrete full-design instance referenced by an instantiation token.
-    std::optional<std::string> getDesignInstancePathAt(const URI& uri,
-                                                       const lsp::Position& position,
-                                                       const lsp::RequestContext& ctx = {});
 
     /// @brief Gets hover information for a symbol at an LSP position
     /// @param uri The URI of the document
@@ -379,6 +420,9 @@ public:
     static bool s_debugHoversEnabled;
 
 private:
+    bool hasCurrentDiagnosticSnapshotGeneration(const DiagnosticSnapshot&) const;
+    void publishDiagnosticSnapshot(const DiagnosticSnapshot&, DiagnosticJobOutput,
+                                   const lsp::RequestContext&);
     std::vector<std::filesystem::path> collectContextWatchPathInputs() const;
     mutable std::vector<std::filesystem::path> m_contextWatchRawPaths;
     mutable std::shared_ptr<const std::vector<std::filesystem::path>> m_contextWatchCatalogue;
@@ -400,11 +444,15 @@ private:
     Config m_config;
     std::unique_ptr<FrozenSourceRegistry> m_frozenSources;
     FrozenSourcePlans m_frozenPlans;
+    FrozenSourcePlanner m_frozenPlanner;
+    std::vector<std::weak_ptr<syntax::SyntaxTree>> m_frozenPlanTrees;
     std::vector<std::string> m_frozenInstanceModules;
     std::map<std::vector<std::filesystem::path>, std::string> m_frozenDeclinedUnits;
     std::set<std::string> m_frozenAllowedPaths;
     bool m_frozenWitnessUsable = true;
     bool m_captureFrozenNativeSeed = false;
+    bool m_batchFrozenPlanUpdates = false;
+    void replanFrozenSources(std::span<const std::shared_ptr<syntax::SyntaxTree>> trees);
     void updateFrozenAllowedPaths(std::span<const std::shared_ptr<syntax::SyntaxTree>> trees);
     struct FrozenCommandInput {
         std::filesystem::path path;
@@ -423,7 +471,8 @@ private:
     /// Parse config flags and build files, load sources, create documents
     bool parseAndLoadSources(const std::vector<std::string>& buildfiles, bool requireValidConfig,
                              const ServerDriver* libraryInputs = nullptr,
-                             bool reuseInitialSources = false);
+                             bool reuseInitialSources = false,
+                             std::span<const std::filesystem::path> uvmEditorPaths = {});
 
     /// Drop analysis state derived from the active design and refresh client-side annotations.
     void invalidateAnalysesAndRefreshClient();
@@ -440,6 +489,11 @@ private:
         int version;
     };
     flat_hash_map<URI, DeferredEditorText> m_deferredEditorTexts;
+    // These bytes are only inputs to an explicit rebuild. The SlangDoc keeps
+    // the frozen buffer and the version associated with its source positions.
+    flat_hash_map<URI, DeferredEditorText> m_fixedScopeEditorTexts;
+    void retainFixedScopeText(SlangDoc&, SmallVector<char>, int version);
+    bool isFixedSemanticSource(const std::filesystem::path&) const;
     flat_hash_set<URI> m_deferredSaveIndexes;
     void updateSavedDocumentIndex(SlangDoc& doc, const lsp::RequestContext& ctx);
 
@@ -447,8 +501,25 @@ private:
     /// across superseded didChange notifications until analysis actually completes.
     std::shared_ptr<const void> m_snapshotOwner = std::make_shared<int>(0);
     uint64_t m_snapshotRevision = 0;
+    struct ScopedQueryView {
+        URI uri;
+        lsp::Position position;
+        uint64_t snapshotRevision, indexRevision, contextRevision;
+        std::shared_ptr<ShallowAnalysis> analysis;
+        std::vector<std::shared_ptr<syntax::SyntaxTree>> inputs;
+    };
+    // Keep at most one position-specific view in a driver. It must not pin
+    // the model through diagnostic preparation or driver retirement.
+    std::optional<ScopedQueryView> m_scopedQueryView;
+    void advanceSnapshotRevision() {
+        m_scopedQueryView.reset();
+        ++m_snapshotRevision;
+    }
+    SourceManager::RecordedLookupProof m_frozenLookupProof;
+    uint64_t m_frozenLookupProofRequest = 0;
     uint64_t m_diagnosticGeneration = 0;
     uint64_t m_fullDiagnosticGeneration = 0;
+    std::weak_ptr<ServerCompilationAnalysis> m_fullDiagnosticModel;
     std::shared_ptr<const struct NativeDiagnosticSnapshot> m_nativeDiagnosticSnapshot;
     flat_hash_map<URI, uint64_t> m_pendingIncludedDiagnostics;
     struct CertifiedLocalPublication {
@@ -481,8 +552,6 @@ private:
     };
     // One weak syntax-only classification, never a physical-input certificate.
     std::optional<PackageContextKind> m_packageContextKind;
-    std::map<TreeIdentity, std::vector<std::string>, std::owner_less<TreeIdentity>>
-        m_virtualInterfaceReferences;
 
     /// Every source file covered by the build, including secondary single-unit buffers.
     flat_hash_set<URI> m_buildSourceUris;
@@ -496,6 +565,13 @@ private:
         bool compatible;
     };
     mutable std::optional<TrustedNamespaceWitness> m_trustedNamespaceWitness;
+    struct FixedScopeOverlayWitness {
+        uint64_t libraryGeneration;
+        uint64_t inputRevision;
+    };
+    mutable std::optional<FixedScopeOverlayWitness> m_fixedScopeOverlayWitness;
+    void requireUnchangedFixedScopeOverlays() const;
+    std::optional<PackageIncludeContext> fixedProviderSourceContext(const URI&) const;
     bool m_nativeInputsFailed = false;
     bool m_configurationInputsFailed = false;
     std::filesystem::path m_uvmEntryPath;
@@ -506,6 +582,7 @@ private:
     std::filesystem::path m_uvmParseCachePath;
     std::string m_uvmPreparseKey;
     bool m_uvmProjectCacheHit = false;
+    bool m_uvmEditorSyntax = false;
     double m_uvmParseMs = 0, m_uvmArchiveWriteMs = 0, m_uvmArchiveLoadMs = 0;
     bool m_preserveTrustedUvm = false;
     bool prepareTrustedUvmLibrary();
@@ -513,30 +590,54 @@ private:
     std::shared_ptr<class ScopeBodyCache> m_scopeBodies;
     std::shared_ptr<syntax::SyntaxTree> m_scopePrefix;
     std::shared_ptr<syntax::SyntaxTree> m_syntaxPrefix;
+    struct FrozenBoundaryMacros {
+        std::weak_ptr<syntax::SyntaxTree> owner;
+        size_t frozenRoots;
+        std::vector<const syntax::DefineDirectiveSyntax*> definitions;
+    };
+    std::optional<FrozenBoundaryMacros> m_frozenBoundaryMacros;
     std::shared_ptr<syntax::SyntaxTree> m_pendingSyntaxPrefix;
+    // A pending startup tree with no fixed cut holds a sealed root journal.
     size_t m_pendingSyntaxRoots = 0;
+    void discardPendingSyntaxPrefix();
+    size_t startupSyntaxBoundary(std::span<const std::filesystem::path> paths,
+                                 const syntax::SyntaxTree& tree,
+                                 slang::function_ref<void()> check,
+                                 bool allowCurrentOpenRoots = false) const;
     std::weak_ptr<syntax::SyntaxTree> m_syntaxPrefixBase;
     size_t m_syntaxPrefixRoots = 0, m_syntaxDeclinedRoots = 0;
     std::vector<BufferID> m_syntaxDeclinedInputs;
     size_t m_syntaxPrefixBytes = 0;
     uint64_t m_syntaxPrefixCaptures = 0, m_syntaxPrefixHits = 0;
     uint64_t m_syntaxPrefixRefusals = 0, m_syntaxPrefixWitnessFailures = 0;
+    uint64_t m_syntaxPrefixBoundaryScans = 0;
     std::optional<std::string> m_syntaxInputFailure;
     std::vector<std::filesystem::path> m_scopeRoots;
     size_t m_scopeRootCount = 0;
     std::string m_scopeReason;
     std::shared_ptr<const struct ScopePreparationReport> m_scopePreparationReport;
     std::vector<FrozenInstanceCache::Selection> m_scopeInstanceSelections;
+    std::shared_ptr<slang::ast::Compilation> m_declinedScopePlan;
+    bool m_finishScopeHierarchyFromModel = false;
     uint64_t m_scopeResumes = 0;
-    bool prepareScopeLibrary();
+    bool prepareScopeLibrary(const std::shared_ptr<syntax::SyntaxTree>& initialCheckpointTree,
+                             size_t initialCheckpointRoots, bool allowNativePlan);
+    void finishScopeHierarchy();
     std::filesystem::path m_uvmDirectory;
     bool m_uvmLibraryOnly = false;
     std::vector<std::filesystem::path> m_uvmWatchPaths;
-    bool configureUvmLibrary(const std::filesystem::path& base, bool requireValidConfig);
+    bool configureUvmLibrary(const std::filesystem::path& base, bool requireValidConfig,
+                             std::span<const std::filesystem::path> uvmEditorPaths);
     bool completeUvmLibraryInputs(bool requireValidConfig);
     bool uvmConfigurationError(std::string_view message, bool requireValidConfig);
     uint64_t m_configuredUnitRevision = UINT64_MAX;
+    uint64_t m_configuredUnitInstallRevision = 0;
     std::vector<std::shared_ptr<syntax::SyntaxTree>> m_currentConfiguredTrees;
+    struct ConfiguredSourceIndex;
+    std::shared_ptr<ConfiguredSourceIndex> m_configuredSourceIndex;
+    std::shared_ptr<ConfiguredSourceIndex> getConfiguredSourceIndex(const lsp::RequestContext&);
+    struct ConfiguredPackageIndex;
+    std::shared_ptr<ConfiguredPackageIndex> m_configuredPackageIndex;
     struct CachedSourceHints {
         std::weak_ptr<void> owner;
         const char* data = nullptr;
@@ -551,8 +652,9 @@ private:
     std::unordered_map<URI, std::vector<lsp::Diagnostic>> m_explicitContextErrors;
     flat_hash_set<URI> m_explicitContexts;
     flat_hash_set<URI> m_packageOnlyContexts;
-    void refreshConfiguredUnits(const lsp::RequestContext& ctx = {}, bool forceNative = false);
-    void refreshNativeUnits(const lsp::RequestContext& ctx, bool force);
+    bool refreshConfiguredUnits(const lsp::RequestContext& ctx = {}, bool forceNative = false);
+    bool refreshNativeUnits(const lsp::RequestContext& ctx, bool force,
+                            const slang::syntax::SyntaxTree* validatedTree = nullptr);
     bool m_nativeReplayInProgress = false;
     void installConfiguredUnits(std::vector<std::shared_ptr<syntax::SyntaxTree>> trees);
     SourceContextHints getSourceHints(BufferID buffer, const lsp::RequestContext& ctx = {});
@@ -568,8 +670,8 @@ private:
         const std::shared_ptr<syntax::SyntaxTree>& tree, const URI& target, bool& handled,
         const lsp::RequestContext& ctx);
     std::shared_ptr<syntax::SyntaxTree> getHintedPackageTree(
-        const std::shared_ptr<syntax::SyntaxTree>& tree, std::string_view name, const URI& target,
-        bool& handled, const lsp::RequestContext& ctx);
+        const std::shared_ptr<syntax::SyntaxTree>& tree, const SourceContextImportHints& imports,
+        std::string_view name, const URI& target, bool& handled, const lsp::RequestContext& ctx);
 
     /// Explicit include selections by canonical header path, preserved across driver reloads.
     std::unordered_map<std::filesystem::path, IncludeContextSelection> m_includeSelections;
@@ -577,19 +679,32 @@ private:
     void copyOpenDocumentsFrom(const ServerDriver* oldDriver,
                                bool deferConfiguredDiagnostics = false);
 
+    // Source routing for one diagnostic pass over configured design inputs.
+    struct DiagnosticSyntaxSources {
+        flat_hash_set<std::filesystem::path> paths;
+        std::weak_ptr<ServerCompilationAnalysis> publishedModel;
+        std::optional<uint64_t> snapshotRevision;
+        uint64_t indexRevision = 0;
+        size_t sourceEntries = 0;
+    };
     /// @brief Run shallow analysis and publish diagnostics and inactive regions for one document
     void analyzeDocument(SlangDoc& doc, const lsp::RequestContext& ctx = {},
-                         SemanticDiagnosticBatch* batch = nullptr);
+                         SemanticDiagnosticBatch* batch = nullptr,
+                         const DocumentAnalysisInputs* inputs = nullptr,
+                         DiagnosticSyntaxSources* syntaxSources = nullptr);
 
     /// @brief Publish diagnostics for the active full compilation, optionally prioritizing a URI
     void publishCompilationDiagnostics(const URI* priorityUri = nullptr,
-                                       const lsp::RequestContext* ctx = nullptr);
+                                       const lsp::RequestContext* ctx = nullptr,
+                                       const ServerCompilation::CurrentSyntaxInputs* inputs = nullptr,
+                                       DiagnosticSyntaxSources* indexedSources = nullptr);
 
     /// Helper to add member references to the references vector
     void addMemberReferences(std::vector<lsp::Location>& references,
                              const ast::Symbol& parentSymbol, const ast::Symbol& targetSymbol,
                              bool isTypeMember = false, const lsp::RequestContext& ctx = {});
 
-    void publishInactiveRegions(SlangDoc& doc, const lsp::RequestContext& ctx = {});
+    void publishInactiveRegions(SlangDoc& doc, const lsp::RequestContext& ctx = {},
+                                std::shared_ptr<ShallowAnalysis> analysis = {});
 };
 } // namespace server

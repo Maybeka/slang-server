@@ -8,6 +8,7 @@
 #pragma once
 
 #include "SlangLspClient.h"
+#include "diagnostics/DiagnosticBucket.h"
 #include "lsp/URI.h"
 #include <functional>
 #include <span>
@@ -18,7 +19,7 @@ namespace server {
 class ServerDiagClient : public slang::DiagnosticClient {
 public:
     // Roll back diagnostics from an analysis abandoned by cancellation. Only URIs
-    // touched during the update are copied; unrelated document diagnostics stay put.
+    // touched during the update need a rollback record.
     class Update {
     public:
         explicit Update(ServerDiagClient& client);
@@ -30,13 +31,21 @@ public:
     private:
         friend class ServerDiagClient;
         struct Previous {
-            std::optional<std::vector<lsp::Diagnostic>> diagnostics;
+            std::optional<DiagnosticBucket> diagnostics;
+            std::optional<size_t> originalSize;
             std::optional<int> version;
             bool dirty;
         };
-        void remember(const URI& uri);
+        struct CodeDetails {
+            std::string_view optionName;
+            URI help;
+            bool unused = false;
+        };
+        void remember(const URI& uri, bool beforeReplacement = false);
         ServerDiagClient& client;
         std::unordered_map<URI, Previous> previous;
+        std::unordered_map<std::filesystem::path, URI> physicalUris;
+        std::unordered_map<slang::DiagCode, CodeDetails> codeDetails;
         bool committed = false;
     };
 
@@ -47,9 +56,18 @@ public:
     void setUriResolver(std::function<URI(const URI&)> resolver) {
         m_uriResolver = std::move(resolver);
     }
+    std::function<URI(const URI&)> exchangeUriResolver(std::function<URI(const URI&)> resolver) {
+        return std::exchange(m_uriResolver, std::move(resolver));
+    }
     // A source may have published incidental diagnostics before an editor opened
     // it under an alias. Retire that old key only if it actually holds client errors.
     void adoptDocumentUri(const URI& physical, const URI& opened);
+    void suppressPublication(const URI& uri, bool suppress) {
+        if (suppress)
+            m_suppressedPublications.emplace(uri);
+        else
+            m_suppressedPublications.erase(uri);
+    }
 
     void setVersion(const URI& uri, std::optional<int> version) {
         if (version)
@@ -60,9 +78,7 @@ public:
 
     ServerDiagClient(const slang::SourceManager& sourceManager, SlangLspClient& client,
                      bool deltaPublishing = false) :
-        m_deltaPublishing(deltaPublishing), m_sourceManager(sourceManager), m_client(client) {
-        m_diagnostics = std::unordered_map<URI, std::vector<lsp::Diagnostic>>();
-    }
+        m_deltaPublishing(deltaPublishing), m_sourceManager(sourceManager), m_client(client) {}
 
     ~ServerDiagClient() {
         if (m_publishOnDestruction)
@@ -96,7 +112,7 @@ public:
     void replaceRendered(URI uri, std::vector<lsp::Diagnostic> diagnostics) {
         uri = resolveUri(uri);
         if (m_update)
-            m_update->remember(uri);
+            m_update->remember(uri, true);
         m_diagnostics.insert_or_assign(uri, std::move(diagnostics));
         m_dirtyUris.emplace(uri);
     }
@@ -109,19 +125,22 @@ public:
                                        std::span<const lsp::Diagnostic* const> diagnostics);
     // Scoped observers see physical keys only for diagnostics added to an LSP bucket.
     // Returning the previous observer allows exception-safe restoration by the caller.
-    using ReportObserver = std::function<void(const URI&)>;
-    ReportObserver exchangeReportObserver(ReportObserver observer) {
-        return std::exchange(m_reportObserver, std::move(observer));
-    }
     using PhysicalReportObserver = std::function<void(const URI&, lsp::Diagnostic)>;
     PhysicalReportObserver exchangePhysicalReportObserver(PhysicalReportObserver observer) {
         return std::exchange(m_physicalReportObserver, std::move(observer));
     }
+    using NativeRouteObserver = std::function<void(
+        const URI&, const URI&, size_t, std::optional<lsp::Diagnostic>)>;
+    NativeRouteObserver exchangeNativeRouteObserver(NativeRouteObserver observer) {
+        return std::exchange(m_nativeRouteObserver, std::move(observer));
+    }
+    DiagnosticBucket::Lease sealRendered(const URI& routed);
     // Values use physical source URIs. Reapply the current editor aliases.
     void appendPhysicalRendered(const URI&, lsp::Diagnostic);
     URI resolvePublicationUri(const URI& physical) const { return resolveUri(physical); }
     /// reports from the diagnostic engine
     void report(const slang::ReportedDiagnostic& to_report) override;
+    void reportWithEngine(const slang::ReportedDiagnostic&, const slang::DiagnosticEngine&);
 
     /// report unpublished diags to the client
     void pushDiags();
@@ -129,9 +148,9 @@ public:
     /// report unpublished diags to the client, doing the specified uri first
     void pushDiags(const URI& priorityUri);
 
-    // Clear a specific URI's diagnostics, put not publishing to client, since they are still likely
-    // relevant
-    void clear(URI uri);
+    // Clear a bucket before its next publication. Closed sources can skip a
+    // new empty notification when there is no current or published diagnostic.
+    void clear(URI uri, bool publishNewEmpty = true);
 
     // Clear all diagnostics by publishing empty lists, then clear internal data structures
     // We want to see these go away for compilations, because they may be stale
@@ -147,8 +166,8 @@ private:
         std::vector<lsp::Diagnostic> diagnostics;
         std::unordered_multimap<size_t, size_t> index;
     };
-    ReportObserver m_reportObserver;
     PhysicalReportObserver m_physicalReportObserver;
+    NativeRouteObserver m_nativeRouteObserver;
     bool m_deltaPublishing;
     struct Publications {
         std::unordered_map<URI, Published> published;
@@ -157,8 +176,13 @@ private:
     std::shared_ptr<Publications> m_publications = std::make_shared<Publications>();
     void publish(const URI& uri, const std::vector<lsp::Diagnostic>& diagnostics);
     void pushClearedDiags();
+    void reportDiagnostic(const slang::ReportedDiagnostic&, const slang::DiagnosticEngine&,
+                          const slang::SourceManager&);
+    URI physicalSourceUri(slang::BufferID buffer, const slang::SourceManager&) const;
+    void addDiagnosticCode(lsp::Diagnostic&, slang::DiagCode) const;
     URI resolveUri(const URI& uri) const { return m_uriResolver ? m_uriResolver(uri) : uri; }
     std::function<URI(const URI&)> m_uriResolver;
+    slang::flat_hash_set<URI> m_suppressedPublications;
     std::optional<int> getVersion(const URI& uri) const {
         auto it = m_versions.find(uri);
         return it == m_versions.end() ? std::nullopt : std::optional{it->second};
@@ -166,7 +190,7 @@ private:
     std::unordered_map<URI, int> m_versions;
     bool m_publishOnDestruction = true;
     Update* m_update = nullptr;
-    std::unordered_map<URI, std::vector<lsp::Diagnostic>> m_diagnostics;
+    std::unordered_map<URI, DiagnosticBucket> m_diagnostics;
     // Uris that have modified diags yet to be pushed to the client
     slang::flat_hash_set<URI> m_dirtyUris;
 

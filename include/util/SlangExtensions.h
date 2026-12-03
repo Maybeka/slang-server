@@ -9,6 +9,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "slang/syntax/SyntaxTree.h"
 #include "slang/text/SourceManager.h"
@@ -28,7 +29,9 @@ bool hasValidBuffers(const slang::SourceManager& sm,
 
 /// Reject replacement or undefinition of the captured external/UVM macro environment.
 void validateUvmMacroEnvironment(const slang::syntax::SyntaxTree& prefix,
-                                 const slang::syntax::SyntaxTree& tree);
+                                 const slang::syntax::SyntaxTree& tree,
+                                 bool includesPrefix = false,
+                                 std::optional<slang::syntax::SyntaxTree::MacroList> originalMacros = {});
 
 /// Return the canonical type, unwrapping a recoverable error type when available.
 const slang::ast::Type& unwrapErrorType(const slang::ast::Type& type);

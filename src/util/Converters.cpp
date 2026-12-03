@@ -95,14 +95,20 @@ std::string bodyQueryLexicalPath(const ast::Symbol& symbol, const SourceManager&
                           : symbol.getLexicalPath();
 }
 
-lsp::Position toPosition(const SourceLocation& loc, const SourceManager& sourceManager) {
-    auto actualLoc = sourceManager.getFullyExpandedLoc(loc);
+namespace {
+lsp::Position positionFromExpandedLocation(SourceLocation actualLoc,
+                                           const SourceManager& sourceManager) {
     if (bodyProjection)
         actualLoc = bodyProjection->project(actualLoc, sourceManager);
     auto character = sourceManager.getColumnNumber(actualLoc);
     return lsp::Position{.line = static_cast<lsp::uint>(sourceManager.getRawLineNumber(actualLoc) -
                                                         1),
                          .character = static_cast<lsp::uint>(character > 0 ? character - 1 : 0)};
+}
+} // namespace
+
+lsp::Position toPosition(const SourceLocation& loc, const SourceManager& sourceManager) {
+    return positionFromExpandedLocation(sourceManager.getFullyExpandedLoc(loc), sourceManager);
 }
 
 std::optional<SourceLocation> toSourceLocation(BufferID buffer, const lsp::Position& position,
@@ -131,10 +137,22 @@ size_t utf16ColumnToByte(std::string_view line, uint32_t character) {
     return byteOffset;
 }
 
+namespace {
+lsp::Range rangeFromExpandedStart(const SourceRange& range, const SourceManager& sourceManager) {
+    const auto start = positionFromExpandedLocation(range.start(), sourceManager);
+    if (range.start() == range.end())
+        return {start, start};
+    // Slang expands the range's start. An end in another buffer may still
+    // require macro expansion of its own.
+    const auto end = range.start().buffer() == range.end().buffer()
+                         ? positionFromExpandedLocation(range.end(), sourceManager)
+                         : toPosition(range.end(), sourceManager);
+    return {start, end};
+}
+} // namespace
+
 lsp::Range toRange(const SourceRange& range, const SourceManager& sourceManager) {
-    auto actualRange = sourceManager.getFullyExpandedRange(range);
-    return lsp::Range{.start = toPosition(actualRange.start(), sourceManager),
-                      .end = toPosition(actualRange.end(), sourceManager)};
+    return rangeFromExpandedStart(sourceManager.getFullyExpandedRange(range), sourceManager);
 }
 
 lsp::Location toOriginalLocation(const SourceRange& range, const SourceManager& sourceManager) {
@@ -154,19 +172,23 @@ lsp::Range toRange(const SourceLocation& loc, const SourceManager& sourceManager
     return lsp::Range{.start = start, .end = end};
 }
 
-lsp::Location toLocation(const SourceRange& range, const SourceManager& sourceManager) {
+lsp::Location toLocation(const SourceRange& range, const SourceManager& sourceManager,
+                         slang::function_ref<URI(BufferID)> sourceUri) {
     auto declRange = sourceManager.getFullyExpandedRange(range);
-
-    return lsp::Location{.uri = URI::fromFile(
-                             sourceManager.getFullPath(declRange.start().buffer())),
-                         .range = toRange(declRange, sourceManager)};
+    const auto buffer = declRange.start().buffer();
+    return lsp::Location{.uri = sourceUri ? sourceUri(buffer)
+                                         : URI::fromFile(sourceManager.getFullPath(buffer)),
+                         .range = rangeFromExpandedStart(declRange, sourceManager)};
 }
 
-lsp::Location toLocation(const SourceLocation& loc, const SourceManager& sourceManager) {
+lsp::Location toLocation(const SourceLocation& loc, const SourceManager& sourceManager,
+                         slang::function_ref<URI(BufferID)> sourceUri) {
     auto actualLoc = sourceManager.getFullyExpandedLoc(loc);
-    return lsp::Location{.uri = URI::fromFile(sourceManager.getFullPath(actualLoc.buffer())),
-                         .range = lsp::Range{.start = toPosition(actualLoc, sourceManager),
-                                             .end = toPosition(actualLoc, sourceManager)}};
+    const auto position = positionFromExpandedLocation(actualLoc, sourceManager);
+    const auto buffer = actualLoc.buffer();
+    return lsp::Location{.uri = sourceUri ? sourceUri(buffer)
+                                         : URI::fromFile(sourceManager.getFullPath(buffer)),
+                         .range = lsp::Range{.start = position, .end = position}};
 }
 
 lsp::SymbolKind toSymbolKind(const syntax::SyntaxKind& kind) {

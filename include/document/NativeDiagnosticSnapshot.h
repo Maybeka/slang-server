@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "diagnostics/DiagnosticBucket.h"
 #include "lsp/LspTypes.h"
 #include "lsp/URI.h"
 #include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -25,20 +27,37 @@ struct NativeDiagnosticSnapshot {
         URI uri;
         lsp::Diagnostic value;
     };
+    struct Route {
+        URI uri;
+        size_t index;
+        std::optional<size_t> bucket;
+    };
     struct Rendered {
         std::optional<OrderKey> key;
-        std::vector<PhysicalDiagnostic> values;
+        std::vector<Route> values;
     };
+    std::vector<DiagnosticBucket::Lease> buckets;
+    std::vector<lsp::Diagnostic> detached;
+
+    const lsp::Diagnostic& value(const Route& route) const {
+        if (route.bucket)
+            return (*buckets[*route.bucket])[route.index];
+        return detached[route.index];
+    }
     std::weak_ptr<slang::ast::Compilation> owner;
     std::weak_ptr<const void> context;
     uint64_t generation = 0;
     std::string config;
-    std::array<slang::Diagnostics, 3> diagnostics;
-    // Physical routes are captured by the real client after filtering and macro mapping.
-    // Editor aliases are reapplied by the consumer, never stored as permanent identities.
-    // An empty route means that this raw diagnostic produced no LSP diagnostic.
-    std::array<std::vector<std::vector<URI>>, 3> routes;
-    // Aligned with diagnostics. Stored before editor alias resolution.
+    slang::Diagnostics parseDiagnostics;
+    slang::Diagnostics driverDiagnostics;
+    // Each rendering supplies its physical route after filtering and macro
+    // mapping, before editor alias resolution.
     std::array<std::vector<Rendered>, 3> rendered;
+
+    // The caller retains the matching owner for the lifetime of these views.
+    std::array<std::span<const slang::Diagnostic>, 3> rawDiagnostics(
+        std::span<const slang::Diagnostic> ownerSemantic) const {
+        return {parseDiagnostics, ownerSemantic, driverDiagnostics};
+    }
 };
 } // namespace server

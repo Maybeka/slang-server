@@ -1,13 +1,30 @@
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <streambuf>
+#include <string_view>
+#include <vector>
 
 namespace isolated_diagnostics {
+
+// The prefix owns the metadata. Each source frame refers to immutable
+// bytes kept alive by sourceOwner until that request is sent or cancelled.
+struct RequestFrame {
+    struct Source {
+        std::array<char, 8> length;
+        std::string_view bytes;
+    };
+    std::string prefix;
+    std::vector<Source> sources;
+    std::shared_ptr<const void> sourceOwner;
+    size_t size() const;
+};
 
 struct Job {
     uint64_t generation = 0;
@@ -16,7 +33,7 @@ struct Job {
     // Optional encoder runs on the I/O thread; captures must own immutable DTOs.
     // If set, replaces input. Cancellation is checked before and after encoding.
     // Keep encoding bounded: shutdown join must wait for an executing encoder.
-    std::function<std::string()> encode;
+    std::function<RequestFrame()> encode;
     // Nonzero opts into a persistent helper belonging to this exact owner epoch.
     // Zero retains the original one-request process / framing contract.
     uint64_t sessionKey = 0;
@@ -88,10 +105,22 @@ private:
 };
 
 // Worker-mode helpers. Call before starting the normal server or its threads.
-// Transport is one 8-byte unsigned big-endian length followed by exact bytes.
-// Only one request and one response are allowed. stdout is protocol-only;
-// logs go to stderr. Helpers throw std::runtime_error on failure/oversize.
-std::string readDiagnosticRequest(uint64_t maxBytes = 64 * 1024 * 1024);
+// Each frame starts with an 8-byte unsigned big-endian length. This stream
+// buffer is limited to one request and never reads bytes from the next frame.
+class DiagnosticRequestBuffer final : public std::streambuf {
+public:
+    explicit DiagnosticRequestBuffer(uint64_t maxBytes = 64 * 1024 * 1024);
+    size_t bytesRemaining() const;
+
+private:
+    int_type underflow() override;
+    std::streamsize xsgetn(char* destination, std::streamsize count) override;
+
+    std::array<char, 16 * 1024> buffer;
+    size_t unread = 0;
+};
+
+// stdout is protocol-only. Logs go to stderr.
 void writeDiagnosticResponse(const std::string& bytes, uint64_t maxBytes = 64 * 1024 * 1024);
 
 } // namespace isolated_diagnostics

@@ -349,8 +349,9 @@ std::vector<std::string> rendered(const Diagnostics& diagnostics, SourceManager&
 
 std::shared_ptr<const BodyDiagnosticBaseline> BodyDiagnosticCache::capture(
     ServerDriver& d, const URI& uri, size_t start, size_t stop, const lsp::RequestContext& ctx,
-    bool deferPreparation) {
+    CaptureMode mode) {
     ctx.checkpoint("before method diagnostic capture");
+    const bool deferPreparation = mode == CaptureMode::DeferredDiagnostics;
     auto baseline = std::make_shared<BodyDiagnosticBaseline>(uri);
     baseline->driver = &d;
     baseline->context = d.m_snapshotOwner;
@@ -366,21 +367,30 @@ std::shared_ptr<const BodyDiagnosticBaseline> BodyDiagnosticCache::capture(
     // pre-edit owner and witnesses, without preparing analysis on the caller.
     require(d.comp && (deferPreparation || !d.comp->needsDiagnosticPreparation()) &&
                 d.m_fullDiagnosticGeneration &&
-                d.m_fullDiagnosticGeneration == d.m_diagnosticGeneration &&
-                d.comp->containsCurrentSource(d.sm.getFullPath(d.getDocument(uri)->getBuffer())),
+                d.m_fullDiagnosticGeneration == d.m_diagnosticGeneration,
+            "local diagnostics require a completed current full-design baseline");
+    auto document = d.getDocument(uri);
+    baseline->targetPath = d.sm.getFullPath(document->getBuffer());
+    std::optional<ServerCompilation::DiagnosticSourceCoverage> coverage;
+    if (d.m_openDocs.size() > 1 || (!d.m_openDocs.empty() && !d.m_openDocs.contains(uri)))
+        coverage.emplace();
+    auto covers = [&](const std::filesystem::path& path) {
+        return coverage ? d.comp->containsCurrentSource(path, *coverage, ctx)
+                        : d.comp->containsCurrentSource(path);
+    };
+    require(covers(baseline->targetPath),
             "local diagnostics require a completed current full-design baseline");
     for (auto& key : d.m_openDocs)
-        require(!d.hasExplicitContextError(key) && d.comp->containsCurrentSource(d.sm.getFullPath(
-                                                       d.getDocument(key)->getBuffer())),
-                "open document outside full-design diagnostic coverage");
+        if (d.hasExplicitContextError(key) ||
+            (key != uri && !covers(d.sm.getFullPath(d.getDocument(key)->getBuffer()))))
+            throw UncoveredOpenDocument();
     require(baseline->settings.errorLimit == 0, "bounded diagnostic streams require full analysis");
     auto design = d.comp->createActiveDesignContext({}, ctx);
     auto owner = design.retainCompilation();
     baseline->retainedAnalysis = DiagnosticAnalysisOwner::pending(design);
     baseline->pendingDesign = std::make_shared<ActiveDesignContext>(std::move(design));
-    baseline->text = std::string(d.getDocument(uri)->getText());
+    baseline->text = std::string(document->getText());
     baseline->config = rfl::json::write(d.m_config);
-    baseline->targetPath = d.sm.getFullPath(d.getDocument(uri)->getBuffer());
     auto publication = d.m_nativeDiagnosticSnapshot;
     if (publication && publication->generation == d.m_fullDiagnosticGeneration &&
         publication->context.lock() == d.m_snapshotOwner && publication->owner.lock() == owner &&
@@ -390,12 +400,12 @@ std::shared_ptr<const BodyDiagnosticBaseline> BodyDiagnosticCache::capture(
     }
     if (deferPreparation && d.comp->needsDiagnosticPreparation())
         return baseline;
-    return completeCapture(d, std::move(baseline), ctx);
+    return completeCapture(d, std::move(baseline), ctx, mode);
 }
 
 std::shared_ptr<const BodyDiagnosticBaseline> BodyDiagnosticCache::completeCapture(
     ServerDriver& d, std::shared_ptr<const BodyDiagnosticBaseline> saved,
-    const lsp::RequestContext& ctx) {
+    const lsp::RequestContext& ctx, CaptureMode mode) {
     if (!saved->pendingDesign)
         return saved;
     require(saved->driver == &d && saved->context.lock() == d.m_snapshotOwner &&
@@ -461,6 +471,17 @@ std::shared_ptr<const BodyDiagnosticBaseline> BodyDiagnosticCache::completeCaptu
     }
     require(!baseline->originals.empty(), "method absent from full-design analysis");
 
+    // replaceBuffer clears the editor BufferID's FileInfo even while old FileData
+    // is pinned. Keep one target-file value, not a chain of edited source owners.
+    baseline->targetBuffer =
+        baseline->originals.front()->getSyntax()->getFirstToken().location().buffer();
+    baseline->sourcePins = d.sm.retainBuffers({&baseline->targetBuffer, 1});
+    if (mode == CaptureMode::QueryContext) {
+        ctx.checkpoint("after completed body query capture");
+        baseline->pendingDesign.reset();
+        return baseline;
+    }
+
     if (auto outside = owner->getReferenceUsageExcludingBodies(baseline->originals, [&] {
             ctx.checkpoint("native reference provenance snapshot");
         })) {
@@ -479,16 +500,11 @@ std::shared_ptr<const BodyDiagnosticBaseline> BodyDiagnosticCache::completeCaptu
             [&] { ctx.checkpoint("task diagnostic caller dependencies"); });
     }
 
-    // replaceBuffer clears the editor BufferID's FileInfo even while old FileData
-    // is pinned. Keep one target-file value, not a chain of edited source owners.
-    baseline->targetBuffer =
-        baseline->originals.front()->getSyntax()->getFirstToken().location().buffer();
-    baseline->sourcePins = d.sm.retainBuffers({&baseline->targetBuffer, 1});
+    baseline->semanticDiagnostics = owner->getSemanticDiagnostics();
     if (!baseline->publication) {
         for (const auto& tree : owner->getSyntaxTrees())
-            baseline->diagnostics[0].append_range(tree->diagnostics());
-        baseline->diagnostics[1].append_range(owner->getSemanticDiagnostics());
-        baseline->diagnostics[2].append_range(manager.getDiagnostics());
+            baseline->parseDiagnostics.append_range(tree->diagnostics());
+        baseline->driverDiagnostics = manager.getDiagnostics();
     }
     ctx.checkpoint("after method diagnostic capture");
     // Transfer the committed publication to this certificate. Its immutable
@@ -539,12 +555,11 @@ BodyDiagnosticCache::BodyDiagnosticCache(ServerDriver& d, const URI& target, siz
             it->second = d.sm.getFullPath(loc.buffer()) == path;
         return it->second;
     };
-    auto local = [&](const Diagnostic& diagnostic) {
+    auto local = [&](const Diagnostic& diagnostic, SourceLocation loc) {
         if ((diagnostic.code == diag::BlockingDelayInTask ||
              diagnostic.code == diag::AlwaysWithoutTimingControl) &&
             analysis)
             return true;
-        auto loc = d.sm.getFullyExpandedLoc(diagnostic.location);
         if (targetLocation(loc) && begin <= loc.offset() && loc.offset() < end &&
             !std::ranges::any_of(originals,
                                  [&](auto fn) { return outerMethodCheck(diagnostic, fn); }))
@@ -567,58 +582,63 @@ BodyDiagnosticCache::BodyDiagnosticCache(ServerDriver& d, const URI& target, siz
                         .first;
         return found->second;
     };
-    const auto& raw = baseline->publication ? baseline->publication->diagnostics
-                                            : baseline->diagnostics;
-    auto touchesBody = [&](auto&& self, const Diagnostic& value) -> bool {
+    const auto& publication = baseline->publication;
+    const auto raw = publication ? publication->rawDiagnostics(baseline->semanticDiagnostics)
+                                 : std::array<std::span<const Diagnostic>, 3>{
+                                       baseline->parseDiagnostics, baseline->semanticDiagnostics,
+                                       baseline->driverDiagnostics};
+    const auto inBody = [&](SourceLocation loc) {
+        return targetLocation(loc) && begin <= loc.offset() && loc.offset() < end;
+    };
+    auto touchesBody = [&](auto&& self, const Diagnostic& value, SourceLocation expanded) -> bool {
         auto location = [&](SourceLocation loc) {
-            for (auto actual : {d.sm.getFullyExpandedLoc(loc), d.sm.getFullyOriginalLoc(loc)})
-                if (targetLocation(actual) && begin <= actual.offset() && actual.offset() < end)
-                    return true;
-            return false;
+            return inBody(d.sm.getFullyExpandedLoc(loc)) || inBody(d.sm.getFullyOriginalLoc(loc));
         };
-        if (location(value.location))
+        if (inBody(expanded) || inBody(d.sm.getFullyOriginalLoc(value.location)))
             return true;
         for (const auto& range : value.ranges)
             if (location(range.start()) || location(range.end()))
                 return true;
         for (const auto& note : value.notes)
-            if (self(self, note))
+            if (self(self, note, d.sm.getFullyExpandedLoc(note.location)))
                 return true;
         return false;
     };
-    // A global diagnostic that cites this body must be regenerated, even when
-    // its driver inputs stay equal: the cited assignment may move inside it.
-    for (const auto& diagnostic : raw[2]) {
-        ctx.checkpoint("native driver diagnostic location proof");
-        if (!std::ranges::any_of(originals,
-                                 [&](auto fn) { return contained(diagnostic.symbol, fn); }) &&
-            touchesBody(touchesBody, diagnostic))
-            stableExternalDriverLocations = false;
-    }
-    for (size_t phase = 0; phase < raw.size(); ++phase)
+    size_t nonDriverBaselineCount = 0;
+    for (size_t phase = 0; phase < raw.size(); ++phase) {
+        if (phase == 2)
+            nonDriverBaselineCount = baselineDiagnostics.size();
         for (size_t index = 0; index < raw[phase].size(); ++index) {
             ctx.checkpoint("local diagnostic publication certificate");
             const auto& diagnostic = raw[phase][index];
             auto loc = d.sm.getFullyExpandedLoc(diagnostic.location);
-            bool belongs = phase == 0
-                               ? targetLocation(loc) && begin <= loc.offset() && loc.offset() < end
-                               : local(diagnostic);
+            // A global driver diagnostic that cites this body must be regenerated
+            // even when its driver inputs match: the cited assignment can move.
+            if (phase == 2 && stableExternalDriverLocations) {
+                ctx.checkpoint("native driver diagnostic location proof");
+                if (!std::ranges::any_of(originals, [&](auto fn) {
+                        return contained(diagnostic.symbol, fn);
+                    }) &&
+                    touchesBody(touchesBody, diagnostic, loc))
+                    stableExternalDriverLocations = false;
+            }
+            bool belongs = phase == 0 ? inBody(loc) : local(diagnostic, loc);
             if (belongs) {
                 baselineDiagnostics.push_back(diagnostic);
                 if (analysis && phase == 2 &&
                     (diagnostic.code == diag::BlockingDelayInTask ||
                      diagnostic.code == diag::AlwaysWithoutTimingControl)) {
                     if (baseline->publication) {
-                        for (const auto& route : baseline->publication->routes[phase][index])
-                            affectedUris.insert(publicationUri(route));
+                        for (const auto& entry : baseline->publication->rendered[phase][index].values)
+                            affectedUris.insert(publicationUri(entry.uri));
                     }
                     else
                         baselineTimingDiagnostics.push_back(diagnostic);
                 }
             }
             else if (baseline->publication) {
-                for (const auto& route : baseline->publication->routes[phase][index]) {
-                    const auto& key = publicationUri(route);
+                for (const auto& entry : baseline->publication->rendered[phase][index].values) {
+                    const auto& key = publicationUri(entry.uri);
                     retained[phase][key].push_back(diagnostic);
                     retainedNativeIndices[phase][key].push_back(index);
                 }
@@ -626,6 +646,7 @@ BodyDiagnosticCache::BodyDiagnosticCache(ServerDriver& d, const URI& target, siz
             else
                 retainedDiagnostics[phase].push_back(diagnostic);
         }
+    }
     if (!baselineTimingDiagnostics.empty()) {
         auto collector = std::make_shared<DiagnosticBuckets>(d);
         DiagnosticEngine engine(d.sm);
@@ -642,15 +663,8 @@ BodyDiagnosticCache::BodyDiagnosticCache(ServerDriver& d, const URI& target, siz
     phases.mark("body-diagnostic-partition");
     auto initial = analyze(tree, ctx);
     if (initial.fullFlow) {
-        baselineDiagnostics.clear();
-        for (size_t phase = 0; phase < raw.size(); ++phase)
-            for (const auto& diagnostic : raw[phase]) {
-                auto loc = d.sm.getFullyExpandedLoc(diagnostic.location);
-                if (phase == 2 ||
-                    (phase == 0 ? targetLocation(loc) && begin <= loc.offset() && loc.offset() < end
-                                : local(diagnostic)))
-                    baselineDiagnostics.push_back(diagnostic);
-            }
+        baselineDiagnostics.resize(nonDriverBaselineCount);
+        baselineDiagnostics.append_range(raw[2]);
     }
     Diagnostics combined;
     for (auto& phase : initial.diagnostics)
@@ -854,35 +868,35 @@ BodyDiagnosticCache::BodyDiagnosticCache(ServerDriver& d, const URI& target, siz
         std::unordered_map<const Diagnostic*, size_t> prefixRetained;
         for (size_t phase = 0; phase < retained.size(); ++phase)
             for (const auto& [key, indices] : retainedNativeIndices[phase]) {
-                if (key != uri || formattedPublication->rendered[phase].size() !=
-                                      formattedPublication->diagnostics[phase].size())
+                if (key != uri || formattedPublication->rendered[phase].size() != raw[phase].size())
                     continue;
                 const auto& values = retained[phase].at(key);
                 for (size_t i = 0; i < indices.size(); ++i) {
                     ctx.checkpoint("prepare prefix diagnostic rendering");
                     const auto index = indices[i];
-                    const auto& raw = formattedPublication->diagnostics[phase][index];
+                    const auto& diagnostic = raw[phase][index];
                     const auto& rendered = formattedPublication->rendered[phase][index];
-                    if (!rendered.key || rendered.values.size() != 1 || !stableRaw(stableRaw, raw))
+                    if (!rendered.key || rendered.values.size() != 1 ||
+                        !stableRaw(stableRaw, diagnostic))
                         continue;
                     const auto& entry = rendered.values.front();
-                    if (entry.uri.getPath() != targetPath || !before(entry.value.range.end))
+                    if (entry.uri.getPath() != targetPath || !before(formattedPublication->value(entry).range.end))
                         continue;
                     bool stable = true;
-                    if (entry.value.relatedInformation)
-                        for (const auto& note : *entry.value.relatedInformation)
+                    if (formattedPublication->value(entry).relatedInformation)
+                        for (const auto& note : *formattedPublication->value(entry).relatedInformation)
                             if (note.location.uri.getPath() == targetPath &&
                                 !before(note.location.range.end))
                                 stable = false;
                     if (!stable)
                         continue;
                     prefixRetained.emplace(&values[i], prefixEntries.size());
-                    prefixEntries.push_back({&raw, &rendered});
-                    if (std::ranges::any_of(raw.args, [](const auto& arg) {
+                    prefixEntries.push_back({&diagnostic, &rendered});
+                    if (std::ranges::any_of(diagnostic.args, [](const auto& arg) {
                             return std::holds_alternative<Diagnostic::CustomArgType>(arg);
                         }))
                         ctx.checkpoint("retain fixed Native type rendering");
-                    if (std::ranges::any_of(raw.args, [](const auto& arg) {
+                    if (std::ranges::any_of(diagnostic.args, [](const auto& arg) {
                             const auto* custom = std::get_if<Diagnostic::CustomArgType>(&arg);
                             if (!custom || custom->first != SLANG_TYPEOF(const ast::Type*))
                                 return false;
@@ -950,8 +964,8 @@ BodyDiagnosticCache::BodyDiagnosticCache(ServerDriver& d, const URI& target, siz
             bool oversized = false;
             for (size_t phase = 0; phase < retained.size() && !oversized; ++phase)
                 for (const auto& [key, indices] : retainedNativeIndices[phase]) {
-                    if (key != uri || formattedPublication->rendered[phase].size() !=
-                                          formattedPublication->diagnostics[phase].size())
+                    if (key != uri ||
+                        formattedPublication->rendered[phase].size() != raw[phase].size())
                         continue;
                     const auto& values = retained[phase].at(key);
                     for (size_t i = 0; i < indices.size(); ++i) {
@@ -962,11 +976,11 @@ BodyDiagnosticCache::BodyDiagnosticCache(ServerDriver& d, const URI& target, siz
                         if (rendered.values.size() != 1)
                             continue;
                         const auto& entry = rendered.values.front();
-                        if (entry.uri.getPath() != targetPath || !outsideRange(entry.value.range))
+                        if (entry.uri.getPath() != targetPath || !outsideRange(formattedPublication->value(entry).range))
                             continue;
                         bool stable = true;
-                        if (entry.value.relatedInformation)
-                            for (const auto& note : *entry.value.relatedInformation)
+                        if (formattedPublication->value(entry).relatedInformation)
+                            for (const auto& note : *formattedPublication->value(entry).relatedInformation)
                                 if (note.location.uri.getPath() == targetPath &&
                                     !outsideRange(note.location.range))
                                     stable = false;
@@ -1643,7 +1657,7 @@ void BodyDiagnosticCache::publish(const std::shared_ptr<syntax::SyntaxTree>& tre
             if (formatted[index]) {
                 ++reused;
                 for (const auto& value : formatted[index]->rendered->values)
-                    appendView(value.uri, value.value);
+                    appendView(value.uri, formattedPublication->value(value));
             }
             else if (memoized[index]) {
                 ++reused;

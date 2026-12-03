@@ -4,20 +4,23 @@
 
 #include "ast/ClosedTypeContext.h"
 #include "ast/TrustedUvmLibrary.h"
+#include "lsp/RequestContext.h"
 #include "util/SourceStorageRegistry.h"
 #include "util/UvmPhaseTrace.h"
 #include <algorithm>
 #include <cstdlib>
 #include <fmt/format.h>
 #include <fstream>
-#include <map>
 #include <limits>
+#include <set>
 
 #include "slang/ast/ASTVisitor.h"
 #include "slang/ast/symbols/BlockSymbols.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/types/AllTypes.h"
 #include "slang/diagnostics/DiagnosticEngine.h"
+#include "slang/syntax/AllSyntax.h"
+#include "slang/syntax/SyntaxPrinter.h"
 #include "slang/syntax/SyntaxTree.h"
 #include "slang/util/String.h"
 #include "slang/util/ScopeGuard.h"
@@ -30,13 +33,53 @@ struct BodySourceOwner {
     std::shared_ptr<SourceManager> sources;
     std::shared_ptr<const void> libraries;
 };
+
+bool containsInstancePath(std::string_view root, std::string_view path) {
+    return path == root ||
+           (path.size() > root.size() && path.starts_with(root) && path[root.size()] == '.');
+}
+
+Compilation::BodyParameterPolicy parameterPolicyFor(
+    ScopeBodyCache::InstancePolicy policy, std::span<const std::string> instances,
+    std::string_view path) {
+    if (policy == ScopeBodyCache::InstancePolicy::FreezeSelected &&
+        std::ranges::any_of(instances, [&](const auto& root) {
+            return containsInstancePath(root, path);
+        }))
+        return Compilation::BodyParameterPolicy::PreserveRetained;
+    return Compilation::BodyParameterPolicy::MatchConsumer;
+}
+
 struct AdmissionTraversal : ASTVisitor<AdmissionTraversal, VisitFlags::Symbols> {
+    std::span<const std::string> paths;
     std::function<bool(const InstanceBodySymbol&)> consider;
-    explicit AdmissionTraversal(std::function<bool(const InstanceBodySymbol&)> callback) :
-        consider(std::move(callback)) {}
+    bool insideSelection = false;
+
+    AdmissionTraversal(std::span<const std::string> paths,
+                       std::function<bool(const InstanceBodySymbol&)> callback) :
+        paths(paths), consider(std::move(callback)) {}
+
     void handle(const InstanceSymbol& instance) {
-        if (consider(instance.body))
+        if (paths.empty() || insideSelection) {
+            if (consider(instance.body))
+                visitDefault(instance);
+            return;
+        }
+
+        const auto path = instance.getHierarchicalPath();
+        if (std::ranges::any_of(paths, [&](const auto& root) {
+                return containsInstancePath(root, path);
+            })) {
+            insideSelection = true;
+            auto restore = ScopeGuard([&] { insideSelection = false; });
+            if (consider(instance.body))
+                visitDefault(instance);
+        }
+        else if (std::ranges::any_of(paths, [&](const auto& root) {
+                     return containsInstancePath(path, root);
+                 })) {
             visitDefault(instance);
+        }
     }
     void handle(const GenerateBlockSymbol& block) {
         if (!block.isUninstantiated)
@@ -56,9 +99,13 @@ struct Bodies : ASTVisitor<Bodies, VisitFlags::Symbols> {
     }
 };
 struct SubtreeBodies : ASTVisitor<SubtreeBodies, VisitFlags::Symbols> {
-    std::map<std::string, const InstanceBodySymbol*> values;
+    std::string_view rootPath;
+    flat_hash_map<std::string, const InstanceBodySymbol*> values;
+    explicit SubtreeBodies(std::string_view path) : rootPath(path) {}
     void handle(const InstanceSymbol& instance) {
-        values.emplace(instance.body.getHierarchicalPath(), &instance.body);
+        auto path = instance.body.getHierarchicalPath();
+        if (path != rootPath)
+            values.try_emplace(std::move(path), &instance.body);
         visitDefault(instance);
     }
     void handle(const GenerateBlockSymbol& block) {
@@ -68,10 +115,14 @@ struct SubtreeBodies : ASTVisitor<SubtreeBodies, VisitFlags::Symbols> {
     void handle(const ClassType&) {}
     void handle(const GenericClassDefSymbol&) {}
 };
-bool matchesNativeSubtree(const InstanceBodySymbol& native, const InstanceBodySymbol& retained) {
-    auto collect = [](const InstanceBodySymbol& root) {
-        SubtreeBodies visitor;
-        visitor.values.emplace(root.getHierarchicalPath(), &root);
+bool matchesNativeSubtree(const InstanceBodySymbol& native, const InstanceBodySymbol& retained,
+                          std::string_view sharedPath) {
+    // Both callers have already matched the root path. Compare the root
+    // directly so checking a leaf requires no path strings or map entries.
+    if (&native.getDefinition() != &retained.getDefinition() || native.flags != retained.flags)
+        return false;
+    auto collect = [&](const InstanceBodySymbol& root) {
+        SubtreeBodies visitor(sharedPath);
         root.visit(visitor);
         return std::move(visitor.values);
     };
@@ -100,7 +151,7 @@ bool scaffoldIndependentRefusal(std::string_view reason) {
 }
 // Closed bodies need their path and resolved arguments, not mutable ancestor
 // declarations. Reconstruct only active generate branches and one concrete loop
-// iteration. Instance arrays and CLI overrides keep the full-context route.
+// iteration. Instance arrays and hierarchical CLI overrides need their full context.
 // Native path, flags, parameter signature and independence are checked again.
 struct BodyContext {
     std::string source;
@@ -109,14 +160,21 @@ struct BodyContext {
     // The independent proof replaces this ancestor with a minimal scaffold.
     // It must not simultaneously import the original fixed definition.
     std::string scaffoldTop;
+    bool trackSelectedBody = false;
 };
 std::optional<BodyContext> compactContext(const Compilation& current,
                                           const InstanceBodySymbol& body,
-                                          const TrustedUvmLibrary& library) {
-    if (!current.getOptions().paramOverrides.empty())
+                                          const TrustedUvmLibrary& library,
+                                          bool* bindProofRequired = nullptr,
+                                          bool certifiedBindOnly = false) {
+    if (!current.canProjectInstanceBodyCacheOptions())
         return std::nullopt;
-    if (!current.isInstanceBodyBindContextCompatible(&body))
+    if (!(certifiedBindOnly ? current.isCertifiedLeafBindContextCompatible(body)
+                            : current.isInstanceBodyBindContextCompatible(&body))) {
+        if (bindProofRequired)
+            *bindProofRequired = true;
         return std::nullopt;
+    }
     if (auto disable = current.getDefaultDisable(body)) {
         const auto& entries = current.getDefaultDisableMap();
         auto own = entries.find(&body);
@@ -270,6 +328,17 @@ std::optional<BodyContext> compactContext(const Compilation& current,
         if (!arguments.empty())
             arguments += ",";
         auto literal = valueLiteral(valueLiteral, value.getType(), value.getValue());
+        if (value.isImplicitString({}) && value.getValue().isInteger()) {
+            // Untyped parameters can keep a string origin even when their
+            // evaluated type is integral. A numeric literal loses that origin.
+            const auto& bits = value.getValue().integer();
+            if (bits.isSigned() || bits.hasUnknown() || bits.getBitWidth() % 8)
+                return std::nullopt;
+            const auto text = value.getValue().convertToStr();
+            if (text.str().size() != bits.getBitWidth() / 8)
+                return std::nullopt;
+            literal = quoteSVString(text.str());
+        }
         if (!literal)
             return std::nullopt;
         arguments += fmt::format(".{}({})", *name, *literal);
@@ -354,9 +423,10 @@ size_t charge(const Compilation& compilation) {
 ScopeBodyCache::ScopeBodyCache(std::shared_ptr<TrustedUvmLibrary> library, size_t budget,
                                std::vector<std::string> modules, std::vector<std::string> instances,
                                std::shared_ptr<SourceStorageRegistry> sourceRegistry,
-                               bool contextualInitial) :
+                               bool contextualInitial, InstancePolicy instancePolicy) :
     library(std::move(library)), sourceRegistry(std::move(sourceRegistry)),
-    modules(std::move(modules)), instances(std::move(instances)), contextualInitial(contextualInitial) {
+    modules(std::move(modules)), instances(std::move(instances)), contextualInitial(contextualInitial),
+    instancePolicy(instancePolicy) {
     counters.budgetUnlimited = budget == std::numeric_limits<size_t>::max();
     counters.budgetBytes = budget;
     counters.refusalReportBytes = sizeof(refusalReport);
@@ -364,7 +434,7 @@ ScopeBodyCache::ScopeBodyCache(std::shared_ptr<TrustedUvmLibrary> library, size_
 }
 
 void ScopeBodyCache::install(Compilation& compilation,
-                             std::shared_ptr<const void> sourceLibraries, bool independentInitial) {
+                             std::shared_ptr<const void> sourceLibraries, bool independentModel) {
     if (compilation.hasFlag(CompilationFlags::PackageAnalysis))
         return;
     auto weak = weak_from_this();
@@ -373,9 +443,30 @@ void ScopeBodyCache::install(Compilation& compilation,
             if (auto cache = weak.lock())
                 cache->lookup(current, body);
         },
-        [weak, sourceLibraries = std::move(sourceLibraries), independentInitial](std::shared_ptr<Compilation> current) {
+        [weak, sourceLibraries = std::move(sourceLibraries), independentModel](std::shared_ptr<Compilation> current) {
             if (auto cache = weak.lock())
-                cache->publish(std::move(current), sourceLibraries, independentInitial);
+                cache->publish(std::move(current), sourceLibraries, independentModel);
+        });
+}
+
+void ScopeBodyCache::installQueryLookup(Compilation& compilation) {
+    if (compilation.hasFlag(CompilationFlags::PackageAnalysis))
+        return;
+    compilation.setInstanceBodyQueryLookup(
+        [weak = weak_from_this(), publication = std::optional<uint64_t>{},
+         compatible = false](Compilation& current, InstanceBodySymbol& body) mutable {
+            auto cache = weak.lock();
+            if (!cache)
+                return;
+            // An existing query can see an owner published after its first lookup.
+            if (publication != cache->counters.publications) {
+                publication = cache->counters.publications;
+                compatible = std::ranges::any_of(cache->groups, [&](const Group& group) {
+                    return group.owner->getOptions() == current.getOptions();
+                });
+            }
+            if (compatible)
+                cache->lookup(current, body);
         });
 }
 
@@ -395,17 +486,156 @@ bool ScopeBodyCache::wantsInitialModel() const {
     });
 }
 
-void ScopeBodyCache::trackInitialSources(const std::shared_ptr<SourceManager>& sources) {
+bool ScopeBodyCache::wantsBindFallbackModel(
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees) const {
+    if (groups.empty() || !modules.empty() || instances.empty() ||
+        std::ranges::none_of(trees, [](const auto& tree) {
+            return tree->getMetadata().hasBindDirectives;
+        }))
+        return false;
+
+    // This directive already uses the retained owner. The consumer still
+    // performs ordinary binding and checks each imported body's certificate.
+    if (groups.size() == 1 && groups.front().preparedBindInput &&
+        groups.front().preparedBindInput == singleDefinitionBind(trees)) {
+        UvmPhaseTrace().mark("scope-bind-fallback-owner-preparation-skipped");
+        return false;
+    }
+    return true;
+}
+
+std::optional<ScopeBodyCache::DefinitionBindInput> ScopeBodyCache::singleDefinitionBind(
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees) {
+    std::optional<DefinitionBindInput> result;
+    for (const auto& tree : trees) {
+        const auto& metadata = tree->getMetadata();
+        if (!metadata.bindDirectivesComplete)
+            return std::nullopt;
+        if (!metadata.hasBindDirectives)
+            continue;
+        if (result || metadata.bindDirectives.size() != 1 ||
+            std::ranges::any_of(tree->diagnostics(), [](const auto& diag) { return diag.isError(); }))
+            return std::nullopt;
+        const auto* bind = metadata.bindDirectives.front();
+        if (bind->targetInstances || bind->target->kind != syntax::SyntaxKind::IdentifierName ||
+            !bind->parent || bind->parent->kind != syntax::SyntaxKind::CompilationUnit)
+            return std::nullopt;
+        auto& sources = tree->sourceManager();
+        const auto location = sources.getFullyExpandedLoc(bind->sourceRange().start());
+        if (!location.valid() || location == SourceLocation::NoLocation)
+            return std::nullopt;
+        auto path = sources.getFullPath(location.buffer());
+        if (path.empty())
+            return std::nullopt;
+        auto spelling = syntax::SyntaxPrinter().setExpandMacros(true).setSquashNewlines(false)
+                            .print(*bind).str();
+        result = DefinitionBindInput{path.string(), std::move(spelling)};
+    }
+    return result;
+}
+
+void ScopeBodyCache::prepareForDefinitionBind(std::span<const std::shared_ptr<syntax::SyntaxTree>> trees,
+                                              const lsp::RequestContext& ctx) {
+    constexpr size_t minimumOwnerBytes = 128ul << 20;
+    if (!counters.budgetUnlimited || groups.size() != 1 || !modules.empty() ||
+        instances.size() != 1 || instances.front().find('.') == std::string::npos)
+        return;
+    auto& original = groups.front();
+    if (original.compactionDeclined || original.bytes < minimumOwnerBytes)
+        return;
+    const auto selectedRoot = original.bodies.find(instances.front());
+    if (selectedRoot == original.bodies.end())
+        return;
+    const auto target = selectedRoot->second->getDefinition().name;
+    auto hasDefinitionBind = [&](std::span<const std::shared_ptr<syntax::SyntaxTree>> inputs)
+        -> std::optional<bool> {
+        bool found = false;
+        for (const auto& tree : inputs) {
+            const auto& metadata = tree->getMetadata();
+            if (!metadata.hasBindDirectives)
+                continue;
+            if (!metadata.bindDirectivesComplete || metadata.bindDirectives.empty() ||
+                std::ranges::any_of(tree->diagnostics(), [](const auto& diag) { return diag.isError(); }))
+                return {};
+            for (const auto* bind : metadata.bindDirectives) {
+                const auto* name = bind->target->as_if<syntax::IdentifierNameSyntax>();
+                found |= name && !bind->targetInstances && name->identifier.valueText() == target;
+            }
+        }
+        return found;
+    };
+    if (hasDefinitionBind(trees) != true || hasDefinitionBind(original.owner->getSyntaxTrees()) != false)
+        return;
+
+    if (auto input = singleDefinitionBind(trees)) {
+        // Reuse the existing semantic objects. Remember only which directive
+        // skipped owner preparation, so subsequent edits with that exact bind
+        // avoid building another independently owned consumer.
+        ctx.throwIfCancelled("before retaining original scope owner for bind");
+        if (const auto& previous = original.preparedBindInput)
+            original.bytes -= previous->source.capacity() + previous->directive.capacity();
+        original.bytes += input->source.capacity() + input->directive.capacity();
+        original.preparedBindInput = std::move(input);
+        UvmPhaseTrace().mark("scope-bind-original-owner-kept");
+        return;
+    }
+
+    ctx.checkpoint("before compact scope replacement");
+    ScopeBodyCache staged(library, counters.budgetBytes, modules, instances, sourceRegistry,
+                          contextualInitial);
+    staged.publish(original.owner, std::static_pointer_cast<const void>(library), true, &ctx);
+    ctx.checkpoint("before publishing compact scope replacement");
+    counters.ownerBuilds += staged.counters.ownerBuilds;
+    if (staged.groups.size() != 1 || staged.groups.front().bytes >= original.bytes / 2 ||
+        staged.groups.front().bodies.size() != original.bodies.size() ||
+        !std::ranges::all_of(original.bodies, [&](const auto& entry) {
+            return staged.groups.front().bodies.contains(entry.first);
+        })) {
+        // Coverage and size depend on the original, immutable owner. Retry on
+        // a new owner. An interrupted construction never reaches this record.
+        original.compactionDeclined = true;
+        return;
+    }
+
+    ctx.throwIfCancelled("before committing compact scope replacement");
+    pins.push_back({original.owner, original.bytes});
+    groups.swap(staged.groups);
+    ++counters.publications;
+    ++counters.compactPublications;
+}
+
+void ScopeBodyCache::trackRetainedSources(const std::shared_ptr<SourceManager>& sources) {
     if (sourceRegistry)
         sourceRegistry->track(sources);
 }
 
-bool ScopeBodyCache::selected(const InstanceBodySymbol& body) const {
+void ScopeBodyCache::trackRetainedBodyReferences(Compilation& compilation, bool bindFallback) const {
+    if (modules.empty()) {
+        // A single nested selection can index its relevant references during
+        // the initial bind, just as in a bind fallback. The compiler still
+        // keeps the raw references for proofs that require the complete index.
+        const bool singleNestedSelection = instances.size() == 1 &&
+                                           instances.front().find('.') != std::string::npos;
+        compilation.enableScopedInstanceBodyReferenceTracking(
+            instances, bindFallback || singleNestedSelection, /*deferAliasBinding=*/!bindFallback);
+    }
+    else
+        compilation.enableInstanceBodyReferenceTracking(/* complete */ true);
+}
+
+std::span<const std::string> ScopeBodyCache::admissionPaths() const {
+    if (modules.empty())
+        return instances;
+    return {};
+}
+
+bool ScopeBodyCache::selected(const InstanceBodySymbol& body, bool instancePathMatched) const {
     auto definition = library->compilation->tryGetDefinition(body.getDefinition().name,
                                                              library->compilation->getRoot());
     if (definition.definition != &body.getDefinition())
         return false;
-    if (std::ranges::find(modules, body.getDefinition().name) != modules.end())
+    if (instancePathMatched ||
+        std::ranges::find(modules, body.getDefinition().name) != modules.end())
         return true;
     // Selecting a module selects its instantiated descendants as well. The
     // descendant still needs its own immutable definition above; an unsafe
@@ -425,37 +655,47 @@ bool ScopeBodyCache::selected(const InstanceBodySymbol& body) const {
         else
             ancestor = symbol.getParentScope();
     }
+    if (instances.empty())
+        return false;
     const auto path = body.getHierarchicalPath();
     return std::ranges::any_of(instances, [&](const auto& root) {
-        return path == root || path.starts_with(root + ".");
+        return containsInstancePath(root, path);
     });
 }
 
-bool ScopeBodyCache::contains(const Compilation& current, const InstanceBodySymbol& body) const {
-    const auto path = body.getHierarchicalPath();
+bool ScopeBodyCache::contains(const Compilation& current, const InstanceBodySymbol& body,
+                              const std::string& path) const {
+    const auto parameterPolicy = parameterPolicyFor(instancePolicy, instances, path);
     for (const auto& group : groups) {
         if (group.owner->getOptions() != current.getOptions())
             continue;
         auto retained = group.bodies.find(path);
         if (retained != group.bodies.end() &&
             &retained->second->getDefinition() == &body.getDefinition() &&
-            current.hasMatchingInstanceBodyParameters(*retained->second, body))
+            current.hasMatchingInstanceBodyParameters(*retained->second, body, parameterPolicy))
             return true;
     }
     return false;
 }
 
 void ScopeBodyCache::lookup(Compilation& current, InstanceBodySymbol& body) {
+    // Keep the hook installed: another completed model can publish owners
+    // before this one finishes elaborating. An empty registry cannot import.
+    if (groups.empty()) {
+        ++counters.lookupsWithoutOwners;
+        return;
+    }
     if (!selected(body))
         return;
     const auto path = body.getHierarchicalPath();
+    const auto parameterPolicy = parameterPolicyFor(instancePolicy, instances, path);
     for (auto it = groups.begin(); it != groups.end(); ++it) {
         if (it->owner->getOptions() != current.getOptions())
             continue;
         auto retained = it->bodies.find(path);
         if (retained != it->bodies.end() &&
             &retained->second->getDefinition() == &body.getDefinition() &&
-            current.tryImportInstanceBody(it->owner, *retained->second, body)) {
+            current.tryImportInstanceBody(it->owner, *retained->second, body, parameterPolicy)) {
             ++counters.hits;
             if (auto trace = std::getenv("SLANG_SCOPE_BODY_TRACE"); trace && *trace)
                 fmt::print(stderr, "scope-body reuse\t{}\n", path);
@@ -504,10 +744,12 @@ void ScopeBodyCache::recordRefusal(std::string_view category, std::string_view p
 }
 
 bool ScopeBodyCache::certify(Compilation& compilation, const InstanceBodySymbol& body,
-                             std::string_view path) {
+                             std::string_view path, std::string_view* refusalReason) {
     std::string_view reason;
     if (compilation.prepareInstanceBodyReuse(body, &reason))
         return true;
+    if (refusalReason)
+        *refusalReason = reason;
     if (path.empty() && refusalReport.sampleSize < refusalReport.samples.size())
         recordRefusal(reason, body.getHierarchicalPath());
     else
@@ -517,6 +759,8 @@ bool ScopeBodyCache::certify(Compilation& compilation, const InstanceBodySymbol&
 
 std::shared_ptr<const slang::analysis::AnalysisManager> ScopeBodyCache::analysisFor(
     const Compilation& current) {
+    if (!current.hasImportedInstanceBodies())
+        return {};
     for (const auto& group : groups) {
         if (!group.analysis)
             continue;
@@ -540,7 +784,21 @@ void ScopeBodyCache::retainAnalysis(
         // The exact standalone semantic owner already belongs to this group.
         if (group.owner != current || group.analysis)
             continue;
-        const auto bytes = analysis->getStats().memoryUsage;
+        auto bytes = analysis->getStats().memoryUsage;
+        // A smaller snapshot can change the allocator working set on the next
+        // diagnostic pass. Only consider the extra work for substantial savings.
+        constexpr size_t minimumSnapshotSavings = 32ul << 20;
+        if (bytes > minimumSnapshotSavings) {
+            std::vector<const InstanceBodySymbol*> roots;
+            roots.reserve(group.bodies.size());
+            for (const auto& [_, body] : group.bodies)
+                roots.push_back(body);
+            if (auto scoped =
+                    analysis->makeImportedBodyProcedureSnapshot(roots, bytes, minimumSnapshotSavings)) {
+                analysis = std::move(scoped);
+                bytes = analysis->getStats().memoryUsage;
+            }
+        }
         const auto usage = accounting();
         if (bytes > counters.budgetBytes || counters.baseBytes > counters.budgetBytes - bytes ||
             usage.ownerBytes > counters.budgetBytes - bytes - counters.baseBytes ||
@@ -551,7 +809,7 @@ void ScopeBodyCache::retainAnalysis(
             std::shared_ptr<slang::analysis::AnalysisManager> analysis;
         };
         // Server callbacks capture a request cell that is cleared on completion,
-        // not the editing analysis wrapper. Keep the manager unchanged.
+        // not the editing analysis wrapper. Its source owner stays pinned.
         auto snapshot = std::make_shared<Snapshot>(current, analysis);
         group.analysis = {snapshot, analysis.get()};
         group.analysisBytes = bytes;
@@ -699,18 +957,24 @@ bool ScopeBodyCache::capacityAdvice(const Compilation& current, const InstanceBo
 }
 
 void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
-                             std::shared_ptr<const void> sourceLibraries, bool independentInitial) {
+                             std::shared_ptr<const void> sourceLibraries, bool independentModel,
+                             const lsp::RequestContext* compactReplacement) {
     if (current->hasFatalErrors())
         return;
+    if (counters.budgetUnlimited)
+        std::erase_if(pins, [](const auto& pin) { return pin.owner.expired(); });
     UvmPhaseTrace publicationTrace;
     auto publicationDone = ScopeGuard([&] { publicationTrace.mark("scope-owner-publication"); });
     auto& sources = *const_cast<SourceManager*>(current->getSourceManager());
-    if (independentInitial && groups.empty() && !current->hasImportedInstanceBodies()) {
+    const auto paths = admissionPaths();
+    const bool canRetainCurrent = independentModel && !compactReplacement &&
+                                  !current->hasImportedInstanceBodies();
+    if (canRetainCurrent) {
         // Record original nominal identities before asking for any certificate.
         // Import still checks provenance and the complete concrete layout in
         // each consumer; an unsupported argument keeps the existing fallback.
-        AdmissionTraversal types([&](const InstanceBodySymbol& body) {
-            if (selected(body))
+        AdmissionTraversal types(paths, [&](const InstanceBodySymbol& body) {
+            if (selected(body, !paths.empty()))
                 for (auto parameter : body.getParameters())
                     if (auto type = parameter->symbol.as_if<TypeParameterSymbol>()) {
                         const auto& argument = type->targetType.getType();
@@ -736,9 +1000,12 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
         auto bindDone = ScopeGuard([&] { bindTrace.mark("scope-owner-bind"); });
         ++counters.ownerBuilds;
         auto result = std::make_shared<Compilation>(current->getOptions());
-        result->enableInstanceBodyReferenceTracking(/* complete */ true);
+        if (compact && (compactReplacement || compact->trackSelectedBody))
+            result->enableScopedInstanceBodyReferenceTracking({compact->instancePath}, true);
+        else
+            result->enableInstanceBodyReferenceTracking(/* complete */ true);
         if (compact)
-            result->setInstanceBodyCacheContext(inheritedBindTarget);
+            result->setInstanceBodyCacheContext(inheritedBindTarget, current.get());
         auto* ownerSources = &sources;
         if (compact) {
             if (!compactSources) {
@@ -767,7 +1034,7 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
         // A reconstructed compact model imports only the fixed library. The
         // isolated initial namespace is no longer its source or identity owner;
         // keeping that lease would pin an otherwise retired source manager.
-        auto identities = compact && independentInitial
+        auto identities = compact && independentModel
                               ? std::static_pointer_cast<const void>(library) : sourceLibraries;
         auto lease = std::make_shared<BodySourceOwner>(compact ? compactSources : fullSources,
                                                        std::move(identities));
@@ -809,7 +1076,11 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
                     syntax::SyntaxTree::sharedPrefixView(tree, *ownerSources, &parseOptions), true);
             }
         }
-        const auto& ownerDiagnostics = result->getSemanticDiagnostics();
+        const auto& ownerDiagnostics = compactReplacement
+            ? result->getDisposableSemanticDiagnostics([&] {
+                  compactReplacement->checkpoint("during compact scope binding");
+              })
+            : result->getSemanticDiagnostics();
         if (compact) {
             if (auto path = std::getenv("SLANG_SCOPE_CONTEXT_TRACE")) {
                 const auto stem = std::filesystem::path(path) /
@@ -842,23 +1113,39 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
         return result;
     };
     std::vector<Group> staged;
+    std::set<std::string, std::less<>> stagedRoots;
+    flat_hash_set<const InstanceBodySymbol*> batchedBodies;
     size_t stagedBytes = 0;
     bool fullAttempted = false;
-    auto tryFull = [&] {
-        if (fullAttempted)
+    constexpr size_t forestThreshold = 8;
+    auto tryFull = [&](bool continueAdmission = false, bool directFallback = false) {
+        if (compactReplacement || fullAttempted)
             return false;
-        fullAttempted = true;
-        size_t syntaxBytes = 0;
-        for (const auto& tree : current->getSyntaxTrees())
-            syntaxBytes += tree->getRetainedSyntaxBytes() + tree->getRetainedSourceBytes();
-        if (syntaxBytes > counters.budgetBytes ||
-            counters.baseBytes > counters.budgetBytes - syntaxBytes) {
-            ++counters.declines;
-            return false;
+        // If a prepared fallback graph cannot be retained, the existing
+        // reconstructed-owner route is still available.
+        fullAttempted = !directFallback;
+        if (!counters.budgetUnlimited) {
+            size_t syntaxBytes = 0;
+            for (const auto& tree : current->getSyntaxTrees())
+                syntaxBytes += tree->getRetainedSyntaxBytes() + tree->getRetainedSourceBytes();
+            if (syntaxBytes > counters.budgetBytes ||
+                counters.baseBytes > counters.budgetBytes - syntaxBytes) {
+                ++counters.declines;
+                return false;
+            }
         }
-        const bool direct = independentInitial && groups.empty() &&
-                            !current->hasImportedInstanceBodies();
-        auto group = prepareGroup(direct ? current : bind(std::nullopt));
+        const bool direct = canRetainCurrent && (groups.empty() || directFallback);
+        // An empty registry cannot skip a candidate through contains(). The
+        // admission walk therefore sees the same refused frontier as the
+        // follow-up walk, even if this owner had to be reconstructed.
+        const bool gatherRefusalsDuringAdmission = direct || (!continueAdmission && groups.empty());
+        const bool retainFallbackChildren = direct && groups.empty() && counters.budgetUnlimited &&
+            paths.size() == 1 && paths.front().find('.') != std::string::npos;
+        std::vector<std::string> refusedContexts;
+        auto group = prepareGroup(direct ? current : bind(std::nullopt), {},
+                                  gatherRefusalsDuringAdmission ? &refusedContexts : nullptr,
+                                  retainFallbackChildren, direct);
+        flat_hash_set<const InstanceBodySymbol*> verifiedBodies;
         // Exact object identity already proves the native boundary. Comparing
         // every descendant against itself would repeat a full hierarchy walk.
         if (group && !direct) {
@@ -874,10 +1161,12 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
                 ++counters.publicationPathLookups;
                 const auto original = originalsByPath.find(path);
                 if (original == originalsByPath.end() ||
-                    !matchesNativeSubtree(*original->second, *body)) {
+                    !matchesNativeSubtree(*original->second, *body, path)) {
                     ++counters.declines;
                     return false;
                 }
+                if (continueAdmission)
+                    verifiedBodies.emplace(original->second);
             }
         }
         if (!group)
@@ -885,9 +1174,8 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
         // Preserve failed exact-context admission knowledge before borrowed
         // children can mask the original refusal in the next editing graph.
         // This is negative advice only; it never authorizes body sharing.
-        std::vector<std::string> refusedContexts;
-        AdmissionTraversal refusals([&](const InstanceBodySymbol& body) {
-            if (!selected(body))
+        AdmissionTraversal refusals(paths, [&](const InstanceBodySymbol& body) {
+            if (!selected(body, !paths.empty()))
                 return true;
             if (group->bodies.contains(body.getHierarchicalPath()))
                 return false;
@@ -906,33 +1194,55 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
             }
             return true;
         });
-        group->owner->getRoot().visit(refusals);
+        if (!gatherRefusalsDuringAdmission && !continueAdmission)
+            group->owner->getRoot().visit(refusals);
+        if (direct)
+            counters.directRefusalProofsReused += refusedContexts.size();
         if (!retain(std::move(*group), false))
             return false;
+        if (continueAdmission) {
+            batchedBodies = std::move(verifiedBodies);
+            // This owner augments the compact batch. Keep any independently
+            // certified wrappers that the full context could not certify.
+            const auto& published = groups.front().bodies;
+            std::erase_if(staged, [&](const Group& compact) {
+                if (!std::ranges::all_of(compact.bodies, [&](const auto& entry) {
+                        return published.contains(entry.first);
+                    }))
+                    return false;
+                stagedBytes -= compact.bytes;
+                return true;
+            });
+            for (const auto& [path, _] : published)
+                stagedRoots.emplace(path);
+        }
         for (const auto& context : refusedContexts)
             rememberRejection(context, 0);
         return true;
     };
+    if (canRetainCurrent && !groups.empty() && tryFull(false, true))
+        return;
+
     // The isolated initial model already owns its semantics. Admission can
     // retain it directly, without a second planning walk to decide whether
     // constructing another full owner would be worthwhile.
     const bool wholeTop = modules.empty() && instances.size() == 1 &&
                           instances.front().find('.') == std::string::npos;
-    if (independentInitial && wholeTop && groups.empty() &&
+    if (independentModel && wholeTop && groups.empty() &&
         !current->hasImportedInstanceBodies() && tryFull())
         return;
     // A fragmented selection is cheaper to retain as one independent forest
     // than as many wrappers that a later full-context fallback discards. Plan
     // from native certificates before constructing any candidate owner. Small
     // selections keep the compact route; failed full admission still falls back.
-    if (groups.empty() && !current->hasImportedInstanceBodies()) {
+    if (!compactReplacement && groups.empty() && !current->hasImportedInstanceBodies()) {
         size_t frontierRoots = 0;
         bool fragmented = false;
         bool fullPlanSafe = true;
-        AdmissionTraversal plan([&](const InstanceBodySymbol& body) {
-            if (!fullPlanSafe || frontierRoots >= 8)
+        AdmissionTraversal plan(paths, [&](const InstanceBodySymbol& body) {
+            if (!fullPlanSafe || frontierRoots >= forestThreshold)
                 return false;
-            if (!selected(body))
+            if (!selected(body, !paths.empty()))
                 return true;
             if (!current->isInstanceBodyBindContextCompatible(&body, &body)) {
                 fragmented = true;
@@ -951,15 +1261,18 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
             return true;
         });
         current->getRoot().visit(plan);
-        if (fullPlanSafe && ((independentInitial && frontierRoots > 0) || (fragmented && frontierRoots >= 8)) && tryFull())
+        if (fullPlanSafe && ((independentModel && frontierRoots > 0) ||
+                             (fragmented && frontierRoots >= forestThreshold)) && tryFull())
             return;
     }
     bool stopped = false, fullPublished = false;
-    AdmissionTraversal candidates([&](const InstanceBodySymbol& candidate) {
-        if (stopped)
+    AdmissionTraversal candidates(paths, [&](const InstanceBodySymbol& candidate) {
+        if (compactReplacement)
+            compactReplacement->throwIfCancelled("during compact scope admission");
+        if (stopped || batchedBodies.contains(&candidate))
             return false;
         const auto body = &candidate;
-        if (!selected(*body))
+        if (!selected(*body, !paths.empty()))
             return true;
         if (current->isImportedInstanceBody(*body))
             return false;
@@ -967,51 +1280,62 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
             recordRefusal("bind-context", body->getHierarchicalPath());
             return true;
         }
-        if (contains(*current, *body))
-            return true;
         const auto path = body->getHierarchicalPath();
-        bool covered = std::ranges::any_of(staged, [&](const Group& group) {
-            return std::ranges::any_of(group.bodies, [&](const auto& entry) {
-                return path == entry.first || path.starts_with(entry.first + ".");
-            });
-        });
-        if (covered)
+        const std::string_view pathView(path);
+        if (stagedRoots.contains(pathView))
             return false;
-        auto context = compactContext(*current, *body, *library);
+        // Test only candidate prefixes, even when a refused root leaves
+        // thousands of independently retained descendants in this batch.
+        for (size_t end = pathView.find('.'); end != std::string_view::npos;
+             end = pathView.find('.', end + 1)) {
+            if (stagedRoots.contains(pathView.substr(0, end)))
+                return false;
+        }
+        if (contains(*current, *body, path))
+            return true;
+        bool bindProofRequired = false;
+        auto context = compactContext(*current, *body, *library, &bindProofRequired);
         if (context && rejected(context->source)) {
             recordRefusal("remembered-admission", path);
             return true; // Still consider descendants of a rejected parent.
         }
-        // Every independent owner is charged this same source namespace. If
-        // pinned owners and this batch leave less than that unavoidable charge,
-        // constructing any further graph cannot succeed. Keep existing hits.
-        size_t unavailable = counters.baseBytes + counters.admissionBytes + stagedBytes +
-                             accounting().pinnedBytes;
-        for (const auto& group : groups)
-            if (group.owner.use_count() > 1)
-                unavailable += group.bytes;
-        const auto sourceFloor = sources.getSourceLocationTableBytes() + sources.getMemoryUsage();
-        trimRejections(unavailable - counters.baseBytes - counters.admissionBytes + sourceFloor);
-        // Metadata may yield space to a real owner.
-        unavailable = counters.baseBytes + counters.admissionBytes + stagedBytes +
-                      accounting().pinnedBytes;
-        for (const auto& group : groups)
-            if (group.owner.use_count() > 1)
-                unavailable += group.bytes;
-        if (unavailable >= counters.budgetBytes ||
-            sourceFloor > counters.budgetBytes - unavailable) {
-            ++counters.capacitySkips;
-            ++counters.declines;
-            recordRefusal("budget-source-floor", path);
-            stopped = true;
-            return false;
-        }
-        if (capacityAdvice(*current, *body, staged, stagedBytes)) {
-            recordRefusal("budget-advice", path);
-            ++counters.capacitySkips;
-            return true;
+        if (!counters.budgetUnlimited) {
+            // Each independent owner is charged the source namespace. Only a
+            // finite budget can reject a candidate on these accounting grounds.
+            size_t reserved = stagedBytes + accounting().pinnedBytes;
+            for (const auto& group : groups)
+                if (group.owner.use_count() > 1)
+                    reserved += group.bytes;
+            ++counters.sourceCapacityChecks;
+            const auto sourceFloor = sources.getSourceLocationTableBytes() +
+                                     sources.getMemoryUsage();
+            trimRejections(reserved + sourceFloor);
+            const size_t unavailable = counters.baseBytes + counters.admissionBytes + reserved;
+            if (unavailable >= counters.budgetBytes ||
+                sourceFloor > counters.budgetBytes - unavailable) {
+                ++counters.capacitySkips;
+                ++counters.declines;
+                recordRefusal("budget-source-floor", path);
+                stopped = true;
+                return false;
+            }
+            if (capacityAdvice(*current, *body, staged, stagedBytes)) {
+                recordRefusal("budget-advice", path);
+                ++counters.capacitySkips;
+                return true;
+            }
         }
         const bool certified = certify(*current, *body, path);
+        if (certified && bindProofRequired) {
+            context = compactContext(*current, *body, *library, nullptr, true);
+            if (context) {
+                if (rejected(context->source)) {
+                    recordRefusal("remembered-admission", path);
+                    return true;
+                }
+                context->trackSelectedBody = true;
+            }
+        }
         const bool promotion = !certified && context &&
                                (current->instanceBodyReuseRequiresFreshOwner(*body) ||
                                 !context->types.dependencies.empty());
@@ -1030,11 +1354,7 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
         owner->getRoot().visit(compactBodies);
         const bool valid = std::ranges::any_of(compactBodies.values, [&](auto candidate) {
                                return candidate->getHierarchicalPath() == path &&
-                                      &candidate->getDefinition() == &body->getDefinition() &&
-                                      candidate->flags == body->flags &&
-                                      current->hasMatchingInstanceBodyParameters(*candidate,
-                                                                                 *body) &&
-                                      matchesNativeSubtree(*body, *candidate) &&
+                                      matchesNativeSubtree(*body, *candidate, path) &&
                                       certify(*owner, *candidate, path);
                            }) && !owner->hasUncertifiedInstanceBodyErrors();
         if (!valid) {
@@ -1056,7 +1376,7 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
             }
             return true;
         }
-        auto group = prepareGroup(std::move(owner), path);
+        auto group = prepareGroup(std::move(owner), path, nullptr, compactReplacement != nullptr);
         if (!group)
             return true;
         const bool oversized = group->bytes > counters.budgetBytes ||
@@ -1076,7 +1396,15 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
             return true;
         }
         stagedBytes += group->bytes;
+        for (const auto& [root, _] : group->bodies)
+            stagedRoots.emplace(root);
         staged.push_back(std::move(*group));
+        // An existing root can fall back while leaving many closed children.
+        // Establish that the compact route really has work before rebuilding a
+        // shared owner, and continue looking for children it couldn't retain.
+        if (counters.budgetUnlimited && !groups.empty() && staged.size() == forestThreshold &&
+            !current->hasImportedInstanceBodies())
+            tryFull(/* continueAdmission */ true);
         return false;
     });
     current->getRoot().visit(candidates);
@@ -1089,42 +1417,55 @@ void ScopeBodyCache::publish(std::shared_ptr<Compilation> current,
 }
 
 std::optional<ScopeBodyCache::Group> ScopeBodyCache::prepareGroup(
-    std::shared_ptr<Compilation> owner, std::string_view admittedRoot) {
+    std::shared_ptr<Compilation> owner, std::string_view admittedRoot,
+    std::vector<std::string>* refusedContexts, bool retainFallbackChildren, bool directOwner) {
     UvmPhaseTrace certificateTrace;
     auto certificateDone = ScopeGuard([&] { certificateTrace.mark("scope-owner-certificates"); });
-    Bodies prepared;
-    owner->getRoot().visit(prepared);
     std::unordered_map<std::string, const InstanceBodySymbol*> bodies;
-    for (auto body : prepared.values) {
-        auto instance = body->parentInstance;
-        auto scope = instance ? instance->getParentScope() : nullptr;
-        bool covered = false;
-        while (scope) {
-            auto parent = scope->getContainingInstance();
-            if (!parent)
-                break;
-            if (bodies.contains(parent->getHierarchicalPath())) {
-                covered = true;
-                break;
-            }
-            scope = parent->parentInstance ? parent->parentInstance->getParentScope() : nullptr;
-        }
+    SmallVector<const InstanceBodySymbol*> refused;
+    const auto paths = admittedRoot.empty() ? admissionPaths() : std::span<const std::string>{};
+    auto consider = [&](const InstanceBodySymbol& body) {
         // Compact ancestors are scaffolds, so their declaration names cannot
         // re-prove a module selector. Use the exact root already validated
         // against the selected native graph, never an unchecked new path.
-        const bool admitted = admittedRoot.empty() ? selected(*body)
-                                                   : body->getHierarchicalPath() == admittedRoot;
+        if (admittedRoot.empty() && !selected(body, !paths.empty()))
+            return true;
+        auto path = body.getHierarchicalPath();
         // Use the same bind boundary as import. Publishing an incompatible
         // parent would hide its closed children and require another owner later.
-        if (covered || !admitted || contains(*owner, *body))
-            continue;
-        if (!owner->isInstanceBodyBindContextCompatible(body, body)) {
-            recordRefusal("bind-context", body->getHierarchicalPath());
-            continue;
+        const bool outsideCompactRoot = !admittedRoot.empty() && path != admittedRoot &&
+            (!retainFallbackChildren || !containsInstancePath(admittedRoot, path));
+        if (outsideCompactRoot || contains(*owner, body, path))
+            return true;
+        if (!owner->isInstanceBodyBindContextCompatible(&body, &body)) {
+            recordRefusal("bind-context", path);
+            return true;
         }
-        if (certify(*owner, *body))
-            bodies.emplace(body->getHierarchicalPath(), body);
-    }
+        // The bound proof is local to this graph. Derive the same exact
+        // context record as an ordinary assertion-port refusal below.
+        if (directOwner && owner->hasBoundAssertionPortRefusal(body)) {
+            recordRefusal("assertion-formal-ports", path);
+            if (refusedContexts)
+                refused.push_back(&body);
+            return true;
+        }
+        std::string_view reason;
+        if (certify(*owner, body, {}, refusedContexts ? &reason : nullptr)) {
+            // When the selected root itself later becomes a bind target, its
+            // first independently closed children can still use this owner.
+            const bool considerChildren = retainFallbackChildren &&
+                (path == admittedRoot || std::ranges::find(paths, path) != paths.end());
+            bodies.emplace(std::move(path), &body);
+            return considerChildren;
+        }
+        if (refusedContexts && scaffoldIndependentRefusal(reason))
+            refused.push_back(&body);
+        return true;
+    };
+    // A certified ancestor owns its descendants. Prune that subtree when
+    // admitted instead of walking every child's ancestor path afterwards.
+    AdmissionTraversal prepared(paths, consider);
+    owner->getRoot().visit(prepared);
     if (bodies.empty()) {
         ++counters.declines;
         return std::nullopt;
@@ -1148,7 +1489,14 @@ std::optional<ScopeBodyCache::Group> ScopeBodyCache::prepareGroup(
             sources ? sources->getMemoryUsage() : 0);
     }
     owner->releaseInstanceBodyAdmissionIndexes();
-    size_t bytes = charge(*owner) + sizeof(Group) + 2 * sizeof(void*) +
+    if (refusedContexts) {
+        for (const auto* body : refused) {
+            if (auto context = compactContext(*owner, *body, *library))
+                refusedContexts->push_back(std::move(context->source));
+        }
+    }
+    size_t bytes = charge(*owner) - owner->getInstanceBodyAdmissionWorkBytes() +
+                   sizeof(Group) + 2 * sizeof(void*) +
                    bodies.bucket_count() * sizeof(void*);
     for (const auto& [path, _] : bodies)
         bytes += sizeof(decltype(bodies)::value_type) + path.capacity() + 1 + sizeof(void*);
@@ -1156,28 +1504,33 @@ std::optional<ScopeBodyCache::Group> ScopeBodyCache::prepareGroup(
 }
 
 bool ScopeBodyCache::retain(Group group, bool compact, size_t protectedGroups) {
-    const auto bytes = group.bytes;
-    trimRejections(bytes);
-    const auto base = counters.baseBytes + counters.admissionBytes;
-    std::erase_if(pins, [](const auto& pin) { return pin.owner.expired(); });
-    if (bytes > counters.budgetBytes || base > counters.budgetBytes - bytes) {
-        ++counters.declines;
-        return false;
-    }
-    while (groups.size() > protectedGroups) {
+    if (!counters.budgetUnlimited) {
+        const auto bytes = group.bytes;
+        trimRejections(bytes);
+        const auto base = counters.baseBytes + counters.admissionBytes;
+        std::erase_if(pins, [](const auto& pin) { return pin.owner.expired(); });
+        if (bytes > counters.budgetBytes || base > counters.budgetBytes - bytes) {
+            ++counters.declines;
+            return false;
+        }
+        while (groups.size() > protectedGroups) {
+            const auto usage = accounting();
+            if (usage.ownerBytes + usage.pinnedBytes <= counters.budgetBytes - base - bytes)
+                break;
+            auto& oldest = groups.back();
+            pins.push_back({oldest.owner, oldest.bytes});
+            groups.pop_back();
+            ++counters.evictions;
+        }
         const auto usage = accounting();
-        if (usage.ownerBytes + usage.pinnedBytes <= counters.budgetBytes - base - bytes)
-            break;
-        auto& oldest = groups.back();
-        pins.push_back({oldest.owner, oldest.bytes});
-        groups.pop_back();
-        ++counters.evictions;
+        if (usage.ownerBytes + usage.pinnedBytes > counters.budgetBytes - base - bytes) {
+            ++counters.declines;
+            return false;
+        }
     }
-    const auto usage = accounting();
-    if (usage.ownerBytes + usage.pinnedBytes > counters.budgetBytes - base - bytes) {
-        ++counters.declines;
-        return false;
-    }
+    // Only an accepted group can stop building certificates. The same direct
+    // model may still serve another admission route if the budget declines it.
+    group.owner->finishInstanceBodyAdmission();
     if (auto trace = std::getenv("SLANG_SCOPE_BODY_TRACE"); trace && *trace)
         for (const auto& [path, _] : group.bodies)
             fmt::print(stderr, "scope-body retain\t{}\n", path);

@@ -11,8 +11,93 @@
 #include "utils/ServerHarness.h"
 #include <catch2/generators/catch_generators.hpp>
 #include <cstdlib>
+#include "slang/ast/RetiredScopeNameStorage.h"
+#include "slang/diagnostics/DeclarationsDiags.h"
+#include "slang/diagnostics/LookupDiags.h"
 #include "slang/syntax/AllSyntax.h"
 #include "slang/syntax/SyntaxVisitor.h"
+#include "slang/util/BumpAllocator.h"
+
+TEST_CASE("Recycled compilation storage preserves typed allocation lifetimes", "[compilation]") {
+    struct alignas(16) Entry {
+        explicit Entry(size_t& live) : live(live) { ++live; }
+        ~Entry() { --live; }
+        size_t& live;
+        std::byte padding[1008];
+    };
+
+    size_t live = 0;
+    auto previous = std::make_unique<slang::TypedBumpAllocator<Entry>>();
+    for (size_t i = 0; i < 1500; ++i)
+        previous->emplace(live);
+    CHECK(live == 1500);
+
+    {
+        slang::BumpAllocator::SegmentReuse storage;
+        previous.reset();
+        CHECK(live == 0);
+        CHECK_FALSE(storage.reusedStorage());
+
+        storage.beginReplacement();
+        slang::TypedBumpAllocator<Entry> replacement;
+        auto* first = replacement.emplace(live);
+        for (size_t i = 1; i < 1400; ++i)
+            replacement.emplace(live);
+        CHECK(reinterpret_cast<uintptr_t>(first) % alignof(Entry) == 0);
+        CHECK(storage.reusedStorage());
+
+        size_t visited = 0;
+        replacement.visitAll([&](const Entry& entry) {
+            REQUIRE(&entry.live == &live);
+            ++visited;
+        });
+        CHECK(visited == live);
+    }
+    CHECK(live == 0);
+
+    {
+        auto cancelled = std::make_unique<slang::TypedBumpAllocator<Entry>>();
+        for (size_t i = 0; i < 1400; ++i)
+            cancelled->emplace(live);
+        slang::BumpAllocator::SegmentReuse storage;
+        cancelled.reset();
+        CHECK_FALSE(storage.reusedStorage());
+        // Abandon the replacement before consuming the retired storage.
+    }
+    CHECK(live == 0);
+}
+
+TEST_CASE("Reused name table storage starts empty and belongs to one replacement",
+          "[compilation][retired-scope-name-storage]") {
+    const auto model = [](std::string_view source) {
+        auto compilation = std::make_unique<slang::ast::Compilation>();
+        compilation->addSyntaxTree(slang::syntax::SyntaxTree::fromText(source));
+        return compilation;
+    };
+    auto previous = model("module top; logic retired_name; endmodule");
+    REQUIRE(previous->getRoot().topInstances.front()->body.find("retired_name"));
+
+    auto retained = model("module top; logic retained_name; endmodule");
+    const auto& retainedBody = retained->getRoot().topInstances.front()->body;
+    const auto* retainedName = retainedBody.find("retained_name");
+    REQUIRE(retainedName);
+
+    {
+        slang::ast::RetiredScopeNameStorage storage(*previous);
+        previous.reset();
+        CHECK_FALSE(storage.reusedStorage());
+        CHECK(retainedBody.find("retained_name") == retainedName);
+
+        storage.beginReplacement();
+        auto replacement = model("module top; logic new_name; endmodule");
+        const auto& body = replacement->getRoot().topInstances.front()->body;
+        CHECK(body.find("new_name"));
+        CHECK_FALSE(body.find("retired_name"));
+        CHECK_FALSE(body.find("retained_name"));
+        CHECK(storage.reusedStorage());
+    }
+    CHECK(retainedBody.find("retained_name") == retainedName);
+}
 
 TEST_CASE("SetBuildFile") {
     ServerHarness server("comp_repo");
@@ -36,6 +121,187 @@ TEST_CASE("SetTopLevel") {
     auto scope = server.getScope("");
 
     CHECK(scope.size() > 0);
+}
+
+TEST_CASE("Instance index preserves design occurrences under generate and bind", "[instance-index]") {
+    const bool deferLeaves = GENERATE(false, true);
+    slang::SourceManager sources;
+    slang::ast::Compilation compilation;
+    compilation.addSyntaxTree(slang::syntax::SyntaxTree::fromText(R"(
+        module leaf; endmodule
+        module monitor; endmodule
+        interface link_if; endinterface
+        module top;
+            link_if links[1:0]();
+            for (genvar i = 0; i < 2; ++i) begin : branch
+                leaf item();
+            end
+            if (0) begin : inactive
+                leaf missing();
+            end
+            initial begin : procedural
+                automatic int counter = 0;
+            end
+        endmodule
+        bind leaf monitor observer();
+    )", sources));
+    InstanceIndexer index;
+    index.reset(&compilation.getRoot(), {}, deferLeaves);
+    auto paths = [&](std::string_view name) {
+        auto found = index.moduleToInstances.find(name);
+        REQUIRE(found != index.moduleToInstances.end());
+        std::vector<std::string> result;
+        for (const auto* instance : found->second)
+            result.push_back(instance->getHierarchicalPath());
+        return result;
+    };
+    CHECK(paths("leaf") == std::vector<std::string>{"top.branch[0].item", "top.branch[1].item"});
+    CHECK(paths("monitor") == std::vector<std::string>{"top.branch[0].item.observer",
+                                                      "top.branch[1].item.observer"});
+    CHECK(paths("link_if") == std::vector<std::string>{"top.links[0]", "top.links[1]"});
+    CHECK_FALSE(std::ranges::any_of(compilation.getSemanticDiagnostics(),
+                                  [](const auto& diagnostic) { return diagnostic.isError(); }));
+}
+
+TEST_CASE("Instance indexing can leave leaf scopes pending for semantic analysis",
+          "[instance-index]") {
+    const bool deferLeaves = GENERATE(false, true);
+    slang::SourceManager sources;
+    slang::ast::Compilation compilation;
+    compilation.addSyntaxTree(slang::syntax::SyntaxTree::fromText(R"(
+        module leaf(value);
+            input logic value;
+            logic [3:0] bad;
+            initial bad = missing_signal;
+        endmodule
+        module top;
+            leaf first(1'b0), second(1'b1);
+        endmodule
+    )", sources));
+
+    const auto& root = compilation.getRoot();
+    InstanceIndexer index;
+    index.reset(&root, {}, deferLeaves);
+    const auto& leaves = index.moduleToInstances.at("leaf");
+    REQUIRE(leaves.size() == 2);
+    CHECK(leaves[0]->getHierarchicalPath() == "top.first");
+    CHECK(leaves[1]->getHierarchicalPath() == "top.second");
+    CHECK(leaves[0]->body.isUnelaboratedHierarchyLeaf() == deferLeaves);
+    CHECK(leaves[1]->body.isUnelaboratedHierarchyLeaf() == deferLeaves);
+
+    CHECK(std::ranges::any_of(compilation.getSemanticDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.isError();
+    }));
+    CHECK_FALSE(leaves[0]->body.isUnelaboratedHierarchyLeaf());
+}
+
+TEST_CASE("Instance indexing keeps incomplete instantiations in the live hierarchy",
+          "[instance-index]") {
+    const bool deferLeaves = GENERATE(false, true);
+    slang::SourceManager sources;
+    slang::ast::CompilationOptions options;
+    options.topModules = {"top"};
+    slang::ast::Compilation compilation{slang::Bag{options}};
+    compilation.addSyntaxTree(slang::syntax::SyntaxTree::fromText(R"(
+        module leaf; endmodule
+        module mid;
+            leaf unfinished;
+        endmodule
+        module generated;
+            if (1) begin : branch
+                leaf unfinished_in_generate;
+            end
+        endmodule
+        module top;
+            mid dut();
+            generated gen();
+        endmodule
+    )", sources));
+
+    InstanceIndexer index;
+    index.reset(&compilation.getRoot(), {}, deferLeaves);
+    const auto& leaves = index.moduleToInstances.at("leaf");
+    REQUIRE(leaves.size() == 2);
+    CHECK(leaves[0]->getHierarchicalPath() == "top.dut.unfinished");
+    CHECK(leaves[1]->getHierarchicalPath() == "top.gen.branch.unfinished_in_generate");
+    CHECK(std::ranges::count_if(compilation.getSemanticDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.code == slang::diag::InstanceMissingParens;
+    }) == 2);
+}
+
+TEST_CASE("Instance indexing leaves hierarchy-free generate blocks for semantic analysis",
+          "[instance-index]") {
+    const bool deferLeaves = GENERATE(false, true);
+    slang::SourceManager sources;
+    slang::ast::Compilation compilation;
+    compilation.addSyntaxTree(slang::syntax::SyntaxTree::fromText(R"(
+        module leaf; endmodule
+        module top;
+            typedef logic word_t;
+            if (1) begin : data_only
+                word_t value = missing_signal;
+            end
+            if (1) begin : contains_child
+                leaf child();
+            end
+        endmodule
+    )", sources));
+
+    const auto& root = compilation.getRoot();
+    InstanceIndexer index;
+    index.reset(&root, {}, deferLeaves);
+    const auto& leaves = index.moduleToInstances.at("leaf");
+    REQUIRE(leaves.size() == 1);
+    CHECK(leaves[0]->getHierarchicalPath() == "top.contains_child.child");
+
+    const auto* block = root.topInstances.front()->body.find("data_only");
+    REQUIRE(block);
+    const auto& generate = block->as<slang::ast::GenerateBlockSymbol>();
+    CHECK(generate.isUnelaboratedHierarchyLeaf() == deferLeaves);
+    CHECK(std::ranges::any_of(compilation.getSemanticDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.code == slang::diag::UndeclaredIdentifier;
+    }));
+    CHECK_FALSE(generate.isUnelaboratedHierarchyLeaf());
+}
+
+TEST_CASE("Instance indexing defers inactive generate subtrees outside lint mode",
+          "[instance-index]") {
+    const bool deferLeaves = GENERATE(false, true);
+    const bool checkUninstantiated = GENERATE(false, true);
+    slang::SourceManager sources;
+    slang::ast::CompilationOptions options;
+    options.topModules = {"top"};
+    if (checkUninstantiated)
+        options.flags |= slang::ast::CompilationFlags::CheckUninstantiated;
+    slang::ast::Compilation compilation{slang::Bag{options}};
+    compilation.addSyntaxTree(slang::syntax::SyntaxTree::fromText(R"(
+        module leaf; endmodule
+        module top;
+            leaf live_child();
+            if (0) begin : inactive
+                missing missing_child();
+                if (1) begin : nested
+                    leaf hidden_child();
+                end
+            end
+        endmodule
+    )", sources));
+
+    const auto& root = compilation.getRoot();
+    InstanceIndexer index;
+    index.reset(&root, {}, deferLeaves);
+    const auto& leaves = index.moduleToInstances.at("leaf");
+    REQUIRE(leaves.size() == 1);
+    CHECK(leaves[0]->getHierarchicalPath() == "top.live_child");
+    const auto* member = root.topInstances.front()->body.find("inactive");
+    REQUIRE(member);
+    const auto& inactive = member->as<slang::ast::GenerateBlockSymbol>();
+    REQUIRE(inactive.getFirstMember());
+    CHECK((inactive.getFirstMember()->kind == slang::ast::SymbolKind::DeferredMember) ==
+          (deferLeaves && !checkUninstantiated));
+    CHECK(std::ranges::any_of(compilation.getSemanticDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.code == slang::diag::UnknownModule;
+    }) == checkUninstantiated);
 }
 
 TEST_CASE("ServerStateSwitching") {
@@ -316,16 +582,115 @@ TEST_CASE("Canceled full model diagnostics retain publication then diagnose and 
 }
 
 namespace {
-std::string manySemanticMethods() {
+std::string manySemanticMethods(int count = 1600) {
     std::string text = "package many; class C;\n";
-    for (int i = 0; i < 1600; ++i)
+    for (int i = 0; i < count; ++i)
         text += "function int f" + std::to_string(i) + "(); return " + std::to_string(i) +
                 "; endfunction\n";
     text += "endclass endpackage\nmodule top; many::C obj; initial begin obj=new; "
-            "$display(obj.f1599()); end endmodule\n";
+            "$display(obj.f" + std::to_string(count - 1) + "()); end endmodule\n";
     return text;
 }
 } // namespace
+
+TEST_CASE("Retired storage is reused for one completed diagnostic followup",
+          "[model-cancellation][retired-segments]") {
+    const std::string filename = "retired_segments.sv";
+    const auto original = manySemanticMethods(8000);
+    auto discarded = original;
+    discarded.replace(discarded.find("return 7999;"), 12, "return discarded_value;");
+    auto latest = original;
+    latest.replace(latest.find("return 7999;"), 12, "return latest_value;");
+    const auto expected = nativeModelDiagnostics(filename, latest);
+
+    ServerHarness server;
+    server.loadConfig(Config{.experimentalCooperativeAnalysis = true});
+    auto doc = server.openFile(filename, original);
+    server.setTopLevel(std::string(doc.m_uri.getPath()));
+    server.m_driver->comp->prepareDiagnostics({});
+    // Start with the same committed state as a successful certified local publication.
+    server.m_driver->publishCertifiedLocalDiagnostics(doc.m_uri, false);
+
+    const auto tracePath = std::filesystem::temp_directory_path() /
+        ("slang-retired-segments-" + std::to_string(slang::OS::getpid()) + ".tsv");
+    std::filesystem::remove(tracePath);
+    std::optional<std::string> previousTrace;
+    if (const auto* value = std::getenv("SLANG_UVM_PHASE_TRACE"))
+        previousTrace = value;
+    setenv("SLANG_UVM_PHASE_TRACE", tracePath.c_str(), 1);
+    auto cleanup = slang::ScopeGuard([&] {
+        if (previousTrace)
+            setenv("SLANG_UVM_PHASE_TRACE", previousTrace->c_str(), 1);
+        else
+            unsetenv("SLANG_UVM_PHASE_TRACE");
+        std::filesystem::remove(tracePath);
+    });
+    auto readTrace = [&] {
+        std::ifstream stream(tracePath);
+        return std::string(std::istreambuf_iterator<char>(stream), {});
+    };
+    constexpr auto reuse = "\tretired-model-segments-reused\t";
+    constexpr auto followup = "\tretired-model-followup-segments-reused\t";
+    constexpr auto nameStorage = "\tretired-scope-name-storage-reused\t";
+    auto run = [&] {
+        server.m_driver->runPendingDiagnostics(
+            lsp::RequestContext("background/diagnostics", std::nullopt));
+    };
+    auto cancelAndReplace = [&](int cancelledVersion, std::string_view event) {
+        const auto before = readTrace().size();
+        const auto publications = server.client.diagnosticPublications.size();
+        lsp::RequestContext attempt("background/diagnostics", std::nullopt);
+        attempt.setCheckpointObserverForTesting([&](std::string_view phase) {
+            if (phase == "before full-model publication") {
+                changeModel(server, doc.m_uri, cancelledVersion + 1, latest);
+                attempt.cancelForContentChange();
+            }
+        });
+        REQUIRE_THROWS_AS(server.m_driver->runPendingDiagnostics(attempt), lsp::RequestCancelled);
+        CHECK(attempt.isContentModified());
+        CHECK(server.client.diagnosticPublications.size() == publications);
+        const auto cancelledTrace = readTrace();
+        REQUIRE(cancelledTrace.find(event, before) != std::string::npos);
+
+        run();
+        CHECK(server.client.diagnosticVersions.at(doc.m_uri) == cancelledVersion + 1);
+        const auto text = server.getDoc(doc.m_uri)->getText();
+        REQUIRE(text.size() == latest.size() + 1);
+        CHECK(text.back() == '\0');
+        CHECK(text.substr(0, latest.size()) == latest);
+        CHECK(rfl::json::write(server.client.getDiagnostics(doc.m_uri)) == expected);
+        const auto trace = readTrace();
+        CHECK(trace.find(reuse, cancelledTrace.size()) == std::string::npos);
+        CHECK(trace.find(followup, cancelledTrace.size()) == std::string::npos);
+        CHECK(trace.find(nameStorage, cancelledTrace.size()) == std::string::npos);
+    };
+
+    changeModel(server, doc.m_uri, 2, discarded);
+    SECTION("Cancellation before the first full model commits") {
+        cancelAndReplace(2, reuse);
+    }
+    SECTION("A completed rebuild transfers storage to its immediate successor") {
+        run();
+        const auto firstTrace = readTrace();
+        REQUIRE(firstTrace.find(reuse) != std::string::npos);
+        changeModel(server, doc.m_uri, 3, latest);
+        run();
+        CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 3);
+        CHECK(rfl::json::write(server.client.getDiagnostics(doc.m_uri)) == expected);
+        const auto nextTrace = readTrace();
+        REQUIRE(nextTrace.find(followup, firstTrace.size()) != std::string::npos);
+        CHECK(nextTrace.find(nameStorage, firstTrace.size()) == std::string::npos);
+        changeModel(server, doc.m_uri, 4, original);
+        run();
+        CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 4);
+        CHECK(readTrace().find(followup, nextTrace.size()) == std::string::npos);
+    }
+    SECTION("Cancellation consumes the one followup") {
+        run();
+        changeModel(server, doc.m_uri, 3, original);
+        cancelAndReplace(3, followup);
+    }
+}
 
 TEST_CASE("Private complete semantic cancellation retains model and native diagnostic baseline",
           "[semantic-cancellation]") {
@@ -393,6 +758,91 @@ TEST_CASE("Private semantic preparation reuses a completed current model",
     comp.prepareDiagnostics(ctx);
     CHECK(comp.createActiveDesignContext({}).retainCompilation() == before);
     CHECK(constructions == 0);
+}
+
+TEST_CASE("Configured native model indexes and binds the same unit syntax",
+          "[native-unit][model-cancellation]") {
+    ServerHarness server("background_build");
+    auto& model = *server.m_driver->comp;
+    lsp::RequestContext ctx("server/diagnostics", 97);
+    size_t syntaxReads = 0;
+    size_t indexed = 0;
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before native compilation-unit syntax lookup")
+            ++syntaxReads;
+        else if (phase == "during full-model module indexing")
+            ++indexed;
+    });
+    model.invalidate();
+    auto design = model.createActiveDesignContext({}, ctx);
+    CHECK(indexed > 1);
+    CHECK(syntaxReads == indexed);
+    const auto& analysis = design.getAnalysis();
+    const auto trees = analysis.compilation.getSyntaxTrees();
+    CHECK(trees.size() == indexed);
+    std::vector<slang::BufferID> expected;
+    for (const auto& tree : trees)
+        for (auto id : tree->getSourceBufferIds())
+            if (std::ranges::find(expected, id) == expected.end())
+                expected.push_back(id);
+    CHECK(std::ranges::equal(analysis.inputSourceBuffers(), expected));
+}
+
+TEST_CASE("Shallow compilation installs each dependency once in first-seen order") {
+    slang::SourceManager sm;
+    auto root = slang::syntax::SyntaxTree::fromText("package root_pkg; endpackage", sm);
+    auto a = slang::syntax::SyntaxTree::fromText("package a_pkg; endpackage", sm);
+    auto b = slang::syntax::SyntaxTree::fromText("package b_pkg; endpackage", sm);
+    const std::vector inputs{b, root, a, b, a};
+    server::ShallowCompilation compilation(sm, root, slang::Bag{}, inputs, nullptr, {}, true);
+    auto installed = compilation.getCompilation()->getSyntaxTrees();
+    CHECK(std::ranges::equal(installed, std::vector{root, b, a}));
+    CHECK(compilation.getSemanticDiagnostics().empty());
+}
+
+TEST_CASE("Full model binds the same trees it indexes for editor documents", "[model-cancellation]") {
+    ServerHarness server;
+    auto first = server.openFile("editor_model_first.sv", "module first; endmodule\n");
+    auto second = server.openFile("editor_model_second.sv", "module second; endmodule\n");
+    auto a = server.m_driver->getDocument(first.m_uri);
+    auto b = server.m_driver->getDocument(second.m_uri);
+    REQUIRE_FALSE(a->isNativeCompilationUnit());
+    REQUIRE_FALSE(b->isNativeCompilationUnit());
+    server::ServerCompilation model({a, b}, server.m_driver->options, a->getSourceManager(),
+                                    server.client);
+    auto original = a->getCachedSyntaxTree();
+    changeModel(server, first.m_uri, 2, "module first; logic edited; endmodule\n");
+    model.invalidate();
+    lsp::RequestContext ctx("editor model", 98);
+    size_t indexed = 0;
+    size_t ownerIndexes = 0;
+    std::vector<size_t> discoveryOrder;
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "during full-model module indexing")
+            ++indexed;
+        else if (phase == "during full-model syntax discovery")
+            discoveryOrder.push_back(indexed);
+        else if (phase == "before shallow hierarchy owner indexing")
+            ++ownerIndexes;
+    });
+    auto design = model.createActiveDesignContext({}, ctx);
+    auto trees = design.getAnalysis().compilation.getSyntaxTrees();
+    CHECK(discoveryOrder == std::vector<size_t>{1, 2});
+    CHECK(a->getCachedSyntaxTree() != original);
+    CHECK(std::ranges::find(trees, a->getCachedSyntaxTree()) != trees.end());
+    CHECK(std::ranges::find(trees, b->getCachedSyntaxTree()) != trees.end());
+    CHECK(a->getVersion() == 2);
+    CHECK(ownerIndexes == 0);
+
+    lsp::RequestContext cancel("first hierarchy location", 99);
+    cancel.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before shallow hierarchy owner indexing")
+            cancel.cancel();
+    });
+    CHECK_THROWS_AS(model.getHierLocation("first.edited", cancel), lsp::RequestCancelled);
+    REQUIRE(model.getHierLocation("first.edited", ctx));
+    REQUIRE(model.getHierLocation("first.edited", ctx));
+    CHECK(ownerIndexes == 1);
 }
 
 TEST_CASE("Disposable symbol indexing can cancel midway and resolves latest fields on retry",
@@ -513,6 +963,7 @@ TEST_CASE("Finished query caches allow cooperative diagnostics to reuse an unbor
     const bool borrowed = GENERATE(false, true);
     ServerHarness server;
     server.loadConfig(Config{.experimentalCooperativeAnalysis = enabled});
+    server.client.capabilities.inactiveRegionsSupported = false;
     auto doc = server.openFile("finished_query.sv", modelOriginal);
     server.setTopLevel(std::string(doc.m_uri.getPath()));
     changeModel(server, doc.m_uri, 2, modelEdited);
@@ -526,8 +977,16 @@ TEST_CASE("Finished query caches allow cooperative diagnostics to reuse an unbor
     }
     if (!borrowed)
         cached.reset();
-    server.m_driver->runPendingDiagnostics();
-    CHECK(document->hasAnalysis());
+    size_t indexes = 0;
+    lsp::RequestContext diagnostics("finished-query diagnostics", 291);
+    diagnostics.setCheckpointObserverForTesting([&](std::string_view phase) {
+        indexes += phase == "before analysis construction";
+    });
+    server.m_driver->runPendingDiagnostics(diagnostics);
+    CHECK(indexes == 0);
+    CHECK(document->hasAnalysis() == (!enabled || borrowed));
+    CHECK(document->hasMethodBodyQueryContext());
+    CHECK(document->getCachedAnalysisTree());
     auto current = server.m_driver->comp->createActiveDesignContext({});
     if (!enabled || !borrowed)
         CHECK(current.retainCompilation() == previous.lock());
@@ -537,6 +996,130 @@ TEST_CASE("Finished query caches allow cooperative diagnostics to reuse an unbor
     }
     CHECK(rfl::json::write(server.client.getDiagnostics(doc.m_uri)) ==
           nativeModelDiagnostics("finished_query.sv", modelEdited));
+    CHECK(document->getAnalysis(diagnostics));
+    CHECK(indexes == (enabled && !borrowed ? 1 : 0));
+}
+
+TEST_CASE("On-demand instance indexes survive cancellation and retained query views",
+          "[cached-query-diagnostics][model-cancellation]") {
+    const bool borrowDuringDiagnostics = GENERATE(false, true);
+    ServerHarness server;
+    server.loadConfig(Config{.experimentalCooperativeAnalysis = true});
+    server.client.capabilities.inactiveRegionsSupported = false;
+    auto doc = server.openFile("deferred_query_index.sv", modelOriginal);
+    server.setTopLevel(std::string(doc.m_uri.getPath()));
+    REQUIRE(server.setActiveInstance("model_top.right"));
+    changeModel(server, doc.m_uri, 2, modelEdited);
+
+    auto& design = *server.m_driver->comp;
+    const std::string_view names[] = {"leaf"};
+    auto query = design.createActiveDesignContext(names, {},
+        server::ServerCompilation::InstanceIndexMode::OnDemand);
+    const auto* leaf = query.getBoundInstance("leaf");
+    REQUIRE(leaf);
+    CHECK(leaf->getHierarchicalPath() == "model_top.right");
+    CHECK(leaf->body.lookupName("newest_value"));
+    REQUIRE(query.getAnalysis().instances.empty());
+
+    lsp::RequestContext cancelled("slang.scopes", 293);
+    cancelled.setCheckpointObserverForTesting([&](std::string_view checkpoint) {
+        if (checkpoint == "before publishing deferred instance index")
+            cancelled.cancel();
+    });
+    REQUIRE_THROWS_AS(design.getScopesByModule(cancelled), lsp::RequestCancelled);
+    CHECK(query.getAnalysis().instances.empty());
+
+    if (borrowDuringDiagnostics) {
+        server.m_driver->runPendingDiagnostics();
+        CHECK(query.getAnalysis().instances.empty());
+        CHECK(leaf->body.lookupName("newest_value"));
+    }
+    const auto modules = design.getScopesByModule();
+    const auto found = std::ranges::find(modules, std::string("leaf"), &hier::InstanceSet::declName);
+    REQUIRE(found != modules.end());
+    CHECK(found->instCount == 2);
+    REQUIRE(found->inst);
+    CHECK(found->inst->instPath == "model_top.right");
+    if (!borrowDuringDiagnostics)
+        CHECK_FALSE(query.getAnalysis().instances.empty());
+}
+
+TEST_CASE("Completed document views use the current active instance and preserve unit declarations",
+          "[cached-query-diagnostics]") {
+    const bool unitDeclaration = GENERATE(false, true);
+    ServerHarness server;
+    server.loadConfig(Config{.experimentalCooperativeAnalysis = true});
+    server.client.capabilities.inactiveRegionsSupported = false;
+    const std::string prefix = unitDeclaration ? "typedef logic unit_type;\n" : "";
+    auto doc = server.openFile("completed_doc_view.sv", prefix + modelOriginal);
+    server.setTopLevel(std::string(doc.m_uri.getPath()));
+    changeModel(server, doc.m_uri, 2, prefix + modelEdited);
+    auto document = server.m_driver->getDocument(doc.m_uri);
+    (void)document->getAnalysis();
+    server.m_driver->runPendingDiagnostics();
+    auto& design = *server.m_driver->comp;
+    REQUIRE_FALSE(design.needsDiagnosticPreparation());
+
+    for (const auto* path : {"model_top.left", "model_top.right"}) {
+        REQUIRE(server.setActiveInstance(path));
+        const auto analysis = document->getAnalysis();
+        const auto& instances = analysis->getShallowCompilation()->getSourceInstances();
+        if (unitDeclaration) {
+            CHECK(instances.empty());
+        }
+        else {
+            REQUIRE(instances.size() == 2);
+            CHECK(std::ranges::any_of(instances, [&](const auto* instance) {
+                return instance->getHierarchicalPath() == path;
+            }));
+        }
+        CHECK(rfl::json::write(server.client.getDiagnostics(doc.m_uri)) ==
+              nativeModelDiagnostics("completed_doc_view.sv", prefix + modelEdited));
+    }
+}
+
+TEST_CASE("Diagnostic preparation replaces a clean root when its discovered inputs differ",
+          "[cached-query-diagnostics]") {
+    const bool previouslyPrepared = GENERATE(false, true);
+    ServerHarness server;
+    REQUIRE(server.loadConfig(Config{.experimentalCooperativeAnalysis = true}));
+    server.client.capabilities.inactiveRegionsSupported = false;
+    auto doc = server.openFile("changed_discovered_input.sv", modelOriginal);
+    server.setTopLevel(std::string(doc.m_uri.getPath()));
+    changeModel(server, doc.m_uri, 2, "module model_top; logic before_replacement; endmodule\n");
+
+    auto& driver = *server.m_driver;
+    auto& design = *driver.comp;
+    if (previouslyPrepared)
+        driver.runPendingDiagnostics();
+    auto prior = design.createActiveDesignContext({}).retainCompilation();
+    if (!previouslyPrepared)
+        REQUIRE(design.needsDiagnosticPreparation());
+    else
+        REQUIRE_FALSE(design.needsDiagnosticPreparation());
+
+    // A direct source replacement can be discovered before an LSP notification.
+    const std::string edited = "module model_top; missing_type after_replacement; endmodule\n";
+    auto document = driver.getDocument(doc.m_uri);
+    slang::SmallVector<char> bytes(edited.begin(), edited.end());
+    bytes.push_back('\0');
+    driver.sm.replaceBuffer(document->getBuffer(), std::move(bytes));
+    const lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    const auto inputs = design.getCurrentSyntaxTrees(ctx, {});
+    REQUIRE_FALSE(inputs.trees.empty());
+    REQUIRE(design.hasCurrentModel());
+    REQUIRE_FALSE(std::ranges::equal(prior->getSyntaxTrees(), inputs.trees));
+
+    design.prepareDiagnostics(ctx, inputs.trees, inputs.inheritedSyntaxSynchronized);
+    REQUIRE_FALSE(design.needsDiagnosticPreparation());
+    auto current = design.createActiveDesignContext({}).retainCompilation();
+    REQUIRE(current != prior);
+    CHECK(std::ranges::equal(current->getSyntaxTrees(), inputs.trees));
+    REQUIRE(current->getRoot().topInstances.size() == 1);
+    REQUIRE(prior->getRoot().topInstances.size() == 1);
+    CHECK(current->getRoot().topInstances.front()->body.lookupName("after_replacement"));
+    CHECK(prior->getRoot().topInstances.front()->body.lookupName("before_replacement"));
+    CHECK_FALSE(current->getSemanticDiagnostics().empty());
 }
 
 TEST_CASE("Cancelled preparation after releasing a query cache never restores a partial view",
@@ -574,6 +1157,7 @@ TEST_CASE("Cancelled preparation after releasing a query cache never restores a 
     CHECK_THROWS_AS(server.m_driver->runPendingDiagnostics(ctx), lsp::RequestCancelled);
     CHECK(ctx.isCancelled());
     CHECK_FALSE(document->hasAnalysis());
+    CHECK_FALSE(document->hasMethodBodyQueryContext());
     CHECK(server.client.diagnosticPublications.size() == publications);
     auto fresh = document->getAnalysis();
     REQUIRE(fresh);
@@ -718,14 +1302,18 @@ TEST_CASE("Source accounting observes retired views without retaining them",
 TEST_CASE("Deferred replacement models restore selections privately and retry cancelled binding",
           "[model-cancellation][deferred-retirement-model]") {
     const auto boundary = GENERATE("during full-model selection restoration",
+                                   "before active instance selection commit",
                                    "during full-model frozen selection",
                                    "before full-model publication");
     ServerHarness server;
     auto doc = server.openFile("deferred_model.sv",
         "module leaf; int member_value; endmodule\n"
-        "module model_top; for(genvar i=0;i<2;i++) begin:g leaf inst(); end endmodule\n");
+        "module helper; endmodule\n"
+        "module model_top; helper h0(), h1(); "
+        "for(genvar i=0;i<2;i++) begin:g leaf inst(); end endmodule\n");
     server.setTopLevel(std::string(doc.m_uri.getPath()));
     auto& previous = *server.m_driver->comp;
+    REQUIRE(previous.setActiveInstance("model_top.h1"));
     REQUIRE(previous.setActiveInstance("model_top.g[1].inst"));
     size_t models = 0, callbacks = 0;
     lsp::RequestContext construction("replacement inputs", std::nullopt);
@@ -754,6 +1342,9 @@ TEST_CASE("Deferred replacement models restore selections privately and retry ca
     auto active = replacement.getActiveInstance("leaf");
     REQUIRE(active);
     CHECK(active->instPath == "model_top.g[1].inst");
+    auto helper = replacement.getActiveInstance("helper");
+    REQUIRE(helper);
+    CHECK(helper->instPath == "model_top.h1");
     const slang::syntax::LoopGenerateSyntax* loop = nullptr;
     auto visitor = slang::syntax::makeSyntaxVisitor(
         [&](auto&, const slang::syntax::LoopGenerateSyntax& node) { loop = &node; });

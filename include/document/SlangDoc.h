@@ -37,6 +37,14 @@ using namespace slang;
 class DocumentHandle;
 class ServerDriver;
 
+// Syntax-only inputs from one document's SourceManager and dependency index.
+struct DocumentAnalysisInputs {
+    BufferID buffer;
+    std::shared_ptr<syntax::SyntaxTree> tree;
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+    uint64_t indexRevision;
+};
+
 class SlangDoc {
 private:
     /// Reference to the server driver, for grabbing other dependent documents
@@ -55,6 +63,11 @@ private:
 
     /// The buffer of the actual source text (no expansions)
     slang::SourceBuffer m_buffer;
+
+    // The owning driver keeps one immutable scope generation. A replacement
+    // buffer or a new driver must validate its own view of that generation.
+    mutable slang::BufferID m_checkedTrustedScopeOverlay;
+    friend class ServerDriver;
 
     // Changes with editor text; survives an exact-text driver handoff only.
     uint64_t m_completionTextIdentity;
@@ -80,6 +93,9 @@ private:
     /// Document analysis for syntax and symbol analysis.
     /// Shared so that callers can hold the analysis alive even if getAnalysis() recreates it.
     std::shared_ptr<ShallowAnalysis> m_analysis;
+    // A released query view can leave its syntax identity for owner routing,
+    // without pinning the old full-design model.
+    std::weak_ptr<slang::syntax::SyntaxTree> m_releasedDesignAnalysisTree;
     uint64_t m_analysisIndexRevision = 0;
     uint64_t m_analysisContextRevision = 0;
 
@@ -116,7 +132,7 @@ public:
     bool isNativeCompilationUnit() const { return m_nativeCompilationUnit.has_value(); }
     void adoptNativeCompilationUnit(const SlangDoc& unit);
     std::optional<std::vector<std::shared_ptr<SlangDoc>>> getNativeDesignCompilationUnits(
-        const lsp::RequestContext& ctx);
+        const lsp::RequestContext& ctx, bool& cachedTreesValidated);
     /// Root paths in native preprocessing order; includes are not separate roots.
     std::span<const std::filesystem::path> getRootPaths() const {
         return m_nativeCompilationUnit ? std::span(m_nativeCompilationUnit->rootPaths)
@@ -163,45 +179,47 @@ public:
 
     /// Inspect the last analysis context, even if edits have made its buffers stale.
     std::shared_ptr<slang::syntax::SyntaxTree> getCachedAnalysisTree() const {
-        return m_analysis ? m_analysis->getSyntaxTree() : nullptr;
+        return m_analysis ? m_analysis->getSyntaxTree() : m_releasedDesignAnalysisTree.lock();
     }
 
     /// @brief Check if analysis exists without creating it
     bool hasAnalysis() const;
+    bool hasMethodBodyQueryContext() const;
 
     // Syntax-only inputs for a private diagnostic compilation. All trees belong to
     // this document's SourceManager; callers must capture them before returning
     // to the protocol queue.
-    struct AnalysisInputs {
-        BufferID buffer;
-        std::shared_ptr<syntax::SyntaxTree> tree;
-        std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
-        uint64_t indexRevision;
-    };
+    using AnalysisInputs = DocumentAnalysisInputs;
 
 private:
     std::shared_ptr<ShallowAnalysis> buildAnalysis(const AnalysisInputs&,
-                                                   const lsp::RequestContext&);
+                                                   const lsp::RequestContext&,
+                                                   const lsp::Position* queryPosition = nullptr);
 
 public:
     AnalysisInputs getAnalysisInputs(const lsp::RequestContext& ctx = {});
     /// Resolve the source graph once and return an analysis matching that graph.
     std::pair<AnalysisInputs, std::shared_ptr<ShallowAnalysis>> getAnalysisAndInputs(
-        const lsp::RequestContext& ctx = {});
+        const lsp::RequestContext& ctx = {}, const lsp::Position* queryPosition = nullptr);
     const Bag& getOptions() const { return m_options; }
 
     /// @brief Get the analysis, creating it if necessary.
     /// Returns a shared_ptr so callers can hold the analysis alive independently of this document.
     std::shared_ptr<ShallowAnalysis> getAnalysis(const lsp::RequestContext& ctx = {});
+    std::shared_ptr<ShallowAnalysis> getQueryAnalysis(const lsp::Position&,
+                                                     const lsp::RequestContext&);
 
     /// @brief Drop the cached analysis so the next getAnalysis() rebuilds it.
     /// Used when an external change (e.g. active-instance selection) means cached
     /// goto/hover results must be recomputed.
-    void invalidateAnalysis() { m_analysis.reset(); }
+    void invalidateAnalysis() {
+        m_analysis.reset();
+        m_releasedDesignAnalysisTree.reset();
+    }
 
     /// Drop a finished query's sole cached view of the full design. External
     /// borrowers retain their analysis and keep diagnostic preparation private.
-    bool releaseUnborrowedDesignAnalysis();
+    void releaseUnborrowedDesignAnalysis();
 
     /// At a serialized retirement boundary, release only recomputable bound models.
     /// Source text, versions, syntax and include selections remain available for rollback.
@@ -211,7 +229,7 @@ public:
     /// have entered or left the preinclude graph.
     void invalidateSyntax() {
         m_tree.reset();
-        m_analysis.reset();
+        invalidateAnalysis();
     }
 
     ////////////////////////////////////////////////
@@ -242,7 +260,8 @@ public:
     ////////////////////////////////////////////////
     /// File Lifecycle
     ////////////////////////////////////////////////
-    void onChange(const std::vector<lsp::TextDocumentContentChangeEvent>& contentChanges);
+    void onChange(const std::vector<lsp::TextDocumentContentChangeEvent>& contentChanges,
+                  SmallVector<char>* prepared = nullptr);
 
     /// @brief Re-read the buffer from disk (used for external file changes)
     /// @return true if successful, false if the read failed
@@ -255,13 +274,10 @@ public:
 
     void issueParseDiagnostics(DiagnosticEngine& diagEngine);
 
-    /// @brief Issue all diagnostics from this document to the given diagnostic engine
-    /// Issue diagnostics to the diagnostic engine
-    /// @param diagEngine The diagnostic engine to issue to
-    /// @param ctx The request context used for timing logs
-    void issueDiagnosticsTo(slang::DiagnosticEngine& diagEngine,
-                            const lsp::RequestContext& ctx = {},
-                            SemanticDiagnosticBatch* batch = nullptr);
+    /// Issue diagnostics and return the analysis used, if semantic context was available.
+    std::shared_ptr<ShallowAnalysis> issueDiagnosticsTo(
+        slang::DiagnosticEngine& diagEngine, const lsp::RequestContext& ctx = {},
+        SemanticDiagnosticBatch* batch = nullptr, const AnalysisInputs* inputs = nullptr);
 
     /// @brief For the document symbols request
     // TODO: should this use the shallow compilation instead of syntax tree?
@@ -278,7 +294,8 @@ public:
         return getAnalysis(ctx)->getDocLinks(ctx);
     }
 
-    std::vector<lsp::Range> getInactiveRegions(const lsp::RequestContext& ctx = {});
+    std::vector<lsp::Range> getInactiveRegions(const lsp::RequestContext& ctx = {},
+                                              std::shared_ptr<ShallowAnalysis> analysis = {});
 };
 
 } // namespace server

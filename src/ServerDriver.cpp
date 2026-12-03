@@ -18,6 +18,7 @@
 #include "completions/CompletionDispatch.h"
 #include "diagnostics/DiagnosticSnapshotCodec.h"
 #include "document/DocumentEdits.h"
+#include "document/DocumentEditTransaction.h"
 #include "document/NativeDiagnosticSnapshot.h"
 #include "document/SlangDoc.h"
 #include "lsp/LspTypes.h"
@@ -35,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <queue>
 #include <set>
@@ -174,7 +176,8 @@ ServerDriver::ServerDriver(Indexer& indexer, SlangLspClient& client, const Confi
             m_scopeBodies = std::make_shared<ScopeBodyCache>(
                 m_trustedScopes, semanticLimit ? size_t(*semanticLimit) * 1024 * 1024
                                                : std::numeric_limits<size_t>::max(),
-                frozen.modules.value(), frozen.instances.value(), m_sourceRegistry);
+                frozen.modules.value(), frozen.instances.value(), m_sourceRegistry, false,
+                ScopeBodyCache::InstancePolicy::FreezeSelected);
         }
         m_scopeRoots = overlays->m_scopeRoots;
         m_scopeRootCount = overlays->m_scopeRootCount;
@@ -209,11 +212,23 @@ ServerDriver::ServerDriver(Indexer& indexer, SlangLspClient& client, const Confi
         m_workspacePathPrefix.push_back(std::filesystem::path::preferred_separator);
     }
     const auto* inputOverlays = editorOverlays ? editorOverlays : overlays;
+    std::vector<std::filesystem::path> uvmEditorPaths;
     if (inputOverlays) {
+        flat_hash_set<std::filesystem::path> uvmSources;
+        if (!m_trustedScopes && !m_trustedUvm && !inputOverlays->m_openDocs.empty()) {
+            if (const auto& tree = inputOverlays->driver.precompiledUvm) {
+                for (auto buffer : tree->getSourceBufferIds()) {
+                    const auto& path = tree->sourceManager().getFullPath(buffer);
+                    if (!path.empty())
+                        uvmSources.emplace(path);
+                }
+            }
+        }
         for (const auto& uri : inputOverlays->m_openDocs) {
             auto found = inputOverlays->docs.find(uri);
             if (found == inputOverlays->docs.end() &&
-                !inputOverlays->m_deferredEditorTexts.contains(uri))
+                !inputOverlays->m_deferredEditorTexts.contains(uri) &&
+                !inputOverlays->m_fixedScopeEditorTexts.contains(uri))
                 continue;
             auto text = inputOverlays->editorText(uri);
             if (!text.empty() && text.back() == '\0')
@@ -221,6 +236,13 @@ ServerDriver::ServerDriver(Indexer& indexer, SlangLspClient& client, const Confi
             auto path = found != inputOverlays->docs.end()
                             ? inputOverlays->sm.getFullPath(found->second->getBuffer())
                             : std::filesystem::weakly_canonical(uri.getPath());
+            // A consumer borrowing fixed semantics must read the same fixed bytes.
+            // The first driver in an explicit rebuild has no borrowed scope and
+            // admits the latest editor bytes below.
+            if (isFixedSemanticSource(path) && inputOverlays->m_fixedScopeEditorTexts.contains(uri))
+                continue;
+            if (uvmSources.contains(path))
+                uvmEditorPaths.push_back(path);
             if (isFrozenSourcesEnabled() || found == inputOverlays->docs.end()) {
                 std::error_code error;
                 auto current = std::filesystem::weakly_canonical(uri.getPath(), error);
@@ -252,14 +274,15 @@ ServerDriver::ServerDriver(Indexer& indexer, SlangLspClient& client, const Confi
     m_configLoaded = parseAndLoadSources(buildfiles, requireValidConfig,
                                          borrowInitialLibraries || retainedLibraries ? overlays
                                                                                      : nullptr,
-                                         reuseInitialSources);
+                                         reuseInitialSources, uvmEditorPaths);
     if (retirementContext)
         retirementContext->checkpoint("after retirement inputs");
 }
 
 bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfiles,
                                        bool requireValidConfig, const ServerDriver* libraryInputs,
-                                       bool reuseInitialSources) {
+                                       bool reuseInitialSources,
+                                       std::span<const std::filesystem::path> uvmEditorPaths) {
     // Resolve configuration paths in the workspace, then restore the caller's
     // cwd before recording immutable source lookups for diagnostics.
     const auto previousDirectory = std::filesystem::current_path();
@@ -383,7 +406,7 @@ bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfile
     ok &= configureUvmLibrary(m_workspacePathPrefix.empty()
                                   ? previousDirectory
                                   : std::filesystem::path(m_workspacePathPrefix),
-                              requireValidConfig);
+                              requireValidConfig, uvmEditorPaths);
     if (m_config.uvm.value() && m_config.uvm.value()->useBundled.value() &&
         !driver.precompiledUvm) {
         options = driver.createOptionBag();
@@ -424,8 +447,7 @@ bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfile
     diagEngine.setIgnoreAllNotes(false);
 
     const auto frozen = m_config.frozenSources.value().value_or(Config::FrozenSourcesConfig{});
-    m_captureFrozenNativeSeed = isFrozenSourcesEnabled() && frozen.syntaxBudgetMiB() &&
-                                frozen.syntaxBudgetMiB() <= 512 &&
+    m_captureFrozenNativeSeed = isFrozenSourcesEnabled() && frozen.syntaxBudgetBytes() &&
                                 (!frozen.packages.value().empty() ||
                                  !frozen.modules.value().empty() ||
                                  !frozen.instances.value().empty()) &&
@@ -497,6 +519,51 @@ bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfile
                                !libraryInputs->m_nativeInputsFailed &&
                                driver.tryReuseInitialParsedSources(libraryInputs->driver);
     traceDriverStorage("before-input-parse", *this, libraryInputs);
+    std::shared_ptr<syntax::SyntaxTree> initialCheckpointTree;
+    size_t initialCheckpointRoots = 0;
+    const auto& selectedPackages = frozen.packages.value();
+    const bool namedPackageBoundary = !selectedPackages.empty() &&
+        frozen.modules.value().empty() && frozen.instances.value().empty();
+    const bool adaptiveStartupPrefix = namedPackageBoundary &&
+        m_config.experimentalSyntaxPrefixCache.value() &&
+        m_config.experimentalCooperativeAnalysis.value() && !m_config.syntaxPrefixBudgetMiB() &&
+        driver.options.trackMacroHistory && !driver.options.trackMacroAccesses;
+    // Named source freezing can reuse the original preprocessing state on
+    // a native miss. This does not enable syntax caching for other routes.
+    const bool frozenReplay = !frozen.maxMiB.value() &&
+        (!selectedPackages.empty() || !frozen.modules.value().empty());
+    const bool frozenFallbackCapture = !libraryInputs && m_captureFrozenNativeSeed &&
+        (frozenReplay || m_config.experimentalSyntaxPrefixCache.value()) &&
+        !m_config.syntaxPrefixBudgetMiB() &&
+        isCooperativeAnalysisEnabled() && !driver.options.trackMacroAccesses &&
+        driver.options.singleUnit.value_or(false) && (m_uvmEntryPath.empty() || driver.precompiledUvm);
+    // When local method queries already track macro history, the first native
+    // parse can record its root boundaries without reparsing to seed the cache.
+    const bool standaloneStartupPrefix = !libraryInputs && !isFrozenSourcesEnabled() &&
+        !m_config.experimentalScopeSemanticCache.value() &&
+        m_config.experimentalSyntaxPrefixCache.value() && !m_config.syntaxPrefixBudgetMiB() &&
+        driver.options.trackMacroHistory && !driver.options.trackMacroAccesses &&
+        isCooperativeAnalysisEnabled() && driver.options.singleUnit.value_or(false) &&
+        m_uvmEntryPath.empty();
+    const bool explicitTopBoundary =
+        selectedPackages.empty() && frozen.modules.value().empty() &&
+        frozen.instances.value().size() == 1 &&
+        std::ranges::find(driver.options.topModules, frozen.instances.value().front()) !=
+            driver.options.topModules.end();
+    // A subtree's physical boundary is known only after the first parse.
+    // Record its checkpoints on that parse without enabling method-body history
+    // for later editor parses. The deferred view still needs the usual proof.
+    const bool standaloneSubtreeBoundary = m_uvmEntryPath.empty() &&
+        isCooperativeAnalysisEnabled() && selectedPackages.empty() && frozen.modules.value().empty() &&
+        std::ranges::any_of(frozen.instances.value(), [](const auto& path) {
+            return path.find('.') != std::string::npos;
+        });
+    const bool deferredBoundary = !explicitTopBoundary && !frozen.instances.value().empty() &&
+        (driver.options.trackMacroHistory || standaloneSubtreeBoundary) &&
+        !driver.options.trackMacroAccesses;
+    const bool scopedStartupPrefix = adaptiveStartupPrefix ||
+        (deferredBoundary && m_config.experimentalSyntaxPrefixCache.value() &&
+         !m_config.syntaxPrefixBudgetMiB() && isCooperativeAnalysisEnabled());
     // Retirement preserves the fixed provider's namespace but must still load
     // current mutable roots and command files. Offer only the already validated
     // ordered prefix to the native loader; all other source groups parse normally.
@@ -513,6 +580,98 @@ bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfile
                 paths.push_back(sm.getFullPath(buffer.id));
             return resumeScopeLibrary(paths, buffers, parseOptions, false);
         };
+    }
+    else if (ok && (frozenFallbackCapture || standaloneStartupPrefix)) {
+        driver.sourceLoader.singleUnitParseOverride =
+            [&](std::span<const SourceBuffer> buffers, const Bag& parseOptions) {
+                auto capture = parseOptions;
+                auto& pp = capture.insertOrGet<parsing::PreprocessorOptions>();
+                pp.captureUvmPrefix = false;
+                pp.trackMacroHistory = true;
+                initialCheckpointTree = syntax::SyntaxTree::fromBuffersWithDeferredCheckpoints(
+                    buffers, sm, capture, /* sealForEditing */ true);
+                return initialCheckpointTree;
+            };
+    }
+    else if (ok && !reusedInitial && !libraryInputs &&
+             m_config.experimentalScopeSemanticCache.value() &&
+             !m_config.experimentalFrozenSources.value() &&
+             !m_config.experimentalMethodScopeOverlay.value() &&
+             !m_config.scopeSemanticBudgetMiB() &&
+             (m_uvmEntryPath.empty() ||
+              ((deferredBoundary || adaptiveStartupPrefix) && driver.precompiledUvm)) &&
+             driver.options.singleUnit.value_or(false) &&
+             (namedPackageBoundary || explicitTopBoundary || deferredBoundary)) {
+        // The file name suggests a boundary for a package. The resolved
+        // declarations and exact ordered roots must still confirm it.
+        driver.sourceLoader.singleUnitParseOverride =
+            [&](std::span<const SourceBuffer> buffers, const Bag& parseOptions)
+                -> std::shared_ptr<syntax::SyntaxTree> {
+                if (deferredBoundary || (adaptiveStartupPrefix && driver.precompiledUvm)) {
+                    auto capture = parseOptions;
+                    capture.insertOrGet<parsing::PreprocessorOptions>().trackMacroHistory = true;
+                    initialCheckpointTree = syntax::SyntaxTree::fromBuffersWithDeferredCheckpoints(
+                        buffers, sm, capture, scopedStartupPrefix);
+                    return initialCheckpointTree;
+                }
+                if (explicitTopBoundary && driver.options.topModules.size() == 1) {
+                    // Built syntax knows the actual declaration's last root,
+                    // even when the enclosing file does not name its module.
+                    auto selectsLastRoot = [&](const syntax::SyntaxTree& tree) {
+                        return std::ranges::any_of(tree.getMetadata().nodeMeta,
+                                                   [&](const auto& entry) {
+                            const auto* node = entry.first;
+                            if (node->kind != syntax::SyntaxKind::ModuleDeclaration ||
+                                node->header->name.valueText() != driver.options.topModules.front())
+                                return false;
+                            auto id = sm.getFullyExpandedLoc(node->getLastToken().location()).buffer();
+                            while (auto from = sm.getIncludedFrom(id))
+                                id = sm.getFullyExpandedLoc(from).buffer();
+                            return id == buffers.back().id;
+                        });
+                    };
+                    auto tree = syntax::SyntaxTree::fromBuffersWithTerminalCheckpoint(
+                        buffers, sm, parseOptions, selectsLastRoot);
+                    if (tree->getPrefixSourceEffects().has_value()) {
+                        initialCheckpointTree = tree;
+                        initialCheckpointRoots = buffers.size();
+                    }
+                    return tree;
+                }
+                if (buffers.size() < 2)
+                    return {};
+                const auto pp = parseOptions.getOrDefault<parsing::PreprocessorOptions>();
+                if (pp.bufferChangeCB || !pp.keywordMapping.empty() || pp.captureUvmPrefix)
+                    return {};
+                size_t boundary = buffers.size() - 1;
+                if (namedPackageBoundary) {
+                    flat_hash_map<std::filesystem::path, size_t> matches;
+                    for (const auto& name : selectedPackages)
+                        matches.try_emplace(name, 0);
+                    boundary = 0;
+                    for (size_t i = 0; i < buffers.size(); ++i) {
+                        auto found = matches.find(sm.getFullPath(buffers[i].id).stem());
+                        if (found == matches.end())
+                            continue;
+                        if (found->second)
+                            return {}; // More than one file suggests this package.
+                        found->second = i + 1;
+                        boundary = std::max(boundary, i + 1);
+                    }
+                    if (!boundary || boundary == buffers.size() ||
+                        std::ranges::any_of(matches, [](const auto& match) { return !match.second; }))
+                        return {};
+                }
+                if (adaptiveStartupPrefix) {
+                    initialCheckpointTree = syntax::SyntaxTree::fromBuffersWithDeferredCheckpoints(
+                        buffers, sm, parseOptions, /* sealForEditing */ true);
+                    return initialCheckpointTree;
+                }
+                initialCheckpointRoots = boundary;
+                initialCheckpointTree = syntax::SyntaxTree::fromBuffersWithCheckpoint(
+                    buffers, sm, parseOptions, initialCheckpointRoots);
+                return initialCheckpointTree;
+            };
     }
     if (reusedInitial) {
         INFO("initial-reuse: shared prepared native syntax for fixed-provider isolation");
@@ -543,12 +702,67 @@ bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfile
     auto queryPP = options.getOrDefault<parsing::PreprocessorOptions>();
     queryPP.captureUvmPrefix = isUvmPrefixCacheEnabled();
     options.set(std::move(queryPP));
-    if (ok && m_config.experimentalScopeSemanticCache.value())
-        prepareScopeLibrary();
+    {
+        const auto releaseStartupCheckpoints = ScopeGuard([&] {
+            if (initialCheckpointTree && !initialCheckpointRoots &&
+                !initialCheckpointTree->hasSealedDeferredCheckpoints())
+                initialCheckpointTree->discardDeferredCheckpoints();
+        });
+        if (ok && m_config.experimentalScopeSemanticCache.value())
+            prepareScopeLibrary(initialCheckpointTree, initialCheckpointRoots,
+                                buildfiles.size() == 1 && !m_stagedRetirement &&
+                                    !m_config.experimentalUvmSemanticCache.value());
+    }
     if (ok && !m_trustedScopes && m_config.experimentalUvmSemanticCache.value())
         prepareTrustedUvmLibrary();
+    // Initial fixed-provider isolation already proved and transferred the same
+    // parsed inputs. Its new namespace view retains the original checkpoint.
+    if (reusedInitial && libraryInputs->driver.syntaxTrees.size() == 1 &&
+        libraryInputs->m_pendingSyntaxPrefix == libraryInputs->driver.syntaxTrees.front()) {
+        initialCheckpointTree = driver.syntaxTrees.front();
+        initialCheckpointRoots = libraryInputs->m_pendingSyntaxRoots;
+        if (scopedStartupPrefix && !initialCheckpointRoots && m_scopePrefix &&
+            libraryInputs->m_scopePrefix &&
+            libraryInputs->m_syntaxPrefixBase.lock() == libraryInputs->m_scopePrefix &&
+            m_trustedScopes == libraryInputs->m_trustedScopes &&
+            initialCheckpointTree->hasSealedDeferredCheckpoints()) {
+            m_pendingSyntaxPrefix = initialCheckpointTree;
+            m_syntaxPrefixBase = m_scopePrefix;
+        }
+    }
     traceDriverStorage("after-library-prepare", *this, libraryInputs);
     installConfiguredUnits(driver.syntaxTrees);
+    // A projected library does not own a contiguous syntax prefix. Leave the
+    // startup parse's checkpoint pending for the first real edit to certify.
+    const auto syntaxLimit = m_config.syntaxPrefixBudgetMiB();
+    const bool keepFrozenStartupPrefix = frozenFallbackCapture &&
+        (m_config.experimentalSyntaxPrefixCache.value() ||
+         std::ranges::any_of(m_frozenPlans.units, [](const auto& plan) {
+             return plan.frozenRootCount < plan.roots.size();
+         }));
+    if (ok && (keepFrozenStartupPrefix || standaloneStartupPrefix) && initialCheckpointTree &&
+        initialCheckpointTree->hasSealedDeferredCheckpoints() && !m_scopePrefix &&
+        driver.syntaxTrees.size() == 1 && driver.syntaxTrees.front() == initialCheckpointTree) {
+        m_pendingSyntaxPrefix = initialCheckpointTree;
+    }
+    else if (initialCheckpointTree &&
+        (initialCheckpointRoots || initialCheckpointTree->hasSealedDeferredCheckpoints()) &&
+        !m_scopePrefix && m_trustedScopes &&
+        m_config.experimentalSyntaxPrefixCache.value() && (!syntaxLimit || *syntaxLimit) &&
+        m_config.experimentalCooperativeAnalysis.value() &&
+        initialCheckpointRoots < m_scopeRoots.size() && driver.syntaxTrees.size() == 1 &&
+        driver.syntaxTrees.front() == initialCheckpointTree) {
+        m_pendingSyntaxPrefix = driver.syntaxTrees.front();
+        m_pendingSyntaxRoots = initialCheckpointRoots;
+    }
+    else if (initialCheckpointTree && m_pendingSyntaxPrefix != initialCheckpointTree) {
+        initialCheckpointTree->discardDeferredCheckpoints();
+    }
+    // Namespace handoff copies the journal reference. Only the new view needs
+    // its boundaries once the original startup parse has been transferred.
+    if (reusedInitial && !initialCheckpointRoots && initialCheckpointTree &&
+        libraryInputs->m_pendingSyntaxPrefix)
+        libraryInputs->m_pendingSyntaxPrefix->discardDeferredCheckpoints();
     return ok;
 }
 
@@ -607,7 +821,7 @@ std::vector<SourceBuffer> ServerDriver::getExplorePreincludeBuffers(BufferID tar
 }
 
 bool ServerDriver::isExplorePreinclude(const URI& uri) const {
-    if (comp || m_config.explorePreincludeFiles.value().empty())
+    if (!hasExplorePreincludes())
         return false;
     if (m_explorePreincludeUris.contains(uri))
         return true;
@@ -621,7 +835,7 @@ bool ServerDriver::isExplorePreinclude(const URI& uri) const {
 }
 
 void ServerDriver::issueExplorePreincludeDiagnostics(BufferID target) {
-    if (comp || m_config.explorePreincludeFiles.value().empty())
+    if (!hasExplorePreincludes())
         return;
     auto targetUri = URI::fromFile(sm.getFullPath(target));
     bool changed = m_publishedPreincludeRevision != m_explorePreincludeRevision;
@@ -652,24 +866,55 @@ void ServerDriver::issueExplorePreincludeDiagnostics(BufferID target) {
 }
 
 void ServerDriver::analyzeDocument(SlangDoc& doc, const lsp::RequestContext& ctx,
-                                   SemanticDiagnosticBatch* batch) {
+                                   SemanticDiagnosticBatch* batch,
+                                   const DocumentAnalysisInputs* inputs,
+                                   DiagnosticSyntaxSources* syntaxSources) {
     ctx.throwIfCancelled("before diagnostics");
 
     if (comp) {
-        auto previousUnits = m_configuredUnits;
-        refreshConfiguredUnits(ctx);
-        if (m_designUsesConfiguredUnits && previousUnits != m_configuredUnits)
-            comp->invalidateDocuments(m_configuredUnits);
-        const auto trees = comp->getCurrentSyntaxTrees(ctx);
-        auto path = sm.getFullPath(doc.getBuffer());
         bool covered = false;
-        for (const auto& tree : trees)
-            for (auto id : tree->getSourceBufferIds())
-                covered |= sm.getFullPath(id) == path;
+        ServerCompilation::CurrentSyntaxInputs currentInputs;
+        if (syntaxSources && syntaxSources->snapshotRevision == m_snapshotRevision &&
+            m_configuredUnitRevision == m_snapshotRevision &&
+            syntaxSources->indexRevision == getDependencyIndexRevision() &&
+            syntaxSources->sourceEntries == sm.getSourceLocationEntryCount()) {
+            covered = syntaxSources->paths.contains(sm.getFullPath(doc.getBuffer()));
+        }
+        else {
+            auto previousUnits = m_configuredUnits;
+            const bool refreshed = refreshConfiguredUnits(ctx);
+            if (m_designUsesConfiguredUnits && previousUnits != m_configuredUnits)
+                comp->invalidateDocuments(m_configuredUnits);
+            std::span<const std::shared_ptr<SlangDoc>> refreshedUnits;
+            if (refreshed && m_designUsesConfiguredUnits && !m_nativeInputsFailed)
+                refreshedUnits = m_configuredUnits;
+            currentInputs = comp->getCurrentSyntaxTrees(ctx, refreshedUnits);
+            const auto& trees = currentInputs.trees;
+            const auto path = sm.getFullPath(doc.getBuffer());
+            if (syntaxSources) {
+                syntaxSources->publishedModel.reset();
+                syntaxSources->paths.clear();
+                ctx.checkpoint("before indexing full-design syntax sources");
+                for (const auto& tree : trees)
+                    for (auto id : tree->getSourceBufferIds())
+                        syntaxSources->paths.insert(sm.getFullPath(id));
+                syntaxSources->snapshotRevision = m_snapshotRevision;
+                syntaxSources->indexRevision = getDependencyIndexRevision();
+                syntaxSources->sourceEntries = sm.getSourceLocationEntryCount();
+                covered = syntaxSources->paths.contains(path);
+            }
+            else {
+                covered = std::ranges::any_of(trees, [&](const auto& tree) {
+                    return std::ranges::any_of(tree->getSourceBufferIds(), [&](auto id) {
+                        return sm.getFullPath(id) == path;
+                    });
+                });
+            }
+        }
         if (covered) {
             // A shallow view cannot validate bind targets and cross-hierarchy
             // references. Publish from the current full design for its sources.
-            publishCompilationDiagnostics(&doc.getURI(), &ctx);
+            publishCompilationDiagnostics(&doc.getURI(), &ctx, &currentInputs, syntaxSources);
             m_fullDiagnosticGeneration = m_diagnosticGeneration;
             publishInactiveRegions(doc, ctx);
             return;
@@ -681,7 +926,7 @@ void ServerDriver::analyzeDocument(SlangDoc& doc, const lsp::RequestContext& ctx
     auto update = diagClient->beginUpdate();
     diagClient->clear(doc.getURI());
 
-    doc.issueDiagnosticsTo(diagEngine, ctx, batch);
+    auto analysis = doc.issueDiagnosticsTo(diagEngine, ctx, batch, inputs);
     issueExplicitContextDiagnostics(doc.getURI());
     ctx.throwIfCancelled("before publishing diagnostics");
     cwdPhase.finish();
@@ -695,7 +940,7 @@ void ServerDriver::analyzeDocument(SlangDoc& doc, const lsp::RequestContext& ctx
     diagClient->setVersion(doc.getURI(), doc.getVersion());
     diagClient->pushDiags(doc.getURI());
 
-    publishInactiveRegions(doc, ctx);
+    publishInactiveRegions(doc, ctx, std::move(analysis));
 }
 
 void ServerDriver::updateSavedDocumentIndex(SlangDoc& doc, const lsp::RequestContext& ctx) {
@@ -708,8 +953,8 @@ void ServerDriver::updateSavedDocumentIndex(SlangDoc& doc, const lsp::RequestCon
     m_indexer.updateIncludes(*doc.getSyntaxTree(ctx));
 }
 
-void ServerDriver::onDocDidSave(SlangDoc& doc) {
-    ++m_snapshotRevision;
+void ServerDriver::onDocDidSave(SlangDoc& doc, bool deferPendingDiagnostics) {
+    advanceSnapshotRevision();
     updateSavedDocumentIndex(doc, {});
 
     if (!comp) {
@@ -731,6 +976,47 @@ void ServerDriver::onDocDidSave(SlangDoc& doc) {
         }
     }
     else {
+        if (m_designUsesConfiguredUnits && m_fullDiagnosticGeneration &&
+            m_fullDiagnosticGeneration == m_diagnosticGeneration &&
+            !comp->needsDiagnosticPreparation() &&
+            m_fullDiagnosticModel.lock() == comp->m_analysis &&
+            comp->matchesDocuments(m_configuredUnits)) {
+            const auto inputs = comp->getCurrentSyntaxTrees({}, {});
+            // Match the model's original inputs, including when it holds syntax
+            // views in an isolated source namespace. A sibling edit can invalidate
+            // an unchanged target, so the whole current design must still match.
+            if (!m_nativeInputsFailed && !inputs.trees.empty() &&
+                m_fullDiagnosticModel.lock() == comp->m_analysis &&
+                comp->matchesCurrentInputSyntax(inputs.trees) &&
+                comp->containsCurrentSource(sm.getFullPath(doc.getBuffer()))) {
+                client.onWorkspaceCodeLensRefresh(std::monostate{});
+                client.onWorkspaceInlayHintRefresh(std::monostate{});
+                diagClient->setVersion(doc.getURI(), doc.getVersion());
+                diagClient->pushDiags(doc.getURI());
+                publishInactiveRegions(doc);
+                UvmPhaseTrace().mark("current-full-diagnostics-reused-on-save");
+                return;
+            }
+        }
+        if (deferPendingDiagnostics && isCooperativeAnalysisEnabled() &&
+            m_designUsesConfiguredUnits && !m_nativeInputsFailed &&
+            m_configuredUnitRevision == m_snapshotRevision &&
+            m_pendingIncludedDiagnostics.contains(doc.getURI())) {
+            const auto& path = sm.getFullPath(doc.getBuffer());
+            const bool covered = std::ranges::any_of(m_currentConfiguredTrees, [&](const auto& tree) {
+                return std::ranges::any_of(tree->getSourceBufferIds(), [&](auto id) {
+                    return sm.getFullPath(id) == path;
+                });
+            });
+            if (covered) {
+                // The save index is current. The queued edit will publish the
+                // whole design, with newer foreground edits still able to win.
+                client.onWorkspaceCodeLensRefresh(std::monostate{});
+                client.onWorkspaceInlayHintRefresh(std::monostate{});
+                UvmPhaseTrace().mark("pending-full-diagnostics-reused-on-save");
+                return;
+            }
+        }
         if (m_designUsesConfiguredUnits)
             comp->refreshDocuments(m_configuredUnits);
         else
@@ -744,101 +1030,265 @@ void ServerDriver::onDocDidSave(SlangDoc& doc) {
     }
 }
 
-void ServerDriver::publishCompilationDiagnostics(const URI* priorityUri,
-                                                 const lsp::RequestContext* ctx) {
+void ServerDriver::publishCompilationDiagnostics(
+    const URI* priorityUri, const lsp::RequestContext* ctx,
+    const ServerCompilation::CurrentSyntaxInputs* inputs,
+    DiagnosticSyntaxSources* indexedSources) {
+    m_scopedQueryView.reset();
     auto cwdPhase = sm.beginFastCwdPhase();
     auto update = diagClient->beginUpdate();
-    if (isCooperativeAnalysisEnabled() && comp->needsDiagnosticPreparation()) {
+    const std::span<const std::shared_ptr<syntax::SyntaxTree>> discovered =
+        inputs ? std::span<const std::shared_ptr<syntax::SyntaxTree>>(inputs->trees)
+               : std::span<const std::shared_ptr<syntax::SyntaxTree>>{};
+    const bool inheritedSyntaxSynchronized = inputs && inputs->inheritedSyntaxSynchronized;
+    if (isCooperativeAnalysisEnabled()) {
         UvmPhaseTrace preparation;
-        std::vector<std::shared_ptr<SlangDoc>> restoreQueries;
-        for (const auto& [_, doc] : docs) {
-            if (doc->releaseUnborrowedDesignAnalysis() && doc->getVersion())
-                restoreQueries.push_back(doc);
+        const bool needsPreparation = comp->needsDiagnosticPreparation();
+        if (needsPreparation) {
+            for (const auto& [_, doc] : docs)
+                doc->releaseUnborrowedDesignAnalysis();
+            preparation.mark("cooperative-query-cache-release");
         }
-        preparation.mark("cooperative-query-cache-release");
         // A finished query cache is not an active borrower. After it releases
         // its view, the existing sole-owner path can prepare the current root.
         // Real external views still force the private replacement path. A
         // cancelled root remains dirty; never restore a view of partial work.
-        comp->prepareDiagnostics(ctx ? *ctx : lsp::RequestContext{});
-        preparation.mark("cooperative-diagnostic-prepare");
-        // Restore cheap query indexes against the completed root so the next
-        // edit can still prepare a local method certificate without an extra
-        // user query. Syntax, source inputs and versions were not discarded.
-        for (const auto& doc : restoreQueries)
-            (void)doc->getAnalysis(ctx ? *ctx : lsp::RequestContext{});
-        preparation.mark("cooperative-query-cache-restore");
+        comp->prepareDiagnostics(ctx ? *ctx : lsp::RequestContext{}, discovered,
+                                 inheritedSyntaxSynchronized);
+        if (needsPreparation)
+            preparation.mark("cooperative-diagnostic-prepare");
     }
+    else if (!discovered.empty())
+        comp->ensureCurrent(ctx ? *ctx : lsp::RequestContext{}, discovered,
+                            inheritedSyntaxSynchronized);
     auto design = comp->createActiveDesignContext({}, ctx ? *ctx : lsp::RequestContext{});
-    const auto trees = design.getAnalysis().compilation.getSyntaxTrees();
+    auto& analysis = design.getAnalysis();
+    const auto publicationRevision = m_snapshotRevision;
+    const auto publicationGeneration = m_diagnosticGeneration;
+    const auto requireCurrentModel = [&] {
+        if (publicationRevision != m_snapshotRevision ||
+            publicationGeneration != m_diagnosticGeneration || !comp->hasCurrentModel() ||
+            &analysis != comp->m_analysis.get())
+            throw lsp::RequestCancelled("full-design diagnostic inputs changed before publication");
+    };
+    const auto trees = analysis.compilation.getSyntaxTrees();
     flat_hash_set<URI> currentSources;
-    for (const auto& tree : trees)
-        for (auto id : tree->getSourceBufferIds())
-            if (auto path = sm.getFullPath(id); !path.empty())
-                currentSources.emplace(URI::fromFile(path));
-    auto clearSources = m_buildSourceUris;
-    clearSources.insert(currentSources.begin(), currentSources.end());
-    for (const auto& uri : clearSources)
-        diagClient->clear(uri);
-    for (const auto& [uri, doc] : docs)
-        if (clearSources.contains(URI::fromFile(sm.getFullPath(doc->getBuffer()))))
-            diagClient->clear(uri);
+    const auto addSource = [&](const std::filesystem::path& path) {
+        if (!path.empty())
+            currentSources.emplace(URI::fromFile(path));
+    };
+    // Frozen source namespaces may install views of the exact routed trees.
+    // Their original identities still prove the same source buffer paths.
+    const bool useIndexedSources = indexedSources && !discovered.empty() &&
+                                   indexedSources->snapshotRevision == m_snapshotRevision &&
+                                   indexedSources->sourceEntries == sm.getSourceLocationEntryCount() &&
+                                   (std::ranges::equal(trees, discovered) ||
+                                    comp->matchesCurrentInputSyntax(discovered));
+    if (useIndexedSources) {
+        currentSources.reserve(indexedSources->paths.size());
+        for (const auto& path : indexedSources->paths)
+            addSource(path);
+    }
+    else {
+        if (ctx)
+            ctx->checkpoint("before scanning full-design diagnostic sources");
+        for (auto id : analysis.inputSourceBuffers())
+            addSource(sm.getFullPath(id));
+    }
+    // A full design can route thousands of physical URIs. Resolve open aliases
+    // by path once, preserving exact URI precedence and the open-set order.
+    std::map<std::string, URI, std::less<>> openAliases;
+    for (const auto& uri : m_openDocs) {
+        auto doc = docs.find(uri);
+        if (doc != docs.end())
+            openAliases.try_emplace(sm.getFullPath(doc->second->getBuffer()).generic_string(), uri);
+    }
+    const auto aliasRevision = m_snapshotRevision;
+    const auto aliasSourceEntries = sm.getSourceLocationEntryCount();
+    std::function<URI(const URI&)> previousResolver;
+    previousResolver = diagClient->exchangeUriResolver([&](const URI& physical) {
+        if (m_openDocs.contains(physical))
+            return physical;
+        if (aliasRevision != m_snapshotRevision ||
+            aliasSourceEntries != sm.getSourceLocationEntryCount())
+            return previousResolver ? previousResolver(physical) : physical;
+        auto alias = openAliases.find(physical.getPath());
+        return alias == openAliases.end() ? physical : alias->second;
+    });
+    const auto restoreResolver = ScopeGuard(
+        [&] { diagClient->exchangeUriResolver(std::move(previousResolver)); });
+    const auto clearSource = [&](const URI& uri) {
+        const bool publishNewEmpty = m_openDocs.contains(uri) ||
+                                     openAliases.contains(uri.getPath()) ||
+                                     (priorityUri && *priorityUri == uri);
+        diagClient->clear(uri, publishNewEmpty);
+    };
+    for (const auto& uri : currentSources)
+        clearSource(uri);
+    clearSource(URI::fromFile("<command-line>"));
+    for (const auto& uri : m_buildSourceUris)
+        if (!currentSources.contains(uri))
+            clearSource(uri);
+    std::vector<std::pair<URI, std::shared_ptr<SlangDoc>>> currentDocuments;
+    for (const auto& [uri, doc] : docs) {
+        const auto physical = URI::fromFile(sm.getFullPath(doc->getBuffer()));
+        const bool current = currentSources.contains(physical);
+        if (current)
+            currentDocuments.emplace_back(uri, doc);
+        if (uri != physical && (current || m_buildSourceUris.contains(physical)))
+            clearSource(uri);
+    }
+    const auto* modelSources = analysis.compilation.getSourceManager();
+    std::optional<DiagnosticEngine> independentEngine;
+    // A retained model can append private locations during elaboration,
+    // for example the syntax of a command-line hierarchical parameter override.
+    if (modelSources && modelSources != &sm) {
+        const auto entries = modelSources->getSourceLocationEntryCount();
+        if (entries) {
+            const BufferID last{uint32_t(entries - 1), ""};
+            if (!modelSources->sharesRetainedSourcePrefix(sm, std::span(&last, 1))) {
+                struct Forwarder final : DiagnosticClient {
+                    explicit Forwarder(ServerDiagClient& target) : target(target) {}
+                    void report(const ReportedDiagnostic& diag) override {
+                        target.reportWithEngine(diag, *engine);
+                    }
+                    ServerDiagClient& target;
+                };
+                independentEngine.emplace(*modelSources, diagEngine);
+                independentEngine->addClient(std::make_shared<Forwarder>(*diagClient));
+            }
+        }
+    }
     diagEngine.setMappingsFromPragmas();
+    if (independentEngine)
+        independentEngine->setMappingsFromPragmas();
+    auto& fullEngine = independentEngine ? *independentEngine : diagEngine;
     std::shared_ptr<NativeDiagnosticSnapshot> publication;
-    if (m_config.experimentalMethodBodyCertification.value() &&
-        m_config.experimentalMethodBodyQueries.value() &&
-        m_config.experimentalMethodBodyDiagnostics.value() &&
-        diagEngine.captureSettings().errorLimit == 0) {
+    // Method certification reuses raw diagnostic routes in the editor namespace.
+    const auto canCapturePublication = [&] {
+        if (independentEngine || !m_config.experimentalMethodBodyCertification.value() ||
+            !m_config.experimentalMethodBodyQueries.value() ||
+            !m_config.experimentalMethodBodyDiagnostics.value())
+            return false;
+        try {
+            return diagEngine.captureSettings().errorLimit == 0;
+        }
+        catch (const std::runtime_error&) {
+            // Full publication retains policies that a local snapshot cannot carry.
+            return false;
+        }
+    };
+    if (canCapturePublication()) {
         publication = std::make_shared<NativeDiagnosticSnapshot>();
         publication->owner = design.retainCompilation();
         publication->context = m_snapshotOwner;
         publication->config = rfl::json::write(m_config);
     }
-    // The observer exists only during each issue call. A cancelled full pass
-    // discards its private draft without replacing the last committed snapshot.
-    auto issue = [&](size_t phase, const Diagnostic& diagnostic) {
-        if (!publication) {
-            diagEngine.issue(diagnostic);
-            return;
+    const auto issueFullDesign = [&](const std::function<void(size_t, const Diagnostic&)>& issue) {
+        requireCurrentModel();
+        for (const auto& tree : trees) {
+            for (const auto& diagnostic : tree->diagnostics()) {
+                if (issue)
+                    issue(0, diagnostic);
+                else
+                    fullEngine.issue(diagnostic);
+            }
         }
-        if (ctx)
-            ctx->checkpoint("native diagnostic route capture");
-        publication->diagnostics[phase].push_back(diagnostic);
-        auto& routes = publication->routes[phase].emplace_back();
-        auto& rendered = publication->rendered[phase].emplace_back();
-        auto previousPhysical = diagClient->exchangePhysicalReportObserver(
-            [&](const URI& uri, lsp::Diagnostic value) {
-                if (!rendered.key) {
-                    auto loc = sm.getFullyExpandedLoc(diagnostic.location);
-                    auto position = toPosition(loc, sm);
-                    rendered.key.emplace(sm.getFullPath(loc.buffer()).string(), position.line,
-                                         position.character, diagnostic.code);
-                }
-                rendered.values.push_back({uri, std::move(value)});
-            });
-        auto restorePhysical = ScopeGuard(
-            [&] { diagClient->exchangePhysicalReportObserver(std::move(previousPhysical)); });
-        auto previous = diagClient->exchangeReportObserver(
-            [&](const URI& uri) { routes.push_back(uri); });
-        auto restore = ScopeGuard([&] { diagClient->exchangeReportObserver(std::move(previous)); });
-        diagEngine.issue(diagnostic);
+        return analysis.issueDiagnosticsTo(fullEngine, ctx ? *ctx : lsp::RequestContext{}, issue);
     };
-    for (const auto& tree : trees)
-        for (const auto& diagnostic : tree->diagnostics())
-            issue(0, diagnostic);
-    comp->issueDiagnosticsTo(diagEngine, ctx ? *ctx : lsp::RequestContext{},
-                             publication ? std::function<void(size_t, const Diagnostic&)>(issue)
-                                         : std::function<void(size_t, const Diagnostic&)>{});
-    for (const auto& [uri, doc] : docs) {
-        if (currentSources.contains(URI::fromFile(sm.getFullPath(doc->getBuffer())))) {
-            issueExplicitContextDiagnostics(uri);
-            diagClient->setVersion(uri, doc->getVersion());
-        }
+    if (!publication) {
+        issueFullDesign({});
+    }
+    else {
+        struct Capture {
+            const Diagnostic& diagnostic;
+            NativeDiagnosticSnapshot::Rendered& rendered;
+        };
+        const Capture* active = nullptr;
+        if (ctx)
+            ctx->checkpoint("before installing native diagnostic route observers");
+        std::unordered_map<URI, size_t> bucketIndices;
+        const auto route = [&](const URI& uri, std::optional<size_t> bucket, size_t index) {
+            auto& rendered = active->rendered;
+            if (!rendered.key) {
+                auto loc = sm.getFullyExpandedLoc(active->diagnostic.location);
+                auto position = toPosition(loc, sm);
+                rendered.key.emplace(sm.getFullPath(loc.buffer()).string(), position.line,
+                                     position.character, active->diagnostic.code);
+            }
+            rendered.values.push_back({uri, index, bucket});
+        };
+        const auto detached = [&](const URI& uri, lsp::Diagnostic value) {
+            const auto index = publication->detached.size();
+            publication->detached.push_back(std::move(value));
+            route(uri, std::nullopt, index);
+        };
+        ServerDiagClient::PhysicalReportObserver previousPhysical;
+        ServerDiagClient::NativeRouteObserver previousNative;
+        bool physicalInstalled = false;
+        bool nativeInstalled = false;
+        const auto restoreObserver = ScopeGuard([&] {
+            if (nativeInstalled)
+                diagClient->exchangeNativeRouteObserver(std::move(previousNative));
+            if (physicalInstalled)
+                diagClient->exchangePhysicalReportObserver(std::move(previousPhysical));
+        });
+        previousPhysical = diagClient->exchangePhysicalReportObserver({});
+        physicalInstalled = true;
+        if (previousPhysical)
+            diagClient->exchangePhysicalReportObserver([&](const URI& uri, lsp::Diagnostic value) {
+                if (!active)
+                    previousPhysical(uri, std::move(value));
+            });
+        previousNative = diagClient->exchangeNativeRouteObserver(
+            [&](const URI& uri, const URI& routed, size_t slot,
+                std::optional<lsp::Diagnostic> original) {
+                if (!active) {
+                    if (previousNative)
+                        previousNative(uri, routed, slot, std::move(original));
+                    return;
+                }
+                if (original)
+                    detached(uri, std::move(*original));
+                else {
+                    auto position = bucketIndices.try_emplace(routed, bucketIndices.size()).first;
+                    route(uri, position->second, slot);
+                }
+            });
+        nativeInstalled = true;
+        // One observer handles the entire pass, but only collects values
+        // emitted by the active issue call. Cancellation restores the pair.
+        // The owner keeps its finalized semantic diagnostics in this order.
+        // Take the coalesced driver diagnostics directly from the publishing pass.
+        publication->driverDiagnostics = issueFullDesign([&](size_t phase, const Diagnostic& diagnostic) {
+            if (ctx)
+                ctx->checkpoint("native diagnostic route capture");
+            if (phase == 0)
+                publication->parseDiagnostics.push_back(diagnostic);
+            const Capture capture{diagnostic, publication->rendered[phase].emplace_back()};
+            active = &capture;
+            const auto reset = ScopeGuard([&] { active = nullptr; });
+            fullEngine.issue(diagnostic);
+        });
+        requireCurrentModel();
+        publication->buckets.resize(bucketIndices.size());
+        for (const auto& [uri, index] : bucketIndices)
+            publication->buckets[index] = diagClient->sealRendered(uri);
+        if (!bucketIndices.empty())
+            UvmPhaseTrace().mark("native-diagnostic-route-values-shared");
+    }
+    for (const auto& [uri, doc] : currentDocuments) {
+        issueExplicitContextDiagnostics(uri);
+        diagClient->setVersion(uri, doc->getVersion());
     }
     if (ctx)
         ctx->throwIfCancelled("before publishing full-design diagnostics");
+    // Commit routes, results and editor versions only for the selected model.
+    requireCurrentModel();
     cwdPhase.finish();
     update.commit();
+    if (useIndexedSources)
+        indexedSources->publishedModel = comp->m_analysis;
     m_certifiedLocalPublication.reset();
     m_buildSourceUris = std::move(currentSources);
     if (priorityUri)
@@ -849,6 +1299,8 @@ void ServerDriver::publishCompilationDiagnostics(const URI* priorityUri,
     if (!m_diagnosticGeneration)
         ++m_diagnosticGeneration;
     m_fullDiagnosticGeneration = m_diagnosticGeneration;
+    m_fullDiagnosticModel = analysis.weak_from_this();
+    comp->m_localDiagnosticsSinceFullModel = false;
     if (publication)
         publication->generation = m_fullDiagnosticGeneration;
     m_nativeDiagnosticSnapshot = std::move(publication);
@@ -857,6 +1309,8 @@ void ServerDriver::publishCompilationDiagnostics(const URI* priorityUri,
 }
 
 void ServerDriver::publishCertifiedLocalDiagnostics(const URI& uri, bool deferTransport) {
+    if (comp)
+        comp->m_localDiagnosticsSinceFullModel = true;
     m_certifiedLocalPublication.reset();
     if (deferTransport)
         m_certifiedLocalPublication.emplace(CertifiedLocalPublication{
@@ -895,19 +1349,22 @@ void ServerDriver::flushCertifiedLocalDiagnostics() {
 }
 
 void ServerDriver::prepareForContextRetirement(bool releaseFullAnalysisCaches) {
+    m_scopedQueryView.reset();
     // Mutable syntax checkpoints are not transferred into the replacement
     // namespace. Drop this cache's ownership before constructing its candidate;
     // existing syntax/semantic consumers retain only the trees they still use.
     m_syntaxPrefix.reset();
-    m_pendingSyntaxPrefix.reset();
+    m_frozenBoundaryMacros.reset();
+    discardPendingSyntaxPrefix();
     m_syntaxPrefixBase.reset();
-    m_syntaxPrefixBytes = m_syntaxPrefixRoots = m_pendingSyntaxRoots = 0;
+    m_syntaxPrefixBytes = m_syntaxPrefixRoots = 0;
     m_syntaxDeclinedInputs.clear();
     m_syntaxDeclinedRoots = 0;
     // A stale-input refusal survives a cancelled replacement until a fresh
     // driver commits. Clearing caches must never make that old context usable.
     if (m_frozenSources)
         m_frozenSources->clear("context retirement");
+    m_frozenPlanner.clear();
     completions.invalidateParsedLibraryCache();
     for (auto& [uri, doc] : docs)
         doc->releaseSemanticCaches();
@@ -939,7 +1396,8 @@ void ServerDriver::copyOpenDocumentsFrom(const ServerDriver* oldDriver,
         oldDriver->diagClient->clearAndPush();
     for (const auto& uri : oldDriver->m_openDocs) {
         auto docIt = oldDriver->docs.find(uri);
-        if (docIt == oldDriver->docs.end() && !oldDriver->m_deferredEditorTexts.contains(uri)) {
+        if (docIt == oldDriver->docs.end() && !oldDriver->m_deferredEditorTexts.contains(uri) &&
+            !oldDriver->m_fixedScopeEditorTexts.contains(uri)) {
             ERROR("Open Doc {} not found in old driver", uri.getPath());
             continue;
         }
@@ -948,7 +1406,8 @@ void ServerDriver::copyOpenDocumentsFrom(const ServerDriver* oldDriver,
         auto text = oldDriver->editorText(uri);
         text.remove_suffix(1);
         openDocument(uri, text, oldDriver->editorVersion(uri), deferConfiguredDiagnostics);
-        if (docIt != oldDriver->docs.end() && !oldDriver->m_deferredEditorTexts.contains(uri))
+        if (docIt != oldDriver->docs.end() && !oldDriver->m_deferredEditorTexts.contains(uri) &&
+            !oldDriver->m_fixedScopeEditorTexts.contains(uri))
             docs.at(uri)->inheritCompletionTextIdentity(*docIt->second);
     }
     if (handoff && !m_stagedRetirement)
@@ -978,6 +1437,7 @@ std::unique_ptr<ServerDriver> ServerDriver::isolateFixedProviderSources(
     // This is one logical initialization. Borrowing its just-prepared in-memory
     // prefix is not a project-cache hit on a later server start.
     consumer->m_uvmProjectCacheHit = prepared->m_uvmProjectCacheHit;
+    consumer->m_finishScopeHierarchyFromModel = prepared->m_finishScopeHierarchyFromModel;
     return consumer;
 }
 
@@ -1052,6 +1512,7 @@ std::unique_ptr<ServerDriver> ServerDriver::createFromFileLists(
     }
 
     if (buildDocuments.empty()) {
+        newDriver->m_declinedScopePlan.reset();
         if (requireValidConfig)
             return nullptr;
         newDriver->copyOpenDocumentsFrom(oldDriver);
@@ -1067,6 +1528,24 @@ std::unique_ptr<ServerDriver> ServerDriver::createFromFileLists(
     phases.mark("retirement-build-inputs");
     traceDriverStorage("inputs-ready", *newDriver, oldDriver);
     newDriver->m_designUsesConfiguredUnits = true;
+    const auto& frozen = config.frozenSources.value();
+    // A single nested RTL scope can reuse the initial model's projected
+    // hierarchy. Whole tops and combined package / RTL owners keep the
+    // existing ordering of indexing and semantic preparation.
+    const bool projectFrozenSubtree =
+        frozen && newDriver->m_uvmEntryPath.empty() && frozen->packages.value().empty() &&
+        frozen->modules.value().empty() && frozen->instances.value().size() == 1 &&
+        frozen->instances.value().front().find('.') != std::string::npos;
+    const bool projectInitialHierarchy =
+        newDriver->m_configLoaded && newDriver->isCooperativeAnalysisEnabled() &&
+        !retirementContext && !deferOpenDiagnostics && buildfiles.size() == 1 &&
+        (!oldDriver || (!oldDriver->comp && oldDriver->m_openDocs.empty())) &&
+        (!newDriver->isFrozenSourcesEnabled() || !frozen || frozen->instances.value().empty()) &&
+        (!newDriver->options.get<ScopeBodyImport>() || projectFrozenSubtree) &&
+        newDriver->options.getOrDefault<ast::CompilationOptions>().errorLimit == 0 &&
+        std::ranges::all_of(buildDocuments, [](const auto& doc) {
+            return doc->isNativeCompilationUnit();
+        });
     newDriver->comp = std::make_unique<ServerCompilation>(
         std::move(buildDocuments), newDriver->options, newDriver->sm, newDriver->client,
         std::nullopt,
@@ -1075,18 +1554,26 @@ std::unique_ptr<ServerDriver> ServerDriver::createFromFileLists(
             : nullptr,
         retirementContext ? *retirementContext : lsp::RequestContext{},
         config.experimentalCooperativeAnalysis.value(), newDriver->driver.getSourceOwner(),
-        retirementContext && config.experimentalCooperativeAnalysis.value());
+        projectInitialHierarchy ||
+            (retirementContext && config.experimentalCooperativeAnalysis.value()),
+        std::move(newDriver->m_declinedScopePlan));
 
+    // The first configured analysis can build the hierarchy after elaboration,
+    // when the canonical instances needed by the projected index are available.
+    if (projectInitialHierarchy)
+        newDriver->comp->prepareUnpublishedDiagnostics({}, true);
     newDriver->configureFrozenInstances(retirementContext ? *retirementContext
                                                           : lsp::RequestContext{});
     if (retirementContext)
         retirementContext->checkpoint("after retirement model");
     phases.mark("retirement-build-model");
     traceDriverStorage("model-ready", *newDriver, oldDriver);
+    if (!deferOpenDiagnostics && newDriver->isCooperativeAnalysisEnabled() &&
+        !projectInitialHierarchy)
+        newDriver->comp->prepareUnpublishedDiagnostics(
+            retirementContext ? *retirementContext : lsp::RequestContext{});
+    newDriver->finishScopeHierarchy();
     if (!deferOpenDiagnostics) {
-        if (newDriver->isCooperativeAnalysisEnabled())
-            newDriver->comp->prepareUnpublishedDiagnostics(
-                retirementContext ? *retirementContext : lsp::RequestContext{});
         newDriver->diagClient->clear();
         newDriver->copyOpenDocumentsFrom(oldDriver);
         newDriver->publishCompilationDiagnostics();
@@ -1097,8 +1584,10 @@ std::unique_ptr<ServerDriver> ServerDriver::createFromFileLists(
 
 void ServerDriver::openDocument(const URI& uri, const std::string_view text,
                                 std::optional<int> version, bool deferConfiguredDiagnostics) {
+    if (version && retainFixedScopeOpen(uri, text, *version))
+        return;
     completions.invalidateParsedLibraryCache();
-    ++m_snapshotRevision;
+    advanceSnapshotRevision();
     // An explicitly opened package takes precedence over automatic candidate discovery.
     if (m_automaticOwnerRoots.erase(uri))
         ++m_ownerEpoch;
@@ -1171,7 +1660,7 @@ void ServerDriver::openDocument(const URI& uri, const std::string_view text,
             auto found = diagClient->renderedDiagnostics().find(uri);
             auto rendered = found == diagClient->renderedDiagnostics().end()
                                 ? std::vector<lsp::Diagnostic>{}
-                                : found->second;
+                                : found->second.values();
             diagClient->replaceRendered(uri, std::move(rendered));
             diagClient->setVersion(uri, doc->getVersion());
             diagClient->pushDiags(uri);
@@ -1246,12 +1735,16 @@ bool ServerDriver::isDocumentOpen(const URI& uri) {
 std::string_view ServerDriver::editorText(const URI& uri) const {
     if (auto pending = m_deferredEditorTexts.find(uri); pending != m_deferredEditorTexts.end())
         return {pending->second.text.data(), pending->second.text.size()};
+    if (auto fixed = m_fixedScopeEditorTexts.find(uri); fixed != m_fixedScopeEditorTexts.end())
+        return {fixed->second.text.data(), fixed->second.text.size()};
     return docs.at(uri)->getText();
 }
 
 std::optional<int> ServerDriver::editorVersion(const URI& uri) const {
     if (auto pending = m_deferredEditorTexts.find(uri); pending != m_deferredEditorTexts.end())
         return pending->second.version;
+    if (auto fixed = m_fixedScopeEditorTexts.find(uri); fixed != m_fixedScopeEditorTexts.end())
+        return fixed->second.version;
     return docs.at(uri)->getVersion();
 }
 
@@ -1260,6 +1753,85 @@ size_t ServerDriver::deferredEditorBytes() const {
     for (const auto& [_, value] : m_deferredEditorTexts)
         total += value.text.capacity();
     return total;
+}
+
+void ServerDriver::retainFixedScopeText(SlangDoc& doc, SmallVector<char> text, int version) {
+    const auto& uri = doc.getURI();
+    m_deferredEditorTexts.erase(uri);
+    m_deferredSaveIndexes.erase(uri);
+    if (std::string_view(text.data(), text.size()) == doc.getText()) {
+        m_fixedScopeEditorTexts.erase(uri);
+        doc.setVersion(version);
+        diagClient->suppressPublication(uri, false);
+        diagClient->setVersion(uri, version);
+        diagClient->pushDiags(uri);
+        return;
+    }
+    m_fixedScopeEditorTexts.insert_or_assign(uri, DeferredEditorText{std::move(text), version});
+    diagClient->suppressPublication(uri, true);
+}
+
+bool ServerDriver::isFixedSemanticSource(const std::filesystem::path& path) const {
+    return isTrustedScopeSource(path) ||
+           (m_trustedUvm && m_trustedUvm->files.contains(path.lexically_normal().generic_string()));
+}
+
+bool ServerDriver::retainFixedScopeOpen(const URI& uri, std::string_view text, int version) {
+    if (!m_trustedScopes && !m_trustedUvm)
+        return false;
+    if (auto found = docs.find(uri); found != docs.end()) {
+        if (!isFixedSemanticSource(sm.getFullPath(found->second->getBuffer())))
+            return false;
+    }
+    else if (!isFixedSemanticSource(uri.getPath())) {
+        std::error_code error;
+        auto physical = std::filesystem::weakly_canonical(uri.getPath(), error);
+        if (error || !isFixedSemanticSource(physical))
+            return false;
+    }
+    auto doc = tryGetDocument(uri);
+    if (!doc || (doc->textMatches(text) && !m_fixedScopeEditorTexts.contains(uri)))
+        return false;
+    m_openDocs.insert(uri);
+    SmallVector<char> bytes(text.begin(), text.end());
+    if (bytes.empty() || bytes.back() != '\0')
+        bytes.push_back('\0');
+    retainFixedScopeText(*doc, std::move(bytes), version);
+    return true;
+}
+
+bool ServerDriver::retainFixedScopeChanges(const lsp::DidChangeTextDocumentParams& params) {
+    const auto& uri = params.textDocument.uri;
+    if ((!m_trustedScopes && !m_trustedUvm) || !m_openDocs.contains(uri))
+        return false;
+    auto found = docs.find(uri);
+    if (found == docs.end() || !isFixedSemanticSource(sm.getFullPath(found->second->getBuffer())))
+        return false;
+    if (params.contentChanges.empty())
+        return true;
+    auto next = applyDocumentChanges(editorText(uri), params.contentChanges,
+                                     client.capabilities.utf8Positions);
+    retainFixedScopeText(*found->second, std::move(next), params.textDocument.version);
+    return true;
+}
+
+bool ServerDriver::retainFixedScopeSave(const lsp::DidSaveTextDocumentParams& params) {
+    if (!m_trustedScopes && !m_trustedUvm)
+        return false;
+    const auto& uri = params.textDocument.uri;
+    auto found = docs.find(uri);
+    if (!m_openDocs.contains(uri) || found == docs.end() ||
+        !isFixedSemanticSource(sm.getFullPath(found->second->getBuffer())))
+        return false;
+    if (params.text)
+        retainFixedScopeOpen(uri, *params.text, editorVersion(uri).value_or(0));
+    return true;
+}
+
+void ServerDriver::requireFixedScopeQueryCoordinates(const URI& uri) const {
+    if (m_fixedScopeEditorTexts.contains(uri))
+        throw lsp::RequestFailed("Fixed scope source was edited; run slang.rebuildScopeLibrary "
+                                 "to query the current text: " + std::string(uri.getPath()));
 }
 
 void ServerDriver::deferDocumentOpen(const lsp::DidOpenTextDocumentParams& params) {
@@ -1277,7 +1849,7 @@ void ServerDriver::deferDocumentOpen(const lsp::DidOpenTextDocumentParams& param
     m_deferredEditorTexts.insert_or_assign(document.uri,
                                            DeferredEditorText{std::move(text), document.version});
     rollback.release();
-    ++m_snapshotRevision;
+    advanceSnapshotRevision();
     ++m_diagnosticGeneration;
     m_certifiedLocalPublication.reset();
 }
@@ -1318,14 +1890,19 @@ void ServerDriver::deferDocumentChanges(const lsp::DidChangeTextDocumentParams& 
                                      client.capabilities.utf8Positions);
     m_deferredEditorTexts.insert_or_assign(uri, DeferredEditorText{std::move(next),
                                                                    params.textDocument.version});
-    ++m_snapshotRevision;
+    advanceSnapshotRevision();
     ++m_diagnosticGeneration;
     m_certifiedLocalPublication.reset();
 }
 
 void ServerDriver::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
-                                  const lsp::RequestContext& ctx) {
-    ++m_snapshotRevision;
+                                  const lsp::RequestContext& ctx,
+                                  DocumentEditTransaction* transaction) {
+    // Protocol dispatch already handles fixed edits before it creates a
+    // transaction or asks the method overlay to certify the change.
+    if (!transaction && retainFixedScopeChanges(params))
+        return;
+    advanceSnapshotRevision();
     auto doc = getDocument(params.textDocument.uri);
     if (!doc) {
         ctx.error("Document {} not found", params.textDocument.uri.getPath());
@@ -1348,7 +1925,8 @@ void ServerDriver::onDocDidChange(const lsp::DidChangeTextDocumentParams& params
     }
 
     ++m_ownerEpoch;
-    doc->onChange(params.contentChanges);
+    doc->onChange(params.contentChanges,
+                  transaction ? transaction->preparedBuffer(doc->getBuffer()) : nullptr);
     doc->setVersion(params.textDocument.version);
     if (comp) {
         comp->invalidate();
@@ -1387,29 +1965,87 @@ void ServerDriver::onDocDidChange(const lsp::DidChangeTextDocumentParams& params
     m_pendingIncludedDiagnostics.insert_or_assign(doc->getURI(), ++m_diagnosticGeneration);
 }
 
-void ServerDriver::runPendingDiagnostics(const lsp::RequestContext& ctx) {
+void ServerDriver::runPendingDiagnostics(const lsp::RequestContext& ctx,
+                                         const SequentialDiagnosticInputs* sequential) {
+    if (m_pendingIncludedDiagnostics.empty())
+        return;
+    ctx.throwIfCancelled("before analysis");
     // This batch is scoped to one uninterrupted idle pass; it never crosses edits.
     SemanticDiagnosticBatch batch(m_semanticDiagnosticStatistics);
     auto* diagnosticBatch = comp ? nullptr : &batch;
-    while (!m_pendingIncludedDiagnostics.empty()) {
-        ctx.throwIfCancelled("before analysis");
-        auto newest = std::max_element(
-            m_pendingIncludedDiagnostics.begin(), m_pendingIncludedDiagnostics.end(),
-            [](const auto& left, const auto& right) { return left.second < right.second; });
-        auto [uri, generation] = *newest;
+    std::optional<ServerCompilation::DiagnosticSourceCoverage> coverage;
+    DiagnosticSyntaxSources syntaxSources;
+    auto coveredByFullDesign = [&](const std::filesystem::path& path, uint64_t generation) {
+        if (!comp || generation > m_fullDiagnosticGeneration)
+            return false;
+        if (comp->hasCurrentModel() && syntaxSources.snapshotRevision == m_snapshotRevision &&
+            syntaxSources.indexRevision == getDependencyIndexRevision() &&
+            syntaxSources.sourceEntries == sm.getSourceLocationEntryCount() &&
+            syntaxSources.publishedModel.lock() == comp->m_analysis)
+            return syntaxSources.paths.contains(path);
+        if (!coverage && m_pendingIncludedDiagnostics.size() > 1)
+            coverage.emplace();
+        return coverage ? comp->containsCurrentSource(path, *coverage, ctx)
+                        : comp->containsCurrentSource(path);
+    };
+    struct PendingTarget {
+        URI uri;
+        uint64_t generation;
+        size_t order;
+    };
+    const auto older = [](const PendingTarget& left, const PendingTarget& right) {
+        if (left.generation != right.generation)
+            return left.generation < right.generation;
+        return left.order > right.order;
+    };
+    // The map remains authoritative across cancellation. The heap only orders
+    // work within this pass and can contain superseded generations.
+    SmallVector<PendingTarget, 2> queue;
+    size_t nextOrder = 0;
+    queue.reserve(m_pendingIncludedDiagnostics.size());
+    for (const auto& [uri, generation] : m_pendingIncludedDiagnostics)
+        queue.push_back({uri, generation, nextOrder++});
+    std::make_heap(queue.begin(), queue.end(), older);
+    while (!queue.empty()) {
+        ctx.checkpoint("before analysis");
+        std::pop_heap(queue.begin(), queue.end(), older);
+        auto [uri, generation, order] = std::move(queue.back());
+        queue.pop_back();
+        const auto current = m_pendingIncludedDiagnostics.find(uri);
+        if (current == m_pendingIncludedDiagnostics.end() || current->second != generation)
+            continue;
         auto found = docs.find(uri);
         if (found == docs.end()) {
-            m_pendingIncludedDiagnostics.erase(uri);
+            m_pendingIncludedDiagnostics.erase(current);
             continue;
         }
         auto doc = found->second;
         auto changedPath = sm.getFullPath(doc->getBuffer());
         if (m_openDocs.contains(uri)) {
-            if (comp && generation <= m_fullDiagnosticGeneration &&
-                comp->containsCurrentSource(changedPath))
+            // Closed owners can be visited first for include discovery, but
+            // only the first open target can consume the captured analysis.
+            const auto* captured = std::exchange(sequential, nullptr);
+            if (coveredByFullDesign(changedPath, generation))
                 publishInactiveRegions(*doc, ctx);
-            else
-                analyzeDocument(*doc, ctx, diagnosticBatch);
+            else {
+                const DocumentAnalysisInputs* inputs = nullptr;
+                if (captured && captured->graph && captured->document == doc.get() &&
+                    captured->snapshotRevision == m_snapshotRevision &&
+                    captured->ownerEpoch == m_ownerEpoch &&
+                    captured->sourceEntries == sm.getSourceLocationEntryCount() &&
+                    captured->graph->indexRevision == getDependencyIndexRevision() &&
+                    std::ranges::all_of(captured->graph->trees, [&](const auto& tree) {
+                        return hasValidBuffers(sm, tree);
+                    })) {
+                    inputs = captured->graph.get();
+                }
+                auto* sources = m_designUsesConfiguredUnits &&
+                                        (m_pendingIncludedDiagnostics.size() > 1 ||
+                                         syntaxSources.snapshotRevision)
+                                    ? &syntaxSources
+                                    : nullptr;
+                analyzeDocument(*doc, ctx, diagnosticBatch, inputs, sources);
+            }
         }
         else {
             // Closing an edited owner cannot lose discovery of newly included open
@@ -1436,13 +2072,16 @@ void ServerDriver::runPendingDiagnostics(const lsp::RequestContext& ctx) {
                 if (openDoc == docs.end())
                     continue;
                 auto previous = openDoc->second->getCachedAnalysisTree();
-                auto context = getIncludeContext(openUri, previous.get());
+                auto context = getIncludeContext(openUri, previous.get(), ctx);
                 if (context &&
                     sm.getFullPath(context->tree->getSourceBufferIds().front()) == changedPath) {
                     auto [pending, inserted] = m_pendingIncludedDiagnostics.try_emplace(openUri,
                                                                                         generation);
-                    if (!inserted)
-                        pending->second = std::max(pending->second, generation);
+                    if (inserted || pending->second < generation) {
+                        pending->second = generation;
+                        queue.push_back({openUri, generation, nextOrder++});
+                        std::push_heap(queue.begin(), queue.end(), older);
+                    }
                 }
             }
         }
@@ -1455,10 +2094,12 @@ void ServerDriver::runPendingDiagnostics(const lsp::RequestContext& ctx) {
 
 void ServerDriver::closeDocument(const URI& uri) {
     completions.invalidateParsedLibraryCache();
-    ++m_snapshotRevision;
+    advanceSnapshotRevision();
     // Closing returns authority to disk even if a replacement cannot currently
     // load its configuration. Never replay discarded editor text on a retry.
     m_deferredEditorTexts.erase(uri);
+    if (m_fixedScopeEditorTexts.erase(uri))
+        diagClient->suppressPublication(uri, false);
     if (isExplorePreinclude(uri))
         m_publishedPreincludeRevision.reset();
     // Remove from open docs set
@@ -1473,7 +2114,7 @@ void ServerDriver::closeDocument(const URI& uri) {
 }
 
 void ServerDriver::reloadDocument(const URI& uri) {
-    ++m_snapshotRevision;
+    advanceSnapshotRevision();
     // Only reload if this is an open document
     if (m_openDocs.find(uri) == m_openDocs.end()) {
         return;
@@ -1498,7 +2139,7 @@ void ServerDriver::reloadDocument(const URI& uri) {
 void ServerDriver::onWorkspaceDidChangeWatchedFiles(
     const lsp::DidChangeWatchedFilesParams& params) {
     completions.invalidateParsedLibraryCache();
-    ++m_snapshotRevision;
+    advanceSnapshotRevision();
     bool preincludeChanged = false;
     std::vector<std::shared_ptr<SlangDoc>> updatedDocs;
     for (const auto& change : params.changes) {
@@ -1555,7 +2196,7 @@ void ServerDriver::onWorkspaceDidChangeWatchedFiles(
 
 void ServerDriver::invalidateAnalysesAndRefreshClient() {
     m_nativeDiagnosticSnapshot.reset();
-    ++m_snapshotRevision;
+    advanceSnapshotRevision();
     for (auto& [_, doc] : docs) {
         doc->invalidateAnalysis();
     }
@@ -2003,12 +2644,10 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
         if (handled)
             return configured;
     }
-    std::erase_if(m_virtualInterfaceReferences,
-                  [](const auto& entry) { return entry.first.expired(); });
     std::vector<std::shared_ptr<syntax::SyntaxTree>> result;
     std::queue<std::shared_ptr<syntax::SyntaxTree>> treesToProcess;
     flat_hash_set<std::string_view> knownNames;
-    flat_hash_map<std::string, std::shared_ptr<syntax::SyntaxTree>> knownProviders;
+    flat_hash_map<std::string_view, std::shared_ptr<syntax::SyntaxTree>> knownProviders;
     flat_hash_set<std::string> processedFiles;
 
     treesToProcess.push(tree);
@@ -2023,20 +2662,32 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
         // Collect declared symbols from current tree
         meta.visitDeclaredSymbols([&](std::string_view name) {
             knownNames.emplace(name);
-            knownProviders.try_emplace(std::string(name), currentTree);
+            knownProviders.try_emplace(name, currentTree);
         });
 
+        const SourceContextImportHints* importHints = nullptr;
         auto loadDependency = [&](std::string_view name) {
             ctx.checkpoint("before named dependency syntax");
             std::shared_ptr<syntax::SyntaxTree> dependencyTree;
             bool hinted = false;
-            if (target)
-                dependencyTree = getHintedPackageTree(currentTree, name, *target, hinted, ctx);
+            if (target) {
+                // Source directives are bound to this tree, independent of
+                // which referenced symbol first needs dependency resolution.
+                if (!importHints) {
+                    ctx.checkpoint("before dependency import hints");
+                    importHints = &getImportHints(currentTree, ctx);
+                    for (const auto& issue : importHints->issues)
+                        addExplicitContextError(*target, issue.message, issue.range);
+                }
+                if (!importHints->imports.empty())
+                    dependencyTree =
+                        getHintedPackageTree(currentTree, *importHints, name, *target, hinted, ctx);
+            }
             if (hinted && !dependencyTree)
                 return;
-            if (knownNames.contains(name)) {
+            if (!knownNames.emplace(name).second) {
                 if (hinted) {
-                    auto provider = knownProviders.find(std::string(name));
+                    auto provider = knownProviders.find(name);
                     if (provider != knownProviders.end() && provider->second != dependencyTree)
                         addExplicitContextError(
                             *target,
@@ -2045,7 +2696,6 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
                 }
                 return;
             }
-            knownNames.emplace(name);
             std::string filePath;
             if (dependencyTree)
                 filePath = sm.getFullPath(dependencyTree->getSourceBufferIds().front()).string();
@@ -2062,7 +2712,7 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
             if (newdoc || dependencyTree) {
                 if (!dependencyTree)
                     dependencyTree = newdoc->getSyntaxTree(ctx, true);
-                knownProviders.try_emplace(std::string(name), dependencyTree);
+                knownProviders.try_emplace(name, dependencyTree);
                 result.push_back(dependencyTree);
 
                 // Recurse into packages and interfaces, since they may contain types from other
@@ -2081,33 +2731,6 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
         };
 
         meta.visitReferencedSymbols(loadDependency);
-        // Parser metadata records interface ports but not virtual interface types
-        // used by classes or typedefs. Those interfaces are required dependencies
-        // of verification packages even when no RTL module instantiates them.
-        auto references = m_virtualInterfaceReferences.find(currentTree);
-        if (references == m_virtualInterfaceReferences.end()) {
-            std::vector<std::string> names;
-            flat_hash_set<std::string_view> seen;
-            size_t visited = 0;
-            auto virtualInterfaces = syntax::makeSyntaxVisitor(
-                [&](auto& visitor, const auto& node) {
-                    if ((visited++ & 1023) == 0)
-                        ctx.checkpoint("during dependency syntax walk");
-                    if constexpr (std::is_same_v<std::remove_cvref_t<decltype(node)>,
-                                                 syntax::VirtualInterfaceTypeSyntax>) {
-                        ctx.checkpoint("during virtual interface collection");
-                        auto name = node.name.valueText();
-                        if (!name.empty() && seen.insert(name).second)
-                            names.emplace_back(name);
-                    }
-                    visitor.visitDefault(node);
-                });
-            currentTree->root().visit(virtualInterfaces);
-            ctx.checkpoint("before virtual interface cache commit");
-            references = m_virtualInterfaceReferences.emplace(currentTree, std::move(names)).first;
-        }
-        for (const auto& name : references->second)
-            loadDependency(name);
     }
 
     return result;
@@ -2828,20 +3451,6 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
     return DefinitionInfo{sm, std::move(targets)};
 }
 
-std::optional<std::string> ServerDriver::getDesignInstancePathAt(const URI& uri,
-                                                                 const lsp::Position& position,
-                                                                 const lsp::RequestContext& ctx) {
-    auto doc = getDocument(uri);
-    if (!doc)
-        return {};
-
-    auto analysis = doc->getAnalysis(ctx);
-    auto loc = toSourceLocation(analysis->getBuffer(), position, sm);
-    if (!loc)
-        return {};
-    return analysis->getDesignInstancePathAtToken(analysis->syntaxes.getNavigationTokenAt(*loc));
-}
-
 std::optional<lsp::Hover> ServerDriver::getDocHover(
     const URI& uri, const lsp::Position& position, const lsp::RequestContext& ctx,
     std::optional<Config::HoverConfig::MacroView> macroView,
@@ -2851,7 +3460,7 @@ std::optional<lsp::Hover> ServerDriver::getDocHover(
         return {};
     }
     if (!analysis)
-        analysis = doc->getAnalysis(ctx);
+        analysis = doc->getQueryAnalysis(position, ctx);
     auto loc = toSourceLocation(analysis->getBuffer(), position, sm);
     if (!loc) {
         return {};
@@ -3358,6 +3967,7 @@ std::optional<lsp::WorkspaceEdit> ServerDriver::getDocRename(const URI& uri,
 
     for (const auto& loc : *references) {
         ctx.checkpoint("during rename edit collection");
+        requireFixedScopeQueryCoordinates(loc.uri);
         lsp::TextEdit edit{
             .range = loc.range,
             .newText = std::string(newName),
@@ -3369,12 +3979,14 @@ std::optional<lsp::WorkspaceEdit> ServerDriver::getDocRename(const URI& uri,
     return lsp::WorkspaceEdit{.changes = std::move(changes)};
 }
 
-void ServerDriver::publishInactiveRegions(SlangDoc& doc, const lsp::RequestContext& ctx) {
-    if (!client.capabilities.inactiveRegionsSupported)
+void ServerDriver::publishInactiveRegions(SlangDoc& doc, const lsp::RequestContext& ctx,
+                                          std::shared_ptr<ShallowAnalysis> analysis) {
+    if (!client.capabilities.inactiveRegionsSupported ||
+        m_fixedScopeEditorTexts.contains(doc.getURI()))
         return;
 
     ctx.throwIfCancelled("before collecting inactive regions");
-    auto regions = doc.getInactiveRegions(ctx);
+    auto regions = doc.getInactiveRegions(ctx, std::move(analysis));
     ctx.info("Collected {} inactive regions for {}", regions.size(), doc.getWsRelativePath());
     ctx.throwIfCancelled("before publishing inactive regions");
 

@@ -35,7 +35,16 @@ std::string SyntaxIndexer::MacroExpansionTokens::getText() const {
     return result;
 }
 
-SyntaxIndexer::SyntaxIndexer(const slang::syntax::SyntaxTree& tree, slang::BufferID buffer) {
+SyntaxIndexer::SyntaxIndexer(const slang::syntax::SyntaxTree& tree, slang::BufferID buffer) :
+    SyntaxIndexer(tree, buffer, false) {}
+
+std::vector<SourceRange> SyntaxIndexer::collectInactiveRegions(const syntax::SyntaxTree& tree,
+                                                              BufferID buffer) {
+    return SyntaxIndexer(tree, buffer, true).disabledRegions;
+}
+
+SyntaxIndexer::SyntaxIndexer(const slang::syntax::SyntaxTree& tree, slang::BufferID buffer,
+                             bool inactiveOnly) : m_inactiveOnly(inactiveOnly) {
     SLANG_ASSERT(tree.getSourceBufferIds().size() >= 1);
     m_buffer = buffer ? buffer : tree.getSourceBufferIds()[0];
     m_sourceManager = &tree.sourceManager();
@@ -53,26 +62,35 @@ SyntaxIndexer::SyntaxIndexer(const slang::syntax::SyntaxTree& tree, slang::Buffe
 
 void SyntaxIndexer::visit(const slang::syntax::SyntaxNode& root) {
     auto enter = [&](const slang::syntax::SyntaxNode& node) {
-        if (node.kind == syntax::SyntaxKind::ClassDeclaration) {
-            auto first = node.getFirstToken();
+        using enum syntax::SyntaxKind;
+        const bool isDesignDeclaration = node.kind == ModuleDeclaration ||
+                                         node.kind == InterfaceDeclaration ||
+                                         node.kind == ProgramDeclaration ||
+                                         node.kind == PackageDeclaration;
+        // Keep following expansion tokens while an editor macro is active.
+        if (node.kind == ClassDeclaration || (isDesignDeclaration && !m_currentMacroUsage)) {
+            const auto first = node.getFirstToken();
+            const auto lastToken = node.getLastToken();
             auto firstBuffer = first && first.location() != SourceLocation::NoLocation &&
                                        first.location().valid()
                                    ? m_sourceManager->getFullyExpandedLoc(first.location()).buffer()
                                    : BufferID{};
-            auto last = node.getLastToken().location();
+            auto last = lastToken.location();
             auto lastBuffer = last.valid() && last != SourceLocation::NoLocation
                                   ? m_sourceManager->getFullyExpandedLoc(last).buffer()
                                   : BufferID{};
-            if (firstBuffer.valid() && firstBuffer == lastBuffer &&
+            if ((!isDesignDeclaration || (!first.isMissing() && !lastToken.isMissing())) &&
+                firstBuffer.valid() && firstBuffer == lastBuffer &&
                 std::ranges::find(m_includeAncestors, firstBuffer) == m_includeAncestors.end()) {
-                // An unrelated class body cannot contain the edited include. Pending
-                // directives (including an entirely inactive header) can still be
-                // attached to its first token, so retain those before skipping it.
+                // An unrelated declaration cannot contain this include occurrence.
+                // Its first token can still carry pending directives from the editor buffer.
                 processTrivia(first.trivia(), node);
                 flushMacroExpansion();
                 return false;
             }
         }
+        if (m_inactiveOnly)
+            return true;
         switch (node.kind) {
             case syntax::SyntaxKind::MacroUsage: {
                 if (node.getFirstToken().location().buffer() == m_buffer) {
@@ -125,6 +143,8 @@ void SyntaxIndexer::visit(const slang::syntax::SyntaxNode& root) {
             if (!token || !*token)
                 continue;
             processTrivia(token->trivia(), node);
+            if (m_inactiveOnly)
+                continue;
 
             // Track macro expansion tokens
             if (m_currentMacroUsage) {
@@ -162,11 +182,11 @@ void SyntaxIndexer::processTrivia(std::span<const slang::parsing::Trivia> trivia
             visit(*trivia.syntax());
             // Macro args need to lookup in a scope; we could add a new map, but it's better
             // to keep the same process as normal nodes
-            if (trivia.syntax()->parent.get() != &parent)
+            if (!m_inactiveOnly && trivia.syntax()->parent.get() != &parent)
                 trivia.syntax()->parent = const_cast<slang::syntax::SyntaxNode*>(&parent);
 
             // Track macro usage for expansion text collection
-            if (trivia.syntax()->kind == syntax::SyntaxKind::MacroUsage &&
+            if (!m_inactiveOnly && trivia.syntax()->kind == syntax::SyntaxKind::MacroUsage &&
                 trivia.syntax()->as<syntax::MacroUsageSyntax>().directive.location().buffer() ==
                     m_buffer) {
                 flushMacroExpansion();
@@ -179,7 +199,8 @@ void SyntaxIndexer::processTrivia(std::span<const slang::parsing::Trivia> trivia
         if (trivia.kind == parsing::TriviaKind::SkippedTokens) {
             for (const auto& skippedTok : trivia.getSkippedTokens()) {
                 processTrivia(skippedTok.trivia(), parent);
-                if (skippedTok.location().buffer() == m_buffer && !skippedTok.isMissing() &&
+                if (!m_inactiveOnly && skippedTok.location().buffer() == m_buffer &&
+                    !skippedTok.isMissing() &&
                     skippedTok.kind != parsing::TokenKind::Placeholder) {
                     collected.push_back(&skippedTok);
                     tokenToParent[&skippedTok] = &parent;

@@ -254,6 +254,169 @@ TEST_CASE("Configured source hints cannot name an off-filelist same-name provide
     checkContextUnavailable(server, header);
 }
 
+TEST_CASE("Configured headers share package include ranges until their owner changes",
+          "[explicit-context][source-context-hints]") {
+    ExplicitWorkspace workspace;
+    writeNativeContext(workspace);
+    std::string owner = "package p; import dep_pkg::*; typedef `FIELD_TYPE owner_t;\n";
+    for (int i = 0; i < 16; ++i)
+        owner += "`include \"unrelated.svh\"\n";
+    owner += "`include \"item.svh\"\n`include \"second.svh\"\nendpackage\n";
+    workspace.write("owner.sv", owner);
+    workspace.write("unrelated.svh", "// No declarations.\n");
+    workspace.write("second.svh", "typedef selected_t second_t;\n");
+    ServerHarness server(workspace.params());
+    auto opened = server.openFile("owner.sv", owner);
+    const auto first = workspace.uri("item.svh");
+    const auto second = workspace.uri("second.svh");
+    REQUIRE(server.m_driver->getDocument(first));
+    REQUIRE(server.m_driver->getDocument(second));
+
+    size_t indexes = 0, occurrences = 0;
+    lsp::RequestContext ctx("configured package include ranges", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        indexes += phase == "before indexing configured package include ranges";
+        occurrences += phase == "during configured include occurrence";
+    });
+    auto firstOwner = server.m_driver->getIncludeContext(first, nullptr, ctx);
+    auto secondOwner = server.m_driver->getIncludeContext(second, nullptr, ctx);
+    REQUIRE(firstOwner);
+    REQUIRE(secondOwner);
+    CHECK(firstOwner->tree == secondOwner->tree);
+    CHECK(firstOwner->buffer != secondOwner->buffer);
+    CHECK(indexes == 1);
+    CHECK(firstOwner->tree->getIncludeDirectives().size() >= 18);
+    CHECK(occurrences == 2);
+
+    auto edited = owner;
+    const std::string removed = "`include \"second.svh\"\n";
+    edited.erase(edited.find(removed), removed.size());
+    server.m_driver->onDocDidChange(
+        {.textDocument = {.version = 2, .uri = opened.m_uri},
+         .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = edited}}});
+    auto currentOwner = server.m_driver->getIncludeContext(first, nullptr, ctx);
+    REQUIRE(currentOwner);
+    CHECK(currentOwner->tree != firstOwner->tree);
+    CHECK_FALSE(server.m_driver->getIncludeContext(second, nullptr, ctx));
+    CHECK(indexes == 2);
+    CHECK(occurrences == 3);
+    CHECK(opened.doc->textMatches(edited));
+}
+
+TEST_CASE("Configured package source hints share include ancestry counts",
+          "[explicit-context][source-context-hints]") {
+    const bool ambiguous = GENERATE(false, true);
+    ExplicitWorkspace workspace;
+    workspace.write("providers/entry.sv", "`include \"nested/defs.svh\"\n");
+    workspace.write("providers/nested/defs.svh",
+                    "package dep; typedef logic [15:0] data_t; endpackage\n");
+    const std::string consumer =
+        "package consumer;\nimport dep::*; // slang-server: source \"providers/entry.sv\"\n"
+        "typedef data_t selected_t; endpackage\n";
+    workspace.write("consumer.sv", consumer);
+    workspace.write("other.sv",
+                    "package other;\nimport dep::*; // slang-server: source \"providers/entry.sv\"\n"
+                    "data_t value; endpackage\n");
+    workspace.write("second.sv", "`include \"providers/entry.sv\"\n");
+    workspace.write("design.f", std::string("providers/entry.sv\nconsumer.sv\nother.sv\n") +
+                                    (ambiguous ? "second.sv\n" : ""));
+    workspace.configure("--threads 1 -F \"" + workspace.path("design.f").string() + "\"");
+    ServerHarness server(workspace.params());
+    const auto uri = workspace.uri("consumer.sv");
+    auto document = server.m_driver->getDocument(uri);
+    REQUIRE(document);
+    size_t indexes = 0, declarationPasses = 0, hintScans = 0, pathChecks = 0;
+    size_t ownerCandidates = 0;
+    lsp::RequestContext ctx("configured package ancestry", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        indexes += phase == "before indexing configured package source paths";
+        declarationPasses += phase == "during configured package declaration indexing";
+        hintScans += phase == "during configured source hint indexing";
+        pathChecks += phase == "before configured package source path resolution";
+        ownerCandidates += phase == "during configured source owner candidate";
+    });
+    if (ambiguous)
+        CHECK_THROWS_AS(document->getAnalysisInputs(ctx), lsp::RequestFailed);
+    else
+        CHECK(document->getAnalysisInputs(ctx).trees.size() == 3);
+    CHECK(indexes == 1);
+    CHECK(pathChecks == 1);
+    CHECK(ownerCandidates == 1);
+    const auto initialPasses = declarationPasses;
+    const auto initialHintScans = hintScans;
+    REQUIRE(initialPasses > 0);
+    REQUIRE(initialHintScans == initialPasses);
+    auto other = server.m_driver->getDocument(workspace.uri("other.sv"));
+    REQUIRE(other);
+    if (ambiguous)
+        CHECK_THROWS_AS(other->getAnalysisInputs(ctx), lsp::RequestFailed);
+    else
+        CHECK(other->getAnalysisInputs(ctx).trees.size() == 3);
+    CHECK(indexes == 1);
+    CHECK(declarationPasses == initialPasses);
+    CHECK(hintScans == initialHintScans);
+    CHECK(pathChecks == 2);
+    CHECK(ownerCandidates == 2);
+
+    auto opened = server.openFile("consumer.sv", consumer);
+    if (ambiguous) {
+        CHECK(std::ranges::any_of(opened.getDiagnostics(), [](const auto& diagnostic) {
+            return diagnostic.message.find("outside or ambiguous") != std::string::npos;
+        }));
+    }
+    else {
+        CHECK_FALSE(server.m_driver->hasExplicitContextError(uri));
+        CHECK(aliasWidth(opened, "consumer", "selected_t") == 16);
+        auto provider = server.openFile(
+            "providers/nested/defs.svh",
+            "package dep; typedef logic [15:0] data_t; endpackage\n");
+        const std::string edited =
+            "package renamed; typedef logic [7:0] data_t; endpackage\n";
+        server.m_driver->onDocDidChange(
+            {.textDocument = {.version = 2, .uri = provider.m_uri},
+             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = edited}}});
+        CHECK_THROWS_AS(opened.doc->getAnalysisInputs(ctx), lsp::RequestFailed);
+        CHECK(declarationPasses > initialPasses);
+        CHECK(provider.doc->textMatches(edited));
+    }
+}
+
+#ifndef _WIN32
+TEST_CASE("Configured package source hint targets are resolved again for each document",
+          "[explicit-context][source-context-hints]") {
+    ExplicitWorkspace workspace;
+    workspace.write("provider.sv", "package dep; typedef int data_t; endpackage\n");
+    workspace.write("offlist.sv", "package dep; typedef byte data_t; endpackage\n");
+    const std::string consumer =
+        "package consumer;\nimport dep::*; // slang-server: source \"chosen.alias\"\n"
+        "typedef data_t selected_t; endpackage\n";
+    workspace.write("consumer.sv", consumer);
+    workspace.write("other.sv", "package other; endpackage\n");
+    workspace.write("design.f", "provider.sv\nconsumer.sv\nother.sv\n");
+    fs::create_symlink("provider.sv", workspace.path("chosen.alias"));
+    workspace.configure("--threads 1 -F \"" + workspace.path("design.f").string() + "\"");
+    ServerHarness server(workspace.params());
+    auto document = server.m_driver->getDocument(workspace.uri("consumer.sv"));
+    REQUIRE(document->getAnalysisInputs().trees.size() == 3);
+
+    // Retargeting the directive changes no configured source text or tree.
+    REQUIRE(fs::remove(workspace.path("chosen.alias")));
+    fs::create_symlink("offlist.sv", workspace.path("chosen.alias"));
+    auto other = server.m_driver->getDocument(workspace.uri("other.sv"));
+    REQUIRE(other);
+    size_t hintScans = 0, pathChecks = 0;
+    lsp::RequestContext ctx("configured source alias retarget", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        hintScans += phase == "during configured source hint indexing";
+        pathChecks += phase == "before configured package source path resolution";
+    });
+    CHECK_THROWS_AS(other->getAnalysisInputs(ctx), lsp::RequestFailed);
+    CHECK(hintScans == 0);
+    CHECK(pathChecks == 1);
+    CHECK(server.m_driver->hasExplicitContextError(workspace.uri("other.sv")));
+}
+#endif
+
 TEST_CASE("Configured owner hints select only compatible real compilation contexts",
           "[explicit-context][source-context-hints]") {
     ExplicitWorkspace workspace;
@@ -446,6 +609,39 @@ TEST_CASE("Conflicting source hints cannot silently select either package provid
     checkContextUnavailable(server, consumer);
 }
 
+TEST_CASE("Configured dependency discovery reads bound hints once per syntax tree",
+          "[explicit-context][source-context-hints]") {
+    ExplicitWorkspace workspace;
+    std::string source;
+    std::string imports;
+    for (int i = 0; i < 12; ++i) {
+        const auto name = "dep" + std::to_string(i);
+        source += "package " + name + "; endpackage\n";
+        imports += "import " + name + "::*;\n";
+    }
+    source += "package consumer;\n" + imports + "endpackage\nmodule top; endmodule\n";
+    workspace.write("consumer.sv", source);
+    workspace.write("design.f", "consumer.sv\n");
+    workspace.write(".slang/server.json",
+                    R"({"flags":"--single-unit --threads 1","compilationFilelist":"design.f"})");
+    ServerHarness server(workspace.params());
+    server.setBuildFile((workspace.root / "design.f").string());
+    REQUIRE(server.m_driver->comp);
+    auto document = server.m_driver->getDocument(workspace.uri("consumer.sv"));
+    REQUIRE(document);
+    size_t lookups = 0, references = 0;
+    lsp::RequestContext ctx("dependency hint traversal", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        lookups += phase == "before dependency import hints";
+        references += phase == "before named dependency syntax";
+    });
+    const auto inputs = document->getAnalysisInputs(ctx);
+    CHECK(inputs.trees.size() == 1);
+    CHECK(references >= 12);
+    CHECK(lookups == 1);
+    CHECK_FALSE(server.m_driver->hasExplicitContextError(workspace.uri("consumer.sv")));
+}
+
 TEST_CASE("Explicit context failures retain parse diagnostics and reject semantic queries",
           "[explicit-context][source-context-hints]") {
     ExplicitWorkspace workspace;
@@ -574,10 +770,11 @@ TEST_CASE("Cancelled virtual interface collection retries the complete dependenc
     const auto uri = workspace.uri("consumer.sv");
     auto doc = server.m_driver->getDocument(uri);
     auto tree = doc->getSyntaxTree();
+    REQUIRE(tree->getMetadata().virtualInterfaceTypes.size() == 2);
     int seen = 0;
     lsp::RequestContext ctx("interfaces", lsp::ID_t{903});
     ctx.setCheckpointObserverForTesting([&](std::string_view where) {
-        if (where == "during virtual interface collection" && ++seen == 2)
+        if (where == "before named dependency syntax" && ++seen == 2)
             ctx.cancel();
     });
     CHECK_THROWS_AS(server.m_driver->getDependentTrees(tree, &uri, ctx), lsp::RequestCancelled);
@@ -722,6 +919,58 @@ TEST_CASE("Cooperative package queries avoid design rebuild and retain declared 
         CHECK_FALSE(server.m_driver->isPackageQueryContext(bus.m_uri));
         CHECK(rtl.find("[15:0]") != std::string::npos);
     }
+}
+
+TEST_CASE("Direct package queries keep their document syntax and defer the design",
+          "[package-query-context][semantic-cancellation]") {
+    const int mode = GENERATE(0, 1, 2, 3, 4);
+    CAPTURE(mode);
+    ExplicitWorkspace workspace;
+    workspace.write(".slang/server.json",
+                    "{\"flags\":\"--single-unit --top top\",\"indexingThreads\":1,"
+                    "\"experimentalCooperativeAnalysis\":true}\n");
+    const auto original = mode == 2 ? "package p; localparam int WIDTH=8; "
+                                      "function int f(); return $root.top.value; endfunction endpackage\n"
+                        : mode == 3 ? "package p; localparam int WIDTH=8; "
+                                      "function int f(); return top.value; endfunction endpackage\n"
+                        : mode == 4 ? "package p; localparam int WIDTH=8; "
+                                      "class C #(type T=int); endclass endpackage\n"
+                        : mode == 1 ? "package p; localparam int WIDTH=8; endpackage\n"
+                                      "`include \"extra.svh\"\n"
+                                    : "package p; localparam int WIDTH=8; endpackage\n";
+    workspace.write("p_pkg.sv", original);
+    workspace.write("extra.svh", "module extra; endmodule\n");
+    workspace.write("top.sv", "module top; localparam int value=4; endmodule\n");
+    workspace.write("design.f", "p_pkg.sv\ntop.sv\n");
+    ServerHarness server(workspace.params());
+    server.setBuildFile(workspace.path("design.f").string());
+    auto pkg = server.openFile("p_pkg.sv");
+    std::string latest = original;
+    latest.replace(latest.find("WIDTH=8"), 7, "WIDTH=9");
+    server.SlangServer::onDocDidChange(
+        {.textDocument = {.version = 2, .uri = pkg.m_uri},
+         .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = latest}}});
+    lsp::RequestContext ctx("textDocument/hover", 113);
+    size_t rebuilds = 0;
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before full-model root binding")
+            ++rebuilds;
+    });
+    const auto doc = server.m_driver->getDocument(pkg.m_uri);
+    REQUIRE(doc);
+    auto query = doc->getAnalysis(ctx);
+    REQUIRE(query);
+    CHECK(server.m_driver->isPackageQueryContext(pkg.m_uri) == (mode == 0));
+    CHECK(rebuilds == (mode == 0 ? 0 : 1));
+    if (mode == 0)
+        CHECK(query->getSyntaxTree()->getSourceBufferIds().size() == 1);
+    const auto* package = query->getCompilation()->getPackage("p");
+    REQUIRE(package);
+    const auto* width = package->find("WIDTH");
+    REQUIRE(width);
+    CHECK(width->as<slang::ast::ParameterSymbol>().getValue().integer().as<int>() == 9);
+    server.m_driver->runPendingDiagnostics();
+    CHECK(server.m_driver->comp->hasCurrentModel());
 }
 
 TEST_CASE("Package query eligibility follows the latest configured include owner",

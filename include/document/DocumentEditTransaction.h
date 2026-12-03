@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "document/DocumentEdits.h"
+#include "slang/text/SourceLocation.h"
 #include <stdexcept>
 #include <utility>
 
 namespace server {
 
 /// Request-local, exactly-once boundary for an incremental document notification.
-/// Owns no text or semantic model; cancellation cannot reset an entered boundary.
+/// A preview belongs to this notification only. Cancellation cannot reset an entered boundary.
 class DocumentEditTransaction {
 public:
     enum class State { Pending, Synchronizing, TextApplied, OverlayCommitted };
@@ -18,6 +20,22 @@ public:
 
     State state() const noexcept { return current; }
     bool canSynchronize() const noexcept { return current == State::Pending; }
+    std::string_view preview(slang::BufferID source, std::string_view text,
+                             std::span<const lsp::TextDocumentContentChangeEvent> changes,
+                             bool utf8Columns) {
+        if (!canSynchronize())
+            throw std::logic_error("cannot preview an already synchronized edit");
+        if (previewText.empty() || source != previewSource) {
+            previewText = applyDocumentChanges(text, changes, utf8Columns);
+            previewSource = source;
+        }
+        return {previewText.data(), previewText.size() - 1};
+    }
+    slang::SmallVector<char>* preparedBuffer(slang::BufferID source) {
+        return current == State::Synchronizing && source == previewSource && !previewText.empty()
+                   ? &previewText
+                   : nullptr;
+    }
 
     template<typename Apply>
     void synchronize(Apply&& apply) {
@@ -37,6 +55,8 @@ public:
 
 private:
     State current = State::Pending;
+    slang::BufferID previewSource;
+    slang::SmallVector<char> previewText;
 };
 
 } // namespace server

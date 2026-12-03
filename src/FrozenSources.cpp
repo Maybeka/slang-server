@@ -12,7 +12,7 @@ using namespace slang;
 struct FrozenInstanceStatus {
     std::vector<FrozenInstanceCache::Selection> selections;
     FrozenInstanceCache::Statistics statistics;
-    size_t budgetBytes = 0;
+    std::optional<size_t> budgetBytes;
 };
 struct FrozenSourceContextStatus {
     size_t sourceBytes;
@@ -27,10 +27,9 @@ void ServerDriver::configureFrozenSources(
     m_frozenDeclinedUnits.clear();
     const auto config = m_config.frozenSources.value().value_or(Config::FrozenSourcesConfig{});
     if (!m_frozenSources) {
-        const auto total = config.syntaxBudgetMiB() <= 512
-                               ? size_t(config.syntaxBudgetMiB()) * 1024 * 1024
-                               : 0;
-        const auto instanceBudget = config.instances.value().empty() ? 0 : total / 4;
+        const auto total = config.syntaxBudgetBytes();
+        const auto instanceBudget =
+            config.instances.value().empty() || !config.maxMiB.value() ? 0 : total / 4;
         m_frozenSources = std::make_unique<FrozenSourceRegistry>(total - instanceBudget);
     }
     else
@@ -39,15 +38,17 @@ void ServerDriver::configureFrozenSources(
     for (const auto& name : m_frozenInstanceModules)
         if (std::ranges::find(modules, name) == modules.end())
             modules.push_back(name);
-    m_frozenPlans = planFrozenSources(trees, config.packages.value(), modules);
+    m_frozenPlans = m_frozenPlanner.plan(trees, config.packages.value(), modules);
     updateFrozenAllowedPaths(trees);
+    m_frozenPlanTrees.assign(trees.begin(), trees.end());
+    m_frozenSources->notePlanRebuild();
     m_frozenCommandInputs.clear();
     for (const auto& [path, _] : driver.getCommandFileMetadata()) {
         SmallVector<char> bytes;
         auto error = OS::readFile(path, bytes);
         m_frozenCommandInputs.push_back({path, std::string(bytes.begin(), bytes.end()), error});
     }
-    if (config.syntaxBudgetMiB() > 512)
+    if (!config.syntaxBudgetValid())
         m_frozenSources->decline("maxMiB must be between 0 and 512; cache disabled");
     if (m_captureFrozenNativeSeed) {
         for (const auto& tree : trees) {
@@ -89,10 +90,9 @@ void ServerDriver::configureFrozenInstances(const lsp::RequestContext& ctx) {
     const auto config = *m_config.frozenSources.value();
     if (config.instances.value().empty())
         return;
-    const auto total = config.syntaxBudgetMiB() <= 512 ? size_t(config.syntaxBudgetMiB()) * 1024 * 1024
-                                                    : 0;
+    const auto total = config.syntaxBudgetBytes();
     comp->configureFrozenInstances(
-        config.instances.value(), total / 4,
+        config.instances.value(), config.maxMiB.value() ? total / 4 : total,
         [this](const lsp::RequestContext& ctx) {
             if (!m_frozenWitnessUsable)
                 return false;
@@ -115,7 +115,9 @@ void ServerDriver::configureFrozenInstances(const lsp::RequestContext& ctx) {
         ctx);
 }
 std::optional<std::string> ServerDriver::frozenInputWitnessFailure(
-    function_ref<void()> checkCancelled) const {
+    function_ref<void()> checkCancelled, SourceManager::RecordedLookupProof* lookupProof) const {
+    if (lookupProof)
+        *lookupProof = {};
     if (!isFrozenSourcesEnabled())
         return std::nullopt;
     std::vector<std::filesystem::path> overlays;
@@ -124,9 +126,9 @@ std::optional<std::string> ServerDriver::frozenInputWitnessFailure(
         if (found != docs.end())
             overlays.push_back(sm.getFullPath(found->second->getBuffer()));
     }
-    if (auto reason = sm.sourceWitnessFailure(overlays, checkCancelled))
-        return reason;
-    if (auto reason = driver.sourceLoader.inputWitnessFailure(overlays, checkCancelled))
+    SourceManager::RecordedLookupProof sourceProof;
+    if (auto reason = driver.sourceLoader.sourceAndInputWitnessFailure(
+            overlays, checkCancelled, lookupProof ? &sourceProof : nullptr))
         return reason;
     if (checkCancelled)
         checkCancelled();
@@ -155,19 +157,23 @@ std::optional<std::string> ServerDriver::frozenInputWitnessFailure(
         if (std::filesystem::weakly_canonical(entry, error) != m_uvmEntryPath || error)
             return "configured UVM entry resolution changed";
     }
+    SmallVector<char> bytes;
     for (const auto& input : m_frozenCommandInputs) {
         if (checkCancelled)
             checkCancelled();
-        SmallVector<char> bytes;
+        bytes.clear();
         auto error = OS::readFile(input.path, bytes);
         if (error != input.error || std::string_view(bytes.data(), bytes.size()) != input.bytes)
             return "compilation command input changed: " + input.path.string();
     }
+    if (lookupProof)
+        *lookupProof = sourceProof;
     return std::nullopt;
 }
 std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeFrozenSources(
     std::span<const std::filesystem::path> paths, std::span<const SourceBuffer> buffers,
-    const Bag& options, bool nativeReplay) {
+    const Bag& options, bool nativeReplay, const syntax::SyntaxTree* previousUnit,
+    const lsp::RequestContext& ctx) {
     if (!m_frozenSources || !m_frozenWitnessUsable)
         return {};
     auto plan = std::find_if(m_frozenPlans.units.begin(), m_frozenPlans.units.end(),
@@ -180,18 +186,19 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeFrozenSources(
         m_frozenSources->decline("inherited preprocessing requires native replay");
         return {};
     }
-    auto effectivePlan = *plan;
-    bool dependencyOnly = false;
-    if (comp && plan->frozenRootCount == buffers.size() && buffers.size() > 1 &&
-        !m_uvmEntryPath.empty() && plan->roots.front() == m_uvmEntryPath) {
+    const bool dependencyOnly = comp && plan->frozenRootCount == buffers.size() &&
+                                buffers.size() > 1 && !m_uvmEntryPath.empty() &&
+                                plan->roots.front() == m_uvmEntryPath;
+    std::optional<FrozenSourcePlan> dependencyPlan;
+    if (dependencyOnly) {
         // The selected root itself needs native parsing, but its explicitly
         // configured earlier UVM dependency can still retain a whole-root
         // checkpoint. Never extract or reorder the selected declaration.
-        effectivePlan.packages = {"uvm_pkg"};
-        effectivePlan.modules.clear();
-        effectivePlan.frozenRootCount = 1;
-        dependencyOnly = true;
+        dependencyPlan.emplace(FrozenSourcePlan{.packages = {"uvm_pkg"}, .roots = plan->roots,
+                                                .frozenRootCount = 1,
+                                                .independent = plan->independent});
     }
+    const auto& effectivePlan = dependencyPlan ? *dependencyPlan : *plan;
     if (comp && effectivePlan.frozenRootCount == buffers.size()) {
         // Every edit in this unit changes the selected group itself. Preparing a
         // replacement checkpoint has no suffix to amortize it over; the current
@@ -203,7 +210,10 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeFrozenSources(
     }
     try {
         auto witness = [&](const syntax::SyntaxTree&) {
-            if (auto reason = frozenInputWitnessFailure()) {
+            ctx.checkpoint("before frozen syntax input witness");
+            if (auto reason = frozenInputWitnessFailure([&] {
+                    ctx.throwIfCancelled("during frozen syntax input witness");
+                })) {
                 if (reason->starts_with("source context cannot"))
                     throw std::runtime_error(*reason);
                 else
@@ -211,20 +221,101 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeFrozenSources(
             }
             return true;
         };
-        auto tree = m_frozenSources->resume(effectivePlan, buffers, sm, options, witness);
-        // Certify again before publishing a new composition. A concurrent disk
-        // change cannot turn a declined cache into a stale native parse.
+        const auto* previousGraph = previousUnit ? previousUnit : m_pendingSyntaxPrefix.get();
+        SmallVector<SourceBuffer> edited;
+        if (previousGraph) {
+            for (const auto& [uri, _] : m_pendingIncludedDiagnostics) {
+                auto doc = docs.find(uri);
+                if (doc == docs.end() || !m_openDocs.contains(uri))
+                    continue;
+                auto id = doc->second->getBuffer();
+                edited.push_back({sm.getSourceText(id), sm.getLibraryFor(id), id});
+            }
+        }
+        FrozenSourceRegistry::ResumeInputs inputs{
+            previousGraph, edited, ctx.hasInputWitness(m_snapshotOwner, m_snapshotRevision)};
+        if (inputs.hasRequestWitness && m_frozenLookupProofRequest == ctx.id())
+            inputs.extendedLookupProof = m_frozenLookupProof;
+        std::optional<std::vector<const syntax::DefineDirectiveSyntax*>> startupMacros;
+        if (m_frozenBoundaryMacros && m_syntaxPrefix &&
+            m_frozenBoundaryMacros->owner.lock() == m_syntaxPrefix &&
+            m_frozenBoundaryMacros->frozenRoots == effectivePlan.frozenRootCount) {
+            inputs.nativePrefix = m_syntaxPrefix;
+            inputs.nativeRoots = m_syntaxPrefixRoots;
+            inputs.frozenMacros = m_frozenBoundaryMacros->definitions;
+        }
+        else if (!m_trustedScopes && m_pendingSyntaxPrefix &&
+                 driver.syntaxTrees.size() == 1 &&
+                 driver.syntaxTrees.front() == m_pendingSyntaxPrefix &&
+                 m_pendingSyntaxPrefix->hasSealedDeferredCheckpoints() &&
+                 !m_config.frozenSources.value().value_or(Config::FrozenSourcesConfig{}).maxMiB.value()) {
+            auto check = [&] { ctx.throwIfCancelled("during startup syntax boundary lookup"); };
+            const auto cut = startupSyntaxBoundary(paths, *m_pendingSyntaxPrefix, check);
+            if (cut > effectivePlan.frozenRootCount && cut < buffers.size()) {
+                auto fixed = syntax::SyntaxTree::prepareDeferredSourcePrefix(
+                    m_pendingSyntaxPrefix, effectivePlan.frozenRootCount);
+                if (!fixed) {
+                    const auto* archive = options.get<syntax::PrecompiledUvmSyntax>();
+                    if (archive && archive->tree && effectivePlan.frozenRootCount == 1)
+                        fixed = archive->tree;
+                }
+                auto longer = fixed ? syntax::SyntaxTree::prepareDeferredSourcePrefix(
+                                          m_pendingSyntaxPrefix, cut)
+                                    : nullptr;
+                if (longer && longer->isPrefixResumeSafe().value_or(false)) {
+                    startupMacros = m_pendingSyntaxPrefix->getDeferredPrefixMacros(
+                        effectivePlan.frozenRootCount);
+                    if (startupMacros) {
+                        inputs.startupFrozenPrefix = std::move(fixed);
+                        inputs.nativePrefix = std::move(longer);
+                        inputs.nativeRoots = cut;
+                        inputs.frozenMacros = *startupMacros;
+                    }
+                }
+            }
+        }
+        std::shared_ptr<syntax::SyntaxTree> nativeFallback;
+        const auto preflightDeclines = m_frozenSources->statistics().preflightDeclines;
+        auto tree = m_frozenSources->resume(effectivePlan, buffers, sm, options, witness,
+                                           &nativeFallback, &inputs);
+        const bool literalRefusal = m_frozenSources->statistics().preflightDeclines != preflightDeclines;
+        if (startupMacros && (tree || nativeFallback || literalRefusal)) {
+            m_syntaxPrefix = std::move(inputs.nativePrefix);
+            m_syntaxPrefixRoots = inputs.nativeRoots;
+            m_syntaxPrefixBytes = m_syntaxPrefix->getRetainedSyntaxBytes();
+            m_frozenBoundaryMacros.emplace(m_syntaxPrefix, effectivePlan.frozenRootCount,
+                                           std::move(*startupMacros));
+            discardPendingSyntaxPrefix();
+        }
         if (tree) {
-            witness(*tree);
             if (dependencyOnly)
                 m_frozenSources->noteDependencyResume();
             m_frozenDeclinedUnits.erase(plan->roots);
         }
         else
             m_frozenDeclinedUnits[plan->roots] = m_frozenSources->statistics().lastReason;
-        return tree;
+        if (!tree && !nativeFallback && literalRefusal) {
+            // Literal preflight did no parsing. A native checkpoint can resume
+            // the original preprocessing state without protecting frozen macros.
+            auto definitions = m_pendingSyntaxPrefix
+                ? m_pendingSyntaxPrefix->getDeferredPrefixMacros(effectivePlan.frozenRootCount)
+                : std::nullopt;
+            const auto previous = m_syntaxPrefix;
+            auto native = resumeScopeLibrary(paths, buffers, options, nativeReplay, ctx,
+                                             /* frozenFallback */ true);
+            if (native && definitions && m_syntaxPrefix != previous &&
+                m_syntaxPrefixRoots > effectivePlan.frozenRootCount) {
+                m_frozenBoundaryMacros.emplace(m_syntaxPrefix, effectivePlan.frozenRootCount,
+                                               std::move(*definitions));
+            }
+            return native;
+        }
+        return tree ? std::move(tree) : std::move(nativeFallback);
     }
     catch (const lsp::RequestCancelled&) {
+        throw;
+    }
+    catch (const lsp::RequestFailed&) {
         throw;
     }
     catch (const FrozenInputsChanged& error) {
@@ -248,7 +339,7 @@ rfl::Generic ServerDriver::frozenSourcesStatus() const {
         std::vector<FrozenSelectionStatus> selections;
         std::vector<Unit> units;
         FrozenSourceRegistry::Statistics statistics;
-        uint32_t configuredMaxMiB;
+        std::optional<uint32_t> configuredMaxMiB;
         bool budgetValid;
         FrozenSourceContextStatus sourceContext;
         std::string mode;
@@ -258,10 +349,10 @@ rfl::Generic ServerDriver::frozenSourcesStatus() const {
              .statistics = m_frozenSources ? m_frozenSources->statistics()
                                            : FrozenSourceRegistry::Statistics{},
              .configuredMaxMiB = m_config.frozenSources.value()
-                                     ? m_config.frozenSources.value()->syntaxBudgetMiB()
-                                     : 64,
+                                     ? m_config.frozenSources.value()->maxMiB.value()
+                                     : std::nullopt,
              .budgetValid = !m_config.frozenSources.value() ||
-                            m_config.frozenSources.value()->syntaxBudgetMiB() <= 512,
+                            m_config.frozenSources.value()->syntaxBudgetValid(),
              .sourceContext = {sm.getMemoryUsage(), sm.getSourceLocationTableBytes(),
                                sm.getSourceLocationEntryCount()},
              .mode = !isFrozenSourcesEnabled()     ? "disabled"
@@ -283,8 +374,10 @@ rfl::Generic ServerDriver::frozenSourcesStatus() const {
     }
     if (comp && comp->frozenInstances()) {
         const auto& cache = *comp->frozenInstances();
-        result.instances = FrozenInstanceStatus{cache.selections(), cache.statistics(),
-                                                cache.budgetBytes()};
+        result.instances =
+            FrozenInstanceStatus{cache.selections(), cache.statistics(),
+                                 result.configuredMaxMiB ? std::optional{cache.budgetBytes()}
+                                                         : std::nullopt};
     }
     else if (m_config.frozenSources.value() &&
              !m_config.frozenSources.value()->instances.value().empty()) {
@@ -299,6 +392,9 @@ rfl::Generic ServerDriver::frozenSourcesStatus() const {
 }
 void ServerDriver::refreshFrozenSources() {
     m_frozenDeclinedUnits.clear();
+    m_frozenBoundaryMacros.reset();
+    m_frozenPlanner.clear();
+    m_frozenPlanTrees.clear();
     if (m_frozenSources)
         m_frozenSources->clear("manual refresh");
     completions.invalidateParsedLibraryCache();
@@ -323,7 +419,7 @@ void ServerDriver::setFrozenWitnessFailure(const std::optional<std::string>& rea
 }
 void ServerDriver::updateFrozenSourcePlans(std::span<const std::filesystem::path> paths,
                                            const std::shared_ptr<syntax::SyntaxTree>& tree) {
-    if (!m_frozenSources)
+    if (!m_frozenSources || m_batchFrozenPlanUpdates)
         return;
     std::vector<std::shared_ptr<syntax::SyntaxTree>> current;
     bool replaced = false;
@@ -335,14 +431,23 @@ void ServerDriver::updateFrozenSourcePlans(std::span<const std::filesystem::path
         else if (auto cached = unit->getCachedSyntaxTree())
             current.push_back(std::move(cached));
     }
-    if (!replaced)
+    if (replaced)
+        replanFrozenSources(current);
+}
+
+void ServerDriver::replanFrozenSources(
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees) {
+    if (!m_frozenSources ||
+        std::ranges::equal(trees, m_frozenPlanTrees, [](const auto& tree, const auto& previous) {
+            return tree && tree == previous.lock();
+        }))
         return;
     const auto config = m_config.frozenSources.value().value_or(Config::FrozenSourcesConfig{});
     auto modules = config.modules.value();
     for (const auto& name : m_frozenInstanceModules)
         if (std::ranges::find(modules, name) == modules.end())
             modules.push_back(name);
-    auto plans = planFrozenSources(current, config.packages.value(), modules);
+    auto plans = m_frozenPlanner.plan(trees, config.packages.value(), modules);
     const auto same = [](const FrozenSourcePlan& a, const FrozenSourcePlan& b) {
         return a.packages == b.packages && a.modules == b.modules && a.roots == b.roots &&
                a.frozenRootCount == b.frozenRootCount;
@@ -350,25 +455,14 @@ void ServerDriver::updateFrozenSourcePlans(std::span<const std::filesystem::path
     if (!std::ranges::equal(plans.units, m_frozenPlans.units, same))
         m_frozenSources->clear("scope selections changed");
     m_frozenPlans = std::move(plans);
-    updateFrozenAllowedPaths(current);
+    updateFrozenAllowedPaths(trees);
+    m_frozenPlanTrees.assign(trees.begin(), trees.end());
+    m_frozenSources->notePlanRebuild();
 }
 
 void ServerDriver::updateFrozenAllowedPaths(
     std::span<const std::shared_ptr<syntax::SyntaxTree>> trees) {
-    std::set<std::string> allowed;
-    for (const auto& tree : trees) {
-        for (auto buffer : tree->getSourceBufferIds()) {
-            auto root = buffer;
-            while (auto parent = sm.getIncludedFrom(root))
-                root = sm.getFullyExpandedLoc(parent).buffer();
-            auto path = sm.getFullPath(root);
-            for (const auto& plan : m_frozenPlans.units) {
-                auto end = plan.roots.begin() + plan.frozenRootCount;
-                if (std::find(plan.roots.begin(), end, path) != end)
-                    allowed.insert(sm.getFullPath(buffer).string());
-            }
-        }
-    }
+    auto allowed = m_frozenPlanner.collectAllowedPaths(trees, m_frozenPlans.units);
     if (allowed != m_frozenAllowedPaths && m_frozenSources)
         m_frozenSources->clear("selected source dependency set changed");
     m_frozenAllowedPaths = std::move(allowed);

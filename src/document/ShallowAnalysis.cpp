@@ -22,6 +22,8 @@
 #include "slang/ast/ASTContext.h"
 #include "slang/ast/Compilation.h"
 #include "slang/ast/expressions/CallExpression.h"
+#include "slang/diagnostics/CompilationDiags.h"
+#include "slang/diagnostics/DiagnosticEngine.h"
 #include "slang/ast/symbols/BlockSymbols.h"
 #include "slang/ast/symbols/ClassSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
@@ -41,12 +43,132 @@
 #include "slang/syntax/SyntaxFacts.h"
 #include "slang/syntax/SyntaxKind.h"
 #include "slang/syntax/SyntaxTree.h"
+#include "slang/syntax/SyntaxVisitor.h"
 #include "slang/text/SourceLocation.h"
 #include "slang/text/SourceManager.h"
+#include "slang/util/FlatMap.h"
 #include "slang/util/ScopeGuard.h"
 #include "slang/util/Util.h"
 namespace server {
 using namespace slang;
+
+// A conservative graph of possible instantiations. Only a negative result
+// is used to skip a branch. Symbol order still comes from the native walk.
+namespace {
+std::optional<slang::flat_hash_set<std::string_view>> findReachableDefinitions(
+    slang::ast::Compilation& comp,
+    std::span<const slang::ast::Symbol* const> definitions,
+    std::span<const slang::ast::DefinitionSymbol* const> wanted,
+    const lsp::RequestContext& ctx) {
+    using namespace slang;
+    using namespace slang::ast;
+    using namespace slang::syntax;
+    flat_hash_set<const SyntaxTree*> verifiedTrees;
+    flat_hash_set<const BindDirectiveSyntax*> unmatchedBinds;
+    auto verify = [&](const SyntaxTree& tree) {
+        if (!verifiedTrees.emplace(&tree).second)
+            return true;
+        const auto& metadata = tree.getMetadata();
+        // SyntaxTree exposes its diagnostic buffer only through a mutable accessor.
+        if (std::ranges::any_of(const_cast<SyntaxTree&>(tree).diagnostics(),
+                                [](const Diagnostic& diagnostic) { return diagnostic.isError(); }) ||
+            metadata.hasDefparams || !metadata.bindDirectivesComplete)
+            return false;
+        if (metadata.hasBindDirectives &&
+            (metadata.bindDirectives.empty() ||
+             !std::ranges::all_of(metadata.bindDirectives, [](const auto* bind) {
+                 return !bind->targetInstances && bind->target->kind == SyntaxKind::IdentifierName &&
+                        bind->parent && bind->parent->kind == SyntaxKind::CompilationUnit;
+             })))
+            return false;
+        for (auto bind : metadata.bindDirectives)
+            unmatchedBinds.emplace(bind);
+        const auto& root = tree.root();
+        if (root.kind == SyntaxKind::ConfigDeclaration)
+            return false;
+        if (const auto* unit = root.as_if<CompilationUnitSyntax>())
+            if (std::ranges::any_of(unit->members, [](const SyntaxNode* item) {
+                    return item->kind == SyntaxKind::ConfigDeclaration;
+                }))
+                return false;
+        return true;
+    };
+    for (const auto& tree : comp.getSyntaxTrees())
+        if (!verify(*tree))
+            return std::nullopt;
+    flat_hash_map<std::string_view, SmallVector<std::string_view, 4>> parents;
+    flat_hash_set<std::string_view> reachable;
+    std::vector<std::string_view> pending;
+    const auto mark = [&](std::string_view name) {
+        if (reachable.emplace(name).second)
+            pending.push_back(name);
+    };
+    for (const auto* target : wanted)
+        mark(target->name);
+    size_t visits = 0;
+    for (const auto* symbol : definitions) {
+        ctx.checkpoint("during shallow definition reachability");
+        const auto* definition = symbol->as_if<DefinitionSymbol>();
+        if (!definition)
+            continue;
+        const auto* syntax = definition->getSyntax();
+        if (!syntax || !definition->syntaxTree || !verify(*definition->syntaxTree) ||
+            !definition->getParentScope() ||
+            definition->getParentScope()->asSymbol().kind != SymbolKind::CompilationUnit)
+            return std::nullopt;
+        const auto name = definition->name;
+        auto edge = [&](std::string_view child) {
+            if (!child.empty())
+                parents[child].push_back(name);
+            else
+                mark(name);
+        };
+        auto scan = makeSyntaxVisitor([&](auto& self, const auto& node) {
+            if (!(++visits % 1024))
+                ctx.checkpoint("during shallow definition syntax traversal");
+            using T = std::remove_cvref_t<decltype(node)>;
+            if constexpr (std::is_same_v<T, HierarchyInstantiationSyntax>)
+                edge(node.type.valueText());
+            else if constexpr (std::is_same_v<T, DataDeclarationSyntax>) {
+                if (const auto* type = node.type->template as_if<NamedTypeSyntax>())
+                    if (const auto* id = type->name->template as_if<IdentifierNameSyntax>())
+                        edge(id->identifier.valueText());
+                self.visitDefault(node);
+            }
+            else {
+                if (node.kind == SyntaxKind::CheckerInstantiation ||
+                    node.kind == SyntaxKind::AnonymousProgram)
+                    mark(name);
+                self.visitDefault(node);
+            }
+        });
+        syntax->visit(scan);
+        for (const auto& bind : comp.getDefinitionBinds(*definition)) {
+            unmatchedBinds.erase(bind.bindSyntax);
+            if (!bind.instantiationDefSyntax || bind.configBlockSyntax) {
+                mark(name);
+                continue;
+            }
+            const auto* declaration = bind.instantiationDefSyntax->as_if<ModuleDeclarationSyntax>();
+            if (!declaration)
+                mark(name);
+            else
+                edge(declaration->header->name.valueText());
+        }
+    }
+    // A bare identifier can also resolve to an instance target. Only directives
+    // accounted for by the resolved definition binds are covered by this graph.
+    if (!unmatchedBinds.empty())
+        return std::nullopt;
+    for (size_t i = 0; i < pending.size(); ++i) {
+        ctx.checkpoint("during reverse shallow hierarchy lookup");
+        if (auto found = parents.find(pending[i]); found != parents.end())
+            for (auto parent : found->second)
+                mark(parent);
+    }
+    return reachable;
+}
+} // namespace
 
 // Helper to check if two symbols represent the same semantic entity.
 // After normalization in getSymbolAtToken, most symbols should have pointer equality.
@@ -140,12 +262,17 @@ ShallowAnalysis::ShallowAnalysis(BufferID buffer, std::shared_ptr<ShallowCompila
             instance->getDefinition().visit(m_symbolIndexer);
             instance->body.visit(m_symbolIndexer);
         }
+        if (m_shallowCompilation->isRequestScoped()) {
+            ctx.checkpoint("after selected instance symbol indexing");
+            return;
+        }
     }
     else {
         root.visit(m_symbolIndexer);
     }
     SmallVector<const ast::DefinitionSymbol*> unindexedDefinitions;
-    for (auto* symbol : getCompilation()->getDefinitions()) {
+    const auto definitions = getCompilation()->getDefinitions();
+    for (auto* symbol : definitions) {
         auto* definition = symbol->as_if<ast::DefinitionSymbol>();
         if (!definition ||
             m_sourceManager.getFullyExpandedLoc(definition->location).buffer() != m_buffer ||
@@ -155,6 +282,9 @@ ShallowAnalysis::ShallowAnalysis(BufferID buffer, std::shared_ptr<ShallowCompila
     }
     // Module declarations can be reached through instances in sibling includes and arrays.
     if (!unindexedDefinitions.empty()) {
+        auto reachable = m_shallowCompilation->canPruneUnindexedInstances()
+            ? findReachableDefinitions(*getCompilation(), definitions, unindexedDefinitions, ctx)
+            : std::nullopt;
         size_t visited = 0;
         auto visitor = ast::makeVisitor([&](auto& visitor, const auto& symbol) {
             if ((visited++ & 1023u) == 0)
@@ -166,7 +296,12 @@ ShallowAnalysis::ShallowAnalysis(BufferID buffer, std::shared_ptr<ShallowCompila
                 if (std::ranges::find(unindexedDefinitions, &symbol.getDefinition()) !=
                     unindexedDefinitions.end())
                     body.visit(m_symbolIndexer);
-                body.visit(visitor);
+                // Nested definitions may only become visible after their owner elaborates.
+                const auto* parent = symbol.getDefinition().getParentScope();
+                if (!reachable || symbol.resolvedConfig || symbol.body.hierarchyOverrideNode ||
+                    !parent || parent->asSymbol().kind != ast::SymbolKind::CompilationUnit ||
+                    reachable->contains(symbol.getDefinition().name))
+                    body.visit(visitor);
             }
             else if constexpr (std::is_base_of_v<ast::Scope, T>) {
                 visitor.visitDefault(symbol);
@@ -188,10 +323,12 @@ ShallowAnalysis::ShallowAnalysis(BufferID buffer, std::shared_ptr<ShallowCompila
 ShallowAnalysis::ShallowAnalysis(
     SourceManager& sm, BufferID buffer, std::shared_ptr<syntax::SyntaxTree> tree, Bag options,
     const std::vector<std::shared_ptr<syntax::SyntaxTree>>& dependencies,
-    const ServerCompilation* design, const lsp::RequestContext& ctx, bool packageOnly) :
+    const ServerCompilation* design, const lsp::RequestContext& ctx, bool packageOnly,
+    std::optional<SourceLocation> queryLocation) :
     ShallowAnalysis(buffer,
                     std::make_shared<ShallowCompilation>(sm, std::move(tree), options, dependencies,
-                                                         design, ctx, packageOnly, buffer),
+                                                         design, ctx, packageOnly, buffer,
+                                                         queryLocation),
                     ctx) {
     ctx.checkpoint("after per-file indexing");
 }
@@ -300,50 +437,106 @@ std::vector<const ast::SubroutineSymbol*> ShallowAnalysis::getSubroutines(
     return result;
 }
 
-bool SemanticDiagnosticBatch::eligible(ShallowAnalysis& analysis) {
-    if (analysis.m_shallowCompilation->hasActiveDesign() || !analysis.getCompilation() ||
-        analysis.getCompilation()->hasFatalErrors() || !analysis.hasValidBuffers() ||
-        !analysis.getCompilation()->getRoot().topInstances.empty())
-        return false;
-    auto trees = analysis.getCompilation()->getSyntaxTrees();
-    if (trees.empty() || trees.front() != analysis.getSyntaxTree())
-        return false;
-    bool hasPackage = false;
-    for (const auto& [node, _] : analysis.getSyntaxTree()->getMetadata().nodeMeta) {
-        if (node->kind == syntax::SyntaxKind::PackageDeclaration)
-            hasPackage = true;
+static BufferID semanticDiagnosticBuffer(const SourceManager& manager, SourceLocation location) {
+    // Attribute macro bodies to the call and substitutions to the original argument.
+    while (manager.isMacroLoc(location))
+        location = manager.isMacroArgLoc(location) ? manager.getOriginalLoc(location)
+                                                   : manager.getExpansionLoc(location);
+    return location.buffer();
+}
+
+void SemanticDiagnosticBatch::Result::issueForBuffer(DiagnosticEngine& engine,
+                                                     const SourceManager& manager,
+                                                     BufferID buffer) const {
+    if (reused) {
+        for (const auto* diagnostic : attributed)
+            engine.issue(*diagnostic);
+        return;
     }
+    for (const auto& diagnostic : diagnostics) {
+        if (diagnostic.code != diag::MaxInstanceDepthExceeded &&
+            semanticDiagnosticBuffer(manager, diagnostic.location) == buffer)
+            engine.issue(diagnostic);
+    }
+}
+
+bool SemanticDiagnosticBatch::hasValidBuffers(const ShallowCompilation& model) {
+    if (&model.getSourceManager() == m_verifiedSnapshot)
+        return !m_verifiedSnapshot->snapshotIncomplete();
+    ++m_statistics.bufferValidations;
+    return model.hasValidBuffers();
+}
+
+bool SemanticDiagnosticBatch::eligible(const ShallowCompilation& model) {
+    if (model.hasActiveDesign() || !model.getCompilation() ||
+        model.getCompilation()->hasFatalErrors() ||
+        !model.getCompilation()->getRoot().topInstances.empty())
+        return false;
+    auto trees = model.getCompilation()->getSyntaxTrees();
+    if (trees.empty() || trees.front() != model.getSyntaxTree())
+        return false;
+    const bool hasPackage = std::ranges::any_of(model.getSyntaxTree()->getMetadata().nodeMeta,
+        [](const auto& entry) { return entry.first->kind == syntax::SyntaxKind::PackageDeclaration; });
     if (!hasPackage)
         return false;
-    for (auto* symbol : analysis.getCompilation()->getDefinitions()) {
+    for (auto* symbol : model.getCompilation()->getDefinitions()) {
         auto* definition = symbol->as_if<ast::DefinitionSymbol>();
-        if (definition && definition->syntaxTree == analysis.getSyntaxTree().get())
+        if (definition && definition->syntaxTree == model.getSyntaxTree().get())
             return false;
     }
-    return true;
+    return hasValidBuffers(model);
+}
+
+SemanticDiagnosticBatch::Result SemanticDiagnosticBatch::reuseProducer(Producer& producer,
+                                                                       BufferID buffer) {
+    ++m_statistics.hits;
+    const auto& diagnostics = producer.model->getCompilation()->getSemanticDiagnostics();
+    if (!producer.buckets) {
+        auto& buckets = producer.buckets.emplace();
+        for (const auto& diagnostic : diagnostics) {
+            if (diagnostic.code != diag::MaxInstanceDepthExceeded)
+                buckets[semanticDiagnosticBuffer(producer.model->getSourceManager(),
+                                                 diagnostic.location)].push_back(&diagnostic);
+        }
+        m_statistics.indexedDiagnostics += diagnostics.size();
+    }
+    auto bucket = producer.buckets->find(buffer);
+    return {diagnostics, true, bucket == producer.buckets->end()
+        ? std::span<const Diagnostic* const>{} : std::span<const Diagnostic* const>(bucket->second)};
 }
 
 SemanticDiagnosticBatch::Result SemanticDiagnosticBatch::collect(
     const std::shared_ptr<ShallowAnalysis>& analysis) {
+    return collect(analysis->getShallowCompilation(), analysis->getBuffer());
+}
+
+SemanticDiagnosticBatch::Result SemanticDiagnosticBatch::collect(
+    const std::shared_ptr<ShallowCompilation>& model, BufferID buffer) {
     // Driver options and SourceManager are stable throughout this synchronous batch.
     // Owner discovery and the complete dependency closure are recomputed by each refresh.
-    bool canReuse = eligible(*analysis);
-    if (canReuse) {
-        for (const auto& producer : m_producers) {
-            if (&producer->m_sourceManager == &analysis->m_sourceManager &&
-                producer->getSyntaxTree() == analysis->getSyntaxTree() &&
-                std::ranges::equal(producer->getCompilation()->getSyntaxTrees(),
-                                   analysis->getCompilation()->getSyntaxTrees()) &&
-                eligible(*producer)) {
-                ++m_statistics.hits;
-                return {producer->getSemanticDiagnostics(), true};
+    const bool canReuse = eligible(*model);
+    const auto* syntax = model->getSyntaxTree().get();
+    if (auto candidates = canReuse ? m_producers.find(syntax) : m_producers.end();
+        candidates != m_producers.end()) {
+        for (auto& producer : candidates->second) {
+            auto& compilation = *producer.model->getCompilation();
+            // Registration checked the finalized package structure. A later
+            // source replacement or diagnostic failure can still invalidate it.
+            if (&producer.model->getSourceManager() == &model->getSourceManager() &&
+                compilation.hasFlag(ast::CompilationFlags::PackageAnalysis) ==
+                    model->getCompilation()->hasFlag(ast::CompilationFlags::PackageAnalysis) &&
+                (&compilation == model->getCompilation().get() ||
+                 std::ranges::equal(compilation.getSyntaxTrees(),
+                                    model->getCompilation()->getSyntaxTrees())) &&
+                !compilation.hasFatalErrors() && hasValidBuffers(*producer.model)) {
+                return reuseProducer(producer, buffer);
             }
         }
     }
     ++m_statistics.computations;
-    const auto& diagnostics = analysis->getSemanticDiagnostics();
-    if (canReuse && eligible(*analysis))
-        m_producers.push_back(analysis);
+    const auto& diagnostics = model->getSemanticDiagnostics();
+    if (canReuse && eligible(*model))
+        m_producers[syntax].push_back({model, std::nullopt});
     return {diagnostics, false};
 }
 

@@ -53,15 +53,19 @@ public:
     private:
         std::shared_ptr<State> m_state;
     };
-    InputWitnessScope inputWitnessScope() const { return InputWitnessScope(m_state); }
+    InputWitnessScope inputWitnessScope() const {
+        return InputWitnessScope(m_rpcId ? m_state : nullptr);
+    }
+    // Background analysis has its own dispatch even though it has no RPC ID.
+    InputWitnessScope backgroundInputWitnessScope() const { return InputWitnessScope(m_state); }
     void recordInputWitness(const std::shared_ptr<const void>& owner, uint64_t revision) const {
-        if (owner && m_state && m_rpcId && m_state->inputWitnessActive) {
+        if (owner && m_state && m_state->inputWitnessActive) {
             m_state->inputWitnessOwner = owner;
             m_state->inputWitnessRevision = revision;
         }
     }
     bool hasInputWitness(const std::shared_ptr<const void>& owner, uint64_t revision) const {
-        return owner && m_state && m_rpcId && m_state->inputWitnessActive &&
+        return owner && m_state && m_state->inputWitnessActive &&
                m_state->inputWitnessRevision == revision &&
                m_state->inputWitnessOwner.lock() == owner;
     }

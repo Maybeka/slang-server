@@ -115,6 +115,27 @@ TEST_CASE("Included package header adopts a later opened owner", "[package-heade
     CHECK(header.getDiagnostics().empty());
 }
 
+TEST_CASE("Repeated headers resolve through a nested package occurrence", "[package-header]") {
+    ServerHarness server;
+    const std::string text =
+        "`ifdef PACKAGE_ITEM\nclass item; value_t value; endclass\n`endif\n";
+    auto header = server.openFile("repeated_context_item.svh", text);
+    auto wrapper = server.openFile("repeated_context_wrapper.svh",
+                                   "`include \"repeated_context_item.svh\"\n");
+    auto owner = server.openFile(
+        "repeated_context_owner.sv",
+        "`include \"repeated_context_item.svh\"\n"
+        "package owner_p; typedef int value_t;\n`define PACKAGE_ITEM\n"
+        "`include \"repeated_context_wrapper.svh\"\n`undef PACKAGE_ITEM\nendpackage\n");
+    auto context = server.m_driver->getIncludeContext(header.m_uri, nullptr);
+    REQUIRE(context);
+    CHECK(context->tree == owner.doc->getSyntaxTree());
+    auto& sm = server.sourceManager();
+    auto parent = sm.getIncludedFrom(context->buffer);
+    REQUIRE(parent.valid());
+    CHECK(sm.getFullPath(parent.buffer()) == sm.getFullPath(wrapper.doc->getBuffer()));
+}
+
 TEST_CASE("Included package header retains required package dependencies", "[package-header]") {
     ServerHarness server("included_package");
     auto owner = server.openFile("owner.sv",

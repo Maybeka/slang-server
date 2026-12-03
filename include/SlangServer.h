@@ -61,7 +61,6 @@ protected:
     };
     std::shared_ptr<DiagnosticWakeState> m_diagnosticWake = std::make_shared<DiagnosticWakeState>();
     std::unique_ptr<isolated_diagnostics::DiagnosticProcess> m_diagnosticProcess;
-    std::optional<ServerDriver::DiagnosticSnapshot> m_activeDiagnosticSnapshot;
     uint64_t m_diagnosticJobId = 0;
     uint64_t m_contextEpoch = 0;
     size_t m_contextBudget = 0;
@@ -83,6 +82,9 @@ protected:
     /// Manages open docuemnts and a single compilation
     /// Created each time config/flags are changed, including switching between explore/build mode
     std::unique_ptr<ServerDriver> m_driver;
+    // The active snapshot's sequential graph refers to this driver's sources.
+    std::optional<ServerDriver::DiagnosticSnapshot> m_activeDiagnosticSnapshot;
+    void discardActiveDiagnosticSnapshot();
     std::unique_ptr<MethodScopeOverlay> m_methodScope;
     std::string m_methodScopeDecline;
     bool m_methodInputReloadPending = false;
@@ -292,7 +294,7 @@ public:
     void onDocDidChange(const lsp::DidChangeTextDocumentParams&,
                         lsp::RequestContext ctx = {}) override;
 
-    void onDocDidSave(const lsp::DidSaveTextDocumentParams&) override;
+    void onDocDidSave(const lsp::DidSaveTextDocumentParams&, lsp::RequestContext = {}) override;
 
     ////////////////////////////////////////////////
     /// Workspace features

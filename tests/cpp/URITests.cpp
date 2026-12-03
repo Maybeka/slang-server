@@ -1,5 +1,9 @@
 #include "lsp/URI.h"
 #include <catch2/catch_test_macros.hpp>
+#include <type_traits>
+#include <utility>
+
+static_assert(std::is_nothrow_move_constructible_v<URI>);
 
 TEST_CASE("URI Decode") {
 
@@ -66,6 +70,11 @@ TEST_CASE("File URI identity survives escaped path serialization") {
     CHECK(std::hash<URI>{}(URI(alternate)) == std::hash<URI>{}(uri));
     CHECK(std::filesystem::path(URI(alternate).getPath()) == path);
     CHECK(URI(uri.str() + "?view=1#symbol").getPath() == uri.getPath());
+    CHECK(std::hash<URI>{}(uri) == std::hash<std::string>{}(uri.str()));
+    auto copied = URI(uri.reflection());
+    URI retained(std::move(copied));
+    CHECK(retained == uri);
+    CHECK(retained.getPath() == uri.getPath());
 }
 
 TEST_CASE("File URI paths preserve every allowed byte and escape every other filename byte") {

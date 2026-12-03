@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "document/FrozenSourceRegistry.h"
+#include "ast/ServerCompilationAnalysis.h"
 #include "ast/TrustedUvmLibrary.h"
+#include "diagnostics/DiagnosticSnapshotCodec.h"
 #include "util/SlangExtensions.h"
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <tuple>
@@ -192,11 +195,132 @@ TEST_CASE("Package selection resolves complete roots and reports ambiguous or mi
     CHECK(selection.selections[0].resolved);
     CHECK(selection.selections[1].resolved);
     CHECK_FALSE(selection.selections[2].resolved);
-    auto duplicate = syntax::SyntaxTree::fromText("package a; endpackage\n", sm);
+    CHECK(server::frozenSourceSelectionsPresent(tree, std::vector<std::string>{"a", "b", "a"},
+                                               std::vector<std::string>{"user"}));
+    CHECK_FALSE(server::frozenSourceSelectionsPresent(tree,
+                                                      std::vector<std::string>{"missing"}, {}));
+    CHECK_FALSE(server::frozenSourceSelectionsPresent(tree, {},
+                                                      std::vector<std::string>{"a"}));
+    auto second = sm.assignText("other_unit.sv", "package a; endpackage\n"
+                                                "package separate; endpackage\n");
+    auto duplicateInUnit = syntax::SyntaxTree::fromBuffers(std::vector{a, second}, sm);
+    CHECK_FALSE(server::frozenSourceSelectionsPresent(duplicateInUnit,
+                                                      std::vector<std::string>{"a"}, {}));
+    auto duplicate = syntax::SyntaxTree::fromBuffers(std::vector{second}, sm);
     auto ambiguous = server::planFrozenSources(std::vector{tree, duplicate},
                                                std::vector<std::string>{"a"});
     CHECK(ambiguous.units.empty());
     CHECK(ambiguous.selections[0].reason.find("ambiguous") != std::string::npos);
+
+    auto mixed = server::planFrozenSources(
+        std::vector{tree, duplicate}, std::vector<std::string>{"separate", "a", "b", "separate"},
+        std::vector<std::string>{"user", "user"});
+    REQUIRE(mixed.units.size() == 2);
+    CHECK(mixed.units[0].packages == std::vector<std::string>{"separate"});
+    CHECK(mixed.units[0].roots == std::vector<std::filesystem::path>{sm.getFullPath(second.id)});
+    CHECK(mixed.units[0].frozenRootCount == 1);
+    CHECK(mixed.units[1].packages == std::vector<std::string>{"b"});
+    CHECK(mixed.units[1].modules == std::vector<std::string>{"user"});
+    CHECK(mixed.units[1].roots == selection.units[0].roots);
+    CHECK(mixed.units[1].frozenRootCount == 4);
+    REQUIRE(mixed.selections.size() == 6);
+    CHECK(mixed.selections[1].reason == ambiguous.selections[0].reason);
+    CHECK(mixed.selections[3].resolved);
+    CHECK(mixed.selections[5].resolved);
+}
+
+TEST_CASE("Frozen replanning scans only changed syntax units and still detects duplicates",
+          "[frozen-source]") {
+    SourceManager sm;
+    auto parse = [&](std::string_view file, std::string_view text) {
+        return syntax::SyntaxTree::fromBuffer(sm.assignText(file, text), sm);
+    };
+    auto a = parse("a.sv", "package a; endpackage");
+    auto b = parse("b.sv", "module b; endmodule");
+    auto user = parse("user.sv", "module user; endmodule");
+    auto units = std::vector{a, b, user};
+    auto packages = std::vector<std::string>{"a"};
+    auto modules = std::vector<std::string>{"b"};
+    server::FrozenSourcePlanner planner;
+    auto plan = planner.plan(units, packages, modules);
+    REQUIRE(plan.units.size() == 2);
+    CHECK(planner.declarationScans() == 3);
+
+    units.back() = parse("edited-user.sv", "package a; endpackage module user; endmodule");
+    plan = planner.plan(units, packages, modules);
+    REQUIRE(plan.units.size() == 1);
+    CHECK(plan.units.front().modules == modules);
+    CHECK(plan.selections.front().reason.find("ambiguous") != std::string::npos);
+    CHECK(planner.declarationScans() == 4);
+
+    units.pop_back();
+    std::swap(units[0], units[1]);
+    plan = planner.plan(units, packages, modules);
+    REQUIRE(plan.units.size() == 2);
+    CHECK(plan.units[0].roots == std::vector<std::filesystem::path>{sm.getFullPath(
+        a->getSourceBufferIds().front())});
+    CHECK(plan.units[1].modules == modules);
+    CHECK(planner.declarationScans() == 4);
+
+    modules = {"user"};
+    units.push_back(user);
+    plan = planner.plan(units, packages, modules);
+    REQUIRE(plan.units.size() == 2);
+    CHECK(plan.units[1].modules == modules);
+    CHECK(planner.declarationScans() == 7);
+}
+
+TEST_CASE("Frozen include membership reuses only current units under the same roots",
+          "[frozen-source]") {
+    SourceManager sm;
+    const auto dir = std::filesystem::current_path() / "frozen-membership-memory";
+    const auto header = sm.assignText((dir / "shared.svh").string(), "// shared\n");
+    const auto sharedPath = sm.getFullPath(header.id).string();
+    auto a = sm.assignText((dir / "a.sv").string(),
+                           "`include \"shared.svh\"\npackage a; endpackage\n");
+    auto b = sm.assignText((dir / "b.sv").string(),
+                           "`include \"shared.svh\"\npackage b; endpackage\n");
+    auto units = std::vector{syntax::SyntaxTree::fromBuffer(a, sm),
+                             syntax::SyntaxTree::fromBuffer(b, sm)};
+    auto packages = std::vector<std::string>{"a"};
+    server::FrozenSourcePlanner planner;
+    auto collect = [&] {
+        const auto plans = planner.plan(units, packages, {});
+        return planner.collectAllowedPaths(units, plans.units);
+    };
+    auto paths = collect();
+    CHECK(paths.contains(sharedPath));
+    CHECK(paths.contains(sm.getFullPath(a.id).string()));
+    CHECK_FALSE(paths.contains(sm.getFullPath(b.id).string()));
+    CHECK(planner.allowedPathScans() == 2);
+
+    const auto replace = [&](SourceBuffer old, std::string_view updated) {
+        SmallVector<char> bytes(updated.begin(), updated.end());
+        bytes.push_back('\0');
+        return sm.replaceBuffer(old.id, std::move(bytes));
+    };
+    b = replace(b, "`include \"shared.svh\"\npackage b; int edited; endpackage\n");
+    units.back() = syntax::SyntaxTree::fromBuffer(b, sm);
+    paths = collect();
+    CHECK(paths.contains(sharedPath));
+    CHECK(planner.allowedPathScans() == 3);
+
+    const auto oldPlans = planner.plan(units, packages, {});
+    a = replace(a, "package a; endpackage\n");
+    REQUIRE_FALSE(server::hasValidBuffers(sm, units.front()));
+    planner.collectAllowedPaths(units, oldPlans.units);
+    CHECK(planner.allowedPathScans() == 4);
+    units.front() = syntax::SyntaxTree::fromBuffer(a, sm);
+    paths = collect();
+    CHECK_FALSE(paths.contains(sharedPath));
+    CHECK(planner.allowedPathScans() == 5);
+
+    packages = {"b"};
+    paths = collect();
+    CHECK(paths.contains(sharedPath));
+    CHECK_FALSE(paths.contains(sm.getFullPath(a.id).string()));
+    CHECK(paths.contains(sm.getFullPath(b.id).string()));
+    CHECK(planner.allowedPathScans() == 7);
 }
 
 TEST_CASE("Frozen groups require a witness and release obsolete state within their budget",
@@ -212,15 +336,21 @@ TEST_CASE("Frozen groups require a witness and release obsolete state within the
     REQUIRE(selection.units.size() == 1);
     const auto& plan = selection.units[0];
     bool valid = true;
-    auto witness = [&](const syntax::SyntaxTree&) { return valid; };
+    size_t witnesses = 0;
+    auto witness = [&](const syntax::SyntaxTree&) {
+        ++witnesses;
+        return valid;
+    };
     server::FrozenSourceRegistry registry;
     CHECK_THROWS(registry.prepare(plan, roots, sm, {}, {}));
     auto prefix = registry.prepare(plan, roots, sm, {}, witness);
     REQUIRE(prefix);
     auto weak = std::weak_ptr(prefix);
     CHECK(registry.prepare(plan, roots, sm, {}, witness) == prefix);
+    const auto beforeResume = witnesses;
     auto combined = registry.resume(plan, roots, sm, {}, witness);
     REQUIRE(combined);
+    CHECK(witnesses == beforeResume + 2);
     ast::Compilation compilation;
     compilation.addSyntaxTree(combined);
     CHECK(compilation.getAllDiagnostics().empty());
@@ -233,6 +363,21 @@ TEST_CASE("Frozen groups require a witness and release obsolete state within the
     CHECK(registry.statistics().invalidations == 1);
     CHECK(registry.statistics().retainedBytes == 0);
     CHECK_FALSE(weak.expired()); // The currently displayed compilation still owns its syntax.
+    auto wholeUnit = plan;
+    wholeUnit.frozenRootCount = roots.size();
+    valid = true;
+    const auto beforeWholeUnit = witnesses;
+    REQUIRE(registry.resume(wholeUnit, roots, sm, {}, witness));
+    CHECK(witnesses == beforeWholeUnit + 1);
+    const server::FrozenSourceRegistry::ResumeInputs certified{.hasRequestWitness = true};
+    REQUIRE(registry.resume(wholeUnit, roots, sm, {}, witness, nullptr, &certified));
+    CHECK(witnesses == beforeWholeUnit + 2);
+    CHECK(registry.statistics().requestWitnessReuses == 0);
+    int completedChecks = 0;
+    CHECK_FALSE(registry.resume(plan, roots, sm, {}, [&](const syntax::SyntaxTree&) {
+        return ++completedChecks == 1;
+    }));
+    CHECK(completedChecks == 2);
     server::FrozenSourceRegistry noBudget(0);
     valid = true;
     CHECK_FALSE(noBudget.prepare(plan, roots, sm, {}, witness));
@@ -266,11 +411,19 @@ TEST_CASE("Frozen input groups retain include guards across the boundary", "[fro
     REQUIRE(selected.units.size() == 1);
     CHECK(selected.units[0].frozenRootCount == 2);
     CHECK(selected.selections[0].resolved);
+    auto included = server::planFrozenSources(std::vector{combined},
+                                              std::vector<std::string>{"common"});
+    REQUIRE(included.units.size() == 1);
+    CHECK(included.units[0].frozenRootCount == 1);
+    CHECK(included.units[0].roots.front() == sm.getFullPath(a.id));
+    CHECK(server::frozenSourceSelectionsPresent(prefix, std::vector<std::string>{"common", "b"},
+                                               {}));
 }
 
 TEST_CASE("Frozen registry isolates macro options and evicts unreferenced input groups",
           "[frozen-source]") {
     SourceManager sm;
+    sm.setDisableProximatePaths(true);
     auto a = sm.assignText("library.sv", "package selected; localparam int N=`VALUE; endpackage\n");
     auto user = sm.assignText("consumer.sv",
                               "package consumer; localparam int N=selected::N; endpackage\n");
@@ -309,11 +462,144 @@ TEST_CASE("Frozen registry isolates macro options and evicts unreferenced input 
     auto swapped = roots;
     std::swap(swapped[0], swapped[1]);
     CHECK_THROWS(registry.prepare(plan, swapped, sm, one, proven));
+
+    // The same physical root with a different sort key is another ordered
+    // compilation context, even though it still uses the same source bytes.
+    auto reordered = roots;
+    auto tail = sm.readSource(sm.getFullPath(roots.back().id), nullptr, 17);
+    REQUIRE(tail);
+    REQUIRE(sm.getSortKey(tail->id) != sm.getSortKey(roots.back().id));
+    reordered.back() = *tail;
+    auto preparations = registry.statistics().preparations;
+    REQUIRE(registry.resume(plan, reordered, sm, one, proven));
+    CHECK(registry.statistics().preparations == preparations + 1);
+    REQUIRE(registry.resume(plan, roots, sm, one, proven));
+    CHECK(registry.statistics().preparations == preparations + 1);
+}
+
+TEST_CASE("Cold foreground freezing keeps the complete native parse through refusal and repair",
+          "[frozen-source]") {
+    SourceManager sm;
+    auto fixed = sm.assignText("fixed.sv", "package fixed; endpackage\n`define WIDTH 4\n");
+    const std::string body = "package user_pkg; localparam int N=`WIDTH; endpackage\n";
+    auto editable = sm.assignText("editable.sv", "`undef WIDTH\n`define WIDTH 8\n" + body);
+    std::vector roots{fixed, editable};
+    server::FrozenSourcePlan plan{.packages = {"fixed"},
+                                  .roots = {sm.getFullPath(fixed.id), sm.getFullPath(editable.id)},
+                                  .frozenRootCount = 1};
+    server::FrozenSourceRegistry registry;
+    size_t witnesses = 0;
+    auto witness = [&](const syntax::SyntaxTree&) { ++witnesses; return true; };
+    server::FrozenSourceRegistry::Tree fallback;
+    REQUIRE_FALSE(registry.resume(plan, roots, sm, {}, witness, &fallback));
+    REQUIRE(fallback);
+    CHECK(witnesses == 0);
+    CHECK(registry.statistics().preparations == 0);
+    auto value = [&](const auto& tree) {
+        ast::Compilation compilation;
+        compilation.addSyntaxTree(tree);
+        CHECK(compilation.getAllDiagnostics().empty());
+        return packageConstant(compilation, "user_pkg", "N");
+    };
+    CHECK(value(fallback) == 8);
+    auto replace = [&](const std::string& text) {
+        SmallVector<char> bytes(text.begin(), text.end());
+        bytes.push_back('\0');
+        roots.back() = sm.replaceBuffer(roots.back().id, std::move(bytes));
+    };
+    replace(body);
+    auto repaired = registry.resume(plan, roots, sm, {}, witness, &fallback);
+    REQUIRE(repaired);
+    CHECK_FALSE(fallback);
+    CHECK(witnesses == 1);
+    CHECK(value(repaired) == 4);
+    CHECK(registry.statistics().preparations == 1);
+    CHECK(registry.statistics().resumes == 0);
+    replace("package user_pkg; localparam int N=`WIDTH + 1; endpackage\n");
+    auto reused = registry.resume(plan, roots, sm, {}, witness, &fallback);
+    REQUIRE(reused);
+    CHECK_FALSE(fallback);
+    CHECK(value(reused) == 5);
+    CHECK(registry.statistics().resumes == 1);
+    CHECK(reused->root().as<syntax::CompilationUnitSyntax>().members[0] ==
+          repaired->root().as<syntax::CompilationUnitSyntax>().members[0]);
+}
+
+TEST_CASE("Cold mixed freezing captures project roots after the UVM archive",
+          "[frozen-source][uvm]") {
+    SourceManager sm;
+    const auto dir = std::filesystem::current_path() / "mixed-archive";
+    const auto uvmPath = dir / "uvm_pkg.sv";
+    auto uvm = sm.assignText(uvmPath.string(), "package uvm_pkg; endpackage\n");
+    auto rtl = sm.assignText("mixed-rtl.sv", "package rtl; endpackage\n`define RTL_WIDTH 3\n");
+    const std::string body =
+        "package user_pkg; localparam int N=`UVM_WIDTH+`RTL_WIDTH; endpackage\n";
+    auto editable = sm.assignText("mixed-editable.sv", body);
+    std::vector roots{uvm, rtl, editable};
+    server::FrozenSourcePlan plan{
+        .packages = {"uvm_pkg", "rtl"},
+        .roots = {sm.getFullPath(uvm.id), sm.getFullPath(rtl.id), sm.getFullPath(editable.id)},
+        .frozenRootCount = 2};
+    auto options = [&](int value) {
+        parsing::PreprocessorOptions pp;
+        pp.predefines = {"UVM_WIDTH=" + std::to_string(value)};
+        pp.undefines = {"RTL_WIDTH"};
+        Bag bundle(pp);
+        auto archive = syntax::SyntaxTree::fromBuffersWithCheckpoint(std::span(&uvm, 1), sm,
+                                                                      bundle);
+        return Bag(pp, syntax::PrecompiledUvmSyntax{archive, dir, uvmPath, true});
+    };
+    auto bag = options(4);
+    CHECK_THROWS_AS(server::diagnostic_snapshot::captureOptions(bag),
+                    server::diagnostic_snapshot::CodecError);
+    auto witness = [](const syntax::SyntaxTree&) { return true; };
+    server::FrozenSourceRegistry registry;
+    server::FrozenSourceRegistry::Tree fallback;
+    auto value = [&](const auto& tree) {
+        ast::Compilation compilation;
+        compilation.addSyntaxTree(tree);
+        CHECK(compilation.getAllDiagnostics().empty());
+        return packageConstant(compilation, "user_pkg", "N");
+    };
+    auto initial = registry.resume(plan, roots, sm, bag, witness, &fallback);
+    REQUIRE(initial);
+    CHECK_FALSE(fallback);
+    CHECK(value(initial) == 7);
+    CHECK(registry.statistics().resumes == 0);
+    auto replace = [&](const std::string& text) {
+        SmallVector<char> bytes(text.begin(), text.end());
+        bytes.push_back('\0');
+        roots.back() = sm.replaceBuffer(roots.back().id, std::move(bytes));
+    };
+    replace(body + "module user; endmodule\n");
+    auto warm = registry.resume(plan, roots, sm, bag, witness, &fallback);
+    REQUIRE(warm);
+    CHECK(value(warm) == 7);
+    CHECK(registry.statistics().resumes == 1);
+    CHECK(warm->root().as<syntax::CompilationUnitSyntax>().members[1] ==
+          initial->root().as<syntax::CompilationUnitSyntax>().members[1]);
+
+    // Match CLI options but change the archive owner. The old checkpoint must
+    // not supply the earlier macro state to the new unit.
+    auto changed = options(8);
+    changed.set(*bag.get<parsing::PreprocessorOptions>());
+    auto next = registry.resume(plan, roots, sm, changed, witness, &fallback);
+    REQUIRE(next);
+    CHECK(value(next) == 11);
+    CHECK(registry.statistics().resumes == 1);
+    CHECK(registry.statistics().preparations == 2);
+
+    replace("`undef UVM_WIDTH\n`define UVM_WIDTH 20\n" + body);
+    server::FrozenSourceRegistry cold;
+    REQUIRE_FALSE(cold.resume(plan, roots, sm, bag, witness, &fallback));
+    REQUIRE(fallback);
+    CHECK(value(fallback) == 23);
+    CHECK(cold.statistics().preparations == 0);
 }
 
 TEST_CASE("Literal macro overrides decline before prefix certification and repair normally",
           "[frozen-source][frozen-preflight]") {
-    const bool nativeSeed = GENERATE(false, true);
+    const int prefixMode = GENERATE(0, 1, 2); // prepared, native seed, or both
     const std::string directive = GENERATE(std::string("`undef WIDTH\n`define WIDTH 9\n"),
                                            std::string("`define WIDTH 9\n"),
                                            std::string("`undefineall\n`define WIDTH 9\n"));
@@ -339,7 +625,9 @@ TEST_CASE("Literal macro overrides decline before prefix certification and repai
         ++witnesses;
         return true;
     };
-    if (nativeSeed) {
+    if (prefixMode != 1)
+        REQUIRE(registry.prepare(plan, roots, sm, options, witness));
+    if (prefixMode != 0) {
         auto seed = syntax::SyntaxTree::preparedUvmPrefix(native);
         REQUIRE(seed);
         auto seedPlan = plan;
@@ -347,8 +635,6 @@ TEST_CASE("Literal macro overrides decline before prefix certification and repai
         seedPlan.frozenRootCount = 1;
         REQUIRE(registry.offerNativePrefix(seedPlan, roots, sm, options, seed));
     }
-    else
-        REQUIRE(registry.prepare(plan, roots, sm, options, witness));
     auto replace = [&](const std::string& text) {
         SmallVector<char> bytes(text.begin(), text.end());
         bytes.push_back('\0');
@@ -356,18 +642,34 @@ TEST_CASE("Literal macro overrides decline before prefix certification and repai
     };
     replace(directive + consumer);
     witnesses = 0;
+    const auto beforeDecline = registry.statistics().lookupKeyBuilds;
+    const auto beforeDeclineContexts = registry.statistics().lookupContextChecks;
     CHECK_FALSE(registry.resume(plan, roots, sm, options, witness));
+    CHECK(registry.statistics().lookupKeyBuilds == beforeDecline + 1);
+    CHECK(registry.statistics().lookupContextChecks == beforeDeclineContexts +
+          (prefixMode == 2 ? 2 : 1));
     CHECK(witnesses == 0); // Native decline cannot publish a reused tree.
     CHECK(registry.statistics().preflightDeclines == 1);
+    CHECK(registry.statistics().preflightSourceScans == 1);
+    CHECK(registry.statistics().preflightMacroIndexBuilds ==
+          (directive.starts_with("`undefineall") ? 0 : 1));
     CHECK(registry.statistics().resumes == 0);
-    if (nativeSeed)
+    if (prefixMode == 1)
         CHECK(registry.statistics().preparations == 0);
     ast::Compilation changed;
     changed.addSyntaxTree(syntax::SyntaxTree::fromBuffers(roots, sm, options));
     CHECK(packageConstant(changed, "consumer", "N") == 9);
     replace(consumer);
+    const auto beforeResume = registry.statistics().lookupKeyBuilds;
+    const auto beforeResumeContexts = registry.statistics().lookupContextChecks;
+    const auto beforeMacroIndex = registry.statistics().preflightMacroIndexBuilds;
     auto repaired = registry.resume(plan, roots, sm, options, witness);
     REQUIRE(repaired);
+    CHECK(registry.statistics().lookupKeyBuilds == beforeResume + 1);
+    CHECK(registry.statistics().lookupContextChecks == beforeResumeContexts +
+          (prefixMode == 0 ? 1 : 2));
+    CHECK(registry.statistics().preflightSourceScans == 2);
+    CHECK(registry.statistics().preflightMacroIndexBuilds == beforeMacroIndex);
     CHECK(witnesses > 0);
     CHECK(registry.statistics().resumes == 1);
     ast::Compilation fixed;
@@ -384,10 +686,114 @@ TEST_CASE("Literal macro overrides decline before prefix certification and repai
     CHECK(packageConstant(comment, "consumer", "N") == 4);
     sm.assignText((directory / "override.svh").string(), "`undef WIDTH\n`define WIDTH 11\n");
     replace("`include \"override.svh\"\n" + consumer);
+    const auto beforeIndirectDecline = witnesses;
     CHECK_THROWS(registry.resume(plan, roots, sm, options, witness));
+    CHECK(witnesses == beforeIndirectDecline + 2);
+    const server::FrozenSourceRegistry::ResumeInputs certified{.hasRequestWitness = true};
+    const auto beforeCertifiedDecline = witnesses;
+    CHECK_THROWS(registry.resume(plan, roots, sm, options, witness, nullptr, &certified));
+    CHECK(witnesses == beforeCertifiedDecline + 1);
+    CHECK(registry.statistics().requestWitnessReuses == 1);
     ast::Compilation indirect;
     indirect.addSyntaxTree(syntax::SyntaxTree::fromBuffers(roots, sm, options));
     CHECK(packageConstant(indirect, "consumer", "N") == 11);
+
+    server::FrozenSourceRegistry::Tree fallback;
+    bool witnessedOverride = false;
+    auto witnessOverride = [&](const syntax::SyntaxTree& candidate) {
+        witnessedOverride |= std::ranges::any_of(candidate.getSourceBufferIds(), [&](auto id) {
+            return sm.getFullPath(id).filename() == "override.svh";
+        });
+        return true;
+    };
+    CHECK_FALSE(registry.resume(plan, roots, sm, options, witnessOverride, &fallback));
+    REQUIRE(fallback);
+    CHECK(witnessedOverride);
+    CHECK(registry.statistics().resumes == 1);
+    CHECK(fallback->root().as<syntax::CompilationUnitSyntax>().members[0] ==
+          repaired->root().as<syntax::CompilationUnitSyntax>().members[0]);
+    ast::Compilation nativeFallback;
+    nativeFallback.addSyntaxTree(fallback);
+    CHECK(packageConstant(nativeFallback, "consumer", "N") == 11);
+    CHECK(nativeFallback.getAllDiagnostics().size() == indirect.getAllDiagnostics().size());
+    auto rejectOverride = [&](const syntax::SyntaxTree& candidate) {
+        return !std::ranges::any_of(candidate.getSourceBufferIds(), [&](auto id) {
+            return sm.getFullPath(id).filename() == "override.svh";
+        });
+    };
+    CHECK_FALSE(registry.resume(plan, roots, sm, options, rejectOverride, &fallback));
+    CHECK_FALSE(fallback);
+
+    // Removing a suffix-local definition is safe, and an inactive directive
+    // cannot remove a retained definition.
+    sm.assignText((directory / "harmless.svh").string(),
+                  "`define LOCAL_WIDTH 12\n`undef LOCAL_WIDTH\n"
+                  "`ifdef NOT_DEFINED\n`undef WIDTH\n`endif\n");
+    replace("`include \"harmless.svh\"\n" + consumer);
+    size_t finalProofs = 0;
+    auto rejectCurrentSuffix = [&](const syntax::SyntaxTree& candidate) {
+        ++finalProofs;
+        CHECK(std::ranges::any_of(candidate.getSourceBufferIds(), [&](auto id) {
+            return sm.getFullPath(id).filename() == "harmless.svh";
+        }));
+        return false;
+    };
+    CHECK_FALSE(registry.resume(plan, roots, sm, options, rejectCurrentSuffix, nullptr, &certified));
+    CHECK(finalProofs == 1);
+    auto harmless = registry.resume(plan, roots, sm, options, witness, nullptr, &certified);
+    REQUIRE(harmless);
+    CHECK(registry.statistics().requestWitnessReuses == 3);
+    ast::Compilation unchanged;
+    unchanged.addSyntaxTree(harmless);
+    CHECK(unchanged.getAllDiagnostics().empty());
+    CHECK(packageConstant(unchanged, "consumer", "N") == 4);
+}
+
+TEST_CASE("An edited suffix include can decline before parsing without affecting unrelated overlays",
+          "[frozen-source][frozen-preflight]") {
+    SourceManager sm;
+    const auto dir = std::filesystem::current_path() / "edited-include-preflight";
+    auto header = sm.assignText((dir / "edited.svh").string(), "// no override\n");
+    auto unrelated = sm.assignText((dir / "other.svh").string(), "`undef WIDTH\n");
+    auto fixed = sm.assignText((dir / "fixed.sv").string(),
+                               "`define WIDTH 4\npackage fixed; endpackage\n");
+    auto suffix = sm.assignText((dir / "user.sv").string(),
+        "`include \"edited.svh\"\npackage consumer; localparam int N=`WIDTH; endpackage\n");
+    const std::array roots{fixed, suffix};
+    const server::FrozenSourcePlan plan{.packages = {"fixed"},
+        .roots = {sm.getFullPath(fixed.id), sm.getFullPath(suffix.id)}, .frozenRootCount = 1};
+    server::FrozenSourceRegistry registry;
+    size_t witnesses = 0;
+    auto witness = [&](const syntax::SyntaxTree&) { ++witnesses; return true; };
+    REQUIRE(registry.prepare(plan, roots, sm, {}, witness));
+    auto previous = registry.resume(plan, roots, sm, {}, witness);
+    REQUIRE(previous);
+    auto replace = [&](const std::string& text) {
+        SmallVector<char> bytes(text.begin(), text.end());
+        bytes.push_back('\0');
+        header = sm.replaceBuffer(header.id, std::move(bytes));
+    };
+    replace("`undef WIDTH\n`define WIDTH 8\n");
+    const std::array edited{unrelated, header};
+    const server::FrozenSourceRegistry::ResumeInputs inputs{previous.get(), edited};
+    const auto priorWitnesses = witnesses;
+    CHECK_FALSE(registry.resume(plan, roots, sm, {}, witness, nullptr, &inputs));
+    CHECK(witnesses == priorWitnesses);
+    CHECK(registry.statistics().preflightDeclines == 1);
+    auto native = syntax::SyntaxTree::fromBuffers(roots, sm);
+    ast::Compilation compilation;
+    compilation.addSyntaxTree(native);
+    CHECK(packageConstant(compilation, "consumer", "N") == 8);
+
+    replace("// repaired\n");
+    const std::array repaired{unrelated, header};
+    const server::FrozenSourceRegistry::ResumeInputs repairInputs{native.get(), repaired};
+    auto resumed = registry.resume(plan, roots, sm, {}, witness, nullptr, &repairInputs);
+    REQUIRE(resumed);
+    CHECK(registry.statistics().preflightDeclines == 1);
+    ast::Compilation repairedCompilation;
+    repairedCompilation.addSyntaxTree(resumed);
+    CHECK(packageConstant(repairedCompilation, "consumer", "N") == 4);
 }
 
 #include "utils/ServerHarness.h"
@@ -445,6 +851,7 @@ class FrozenHarness : public ServerHarness {
 
 public:
     using ServerHarness::ServerHarness;
+    using ServerHarness::runBackgroundWork;
     rfl::Generic command(std::string name, std::vector<rfl::Generic> arguments = {},
                          std::optional<int> rpcId = std::nullopt) {
         auto result = processMessage({.id = rpcId ? *rpcId : next++,
@@ -495,6 +902,286 @@ TEST_CASE("Configured frozen packages actually reuse across unsaved edits and re
     server.command("slang.refreshFrozenSources");
     CHECK(server.statistics().retainedBytes == 0);
     CHECK(currentResult(server, files) == 8);
+}
+
+TEST_CASE("Deferred bind owner preparation follows the current model into diagnostics",
+          "[scope-semantic][model-cancellation]") {
+    const bool foregroundAnalysis = GENERATE(false, true);
+    FrozenWorkspace files;
+    files.write(".slang/server.json", R"({
+      "build":"design.f", "flags":"--single-unit --threads 1 --top top",
+      "experimentalScopeSemanticCache":true, "experimentalCooperativeAnalysis":true,
+      "frozenSources":{"instances":["top.branch"]}
+    })");
+    files.write("a.sv", "module provider; endmodule\n");
+    const std::string text =
+        "module top; provider branch(); localparam int N=4; int value=N; endmodule\n";
+    files.write("user.sv", text);
+    files.write("design.f", "a.sv\nuser.sv\n");
+    FrozenHarness server(files.initialize());
+    auto doc = server.openFile("user.sv");
+    const auto& uri = doc.doc->getURI();
+    REQUIRE(server.getActiveInstance("provider"));
+    const auto status = server.m_driver->scopeLibraryStatus().to_object().value();
+    REQUIRE(rfl::from_generic<bool>(status.at("prepared")).value());
+
+    const auto edit = [&](int version, std::string input) {
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = version, .uri = uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{std::move(input)}}});
+    };
+    edit(2, text + "module observer; endmodule\nbind provider observer bound();\n");
+    const lsp::Position use{0, uint32_t(text.find("value=N") + 6)};
+    auto definition = server.getDocDefinition({.textDocument = {.uri = uri}, .position = use},
+                                             lsp::RequestContext("textDocument/definition", 211));
+    const auto& locations =
+        rfl::get<std::vector<lsp::Location>>(rfl::get<lsp::Definition>(definition));
+    REQUIRE(locations.size() == 1);
+    CHECK(locations.front().range.start == lsp::Position{0, uint32_t(text.find("int N") + 4)});
+
+    if (foregroundAnalysis) {
+        size_t preparations = 0;
+        lsp::RequestContext ctx("textDocument/hover", 212);
+        ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+            preparations += phase == "before deferred bind owner preparation";
+        });
+        auto view = server.m_driver->comp->createActiveDesignContext({}, ctx);
+        REQUIRE_FALSE(view.getAnalysis().diagnosticsReady());
+        (void)view.getAnalysis().getAnalysisManager(ctx);
+        (void)view.getAnalysis().getAnalysisManager(ctx);
+        CHECK(preparations == 1);
+        server.runBackgroundWork(ctx);
+        CHECK(preparations == 1);
+        CHECK(server.client.diagnosticVersions.at(uri) == 2);
+    }
+    else {
+        lsp::RequestContext cancel("background/diagnostics", std::nullopt);
+        cancel.setCheckpointObserverForTesting([&](std::string_view phase) {
+            if (phase == "before deferred bind owner preparation")
+                cancel.cancel();
+        });
+        REQUIRE_THROWS_AS(server.runBackgroundWork(cancel), lsp::RequestCancelled);
+        REQUIRE(server.m_driver->hasPendingDiagnostics());
+        CHECK(server.client.diagnosticVersions.at(uri) != 2);
+    }
+
+    edit(3, "module top; provider branch(); initial $display(unknown_after_cancel); endmodule\n");
+    server.runBackgroundWork(lsp::RequestContext("background/diagnostics", std::nullopt));
+    CHECK(server.client.diagnosticVersions.at(uri) == 3);
+    const auto& diagnostics = server.client.getDiagnostics(uri);
+    CHECK(std::ranges::any_of(diagnostics, [](const auto& diagnostic) {
+        return diagnostic.message.find("unknown_after_cancel") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Frozen macro refusal can resume the native syntax before the edited root",
+          "[frozen-source-integration][native-frozen-syntax]") {
+    const int mode = GENERATE(0, 1, 2, 3);
+    const bool standalonePrefix = mode == 1;
+    const bool retainedPrefix = mode < 2;
+    const auto syntaxLimit = mode == 2 ? R"("syntaxPrefixCacheMaxMiB":0,)" : "";
+    const auto frozenLimit = mode == 3 ? R"(,"maxMiB":32)" : "";
+    FrozenWorkspace files;
+    files.write(".slang/server.json", fmt::format(R"({{
+      "compilationFilelist":"design.f", "flags":"--single-unit --threads 1 --top top",
+      "experimentalFrozenSources":true, "experimentalCooperativeAnalysis":true,
+      "experimentalSyntaxPrefixCache":{}, {} "frozenSources":{{"packages":["a"]{}}}
+    }})", standalonePrefix, syntaxLimit, frozenLimit));
+    files.write("a.sv", "`define WIDTH 4\npackage a; endpackage\n");
+    files.write("b.sv", "`define EDITABLE 1\npackage b; localparam int OFFSET=1; endpackage\n");
+    files.write("known.svh", "// already witnessed header\n");
+    files.write("hidden.svh", "`undef WIDTH\n`define WIDTH 12\n");
+    const std::string user = "`include \"known.svh\"\n"
+                             "package consumer; localparam int RESULT=`WIDTH+b::OFFSET; endpackage\n"
+                             "module top; endmodule\n";
+    files.write("user.sv", user);
+    FrozenHarness server(files.initialize());
+    auto status = [&] {
+        auto scope = server.m_driver->scopeLibraryStatus().to_object().value();
+        return scope.at("syntaxReplay").to_object().value();
+    };
+    auto roots = [&] { return rfl::from_generic<size_t>(status().at("cachedRoots")).value(); };
+    auto hits = [&] { return rfl::from_generic<uint64_t>(status().at("hits")).value(); };
+    CHECK(rfl::from_generic<bool>(status().at("enabled")).value() == standalonePrefix);
+    CHECK(rfl::from_generic<bool>(status().at("startupJournalPending")).value() == retainedPrefix);
+    auto document = server.openFile("user.sv");
+    document.replaceAll(user + "// unsaved\n");
+    document.publishChanges();
+    CHECK(currentResult(server, files) == 5);
+    REQUIRE(server.statistics().preparations > 0);
+    CHECK(server.statistics().extendedResumes == (retainedPrefix ? 1 : 0));
+    CHECK(roots() == (retainedPrefix ? 2 : 0));
+
+    const std::string override = "`undef WIDTH\n`define WIDTH 8\n" + user;
+    const auto beforeOverride = hits();
+    document.replaceAll(override);
+    document.publishChanges();
+    CHECK(currentResult(server, files) == 9);
+    CHECK(server.statistics().preflightDeclines > 0);
+    CHECK((server.statistics().nativeLookupReuses > 0) == retainedPrefix);
+    CHECK(roots() == (retainedPrefix ? 2 : 0));
+    CHECK((hits() > beforeOverride) == retainedPrefix);
+    const auto uri = URI::fromFile(files.root / "user.sv");
+    CHECK(server.m_driver->getDocument(uri)->getText().starts_with(override));
+
+    const auto beforeRepair = server.statistics();
+    server.SlangServer::onDocDidChange({
+        .textDocument = {.uri = uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = "`undef EDITABLE\n" + user}}});
+    server.runBackgroundWork(lsp::RequestContext("background/diagnostics", std::nullopt));
+    CHECK(currentResult(server, files) == 5);
+    const auto afterRepair = server.statistics();
+    CHECK(afterRepair.extendedResumes == beforeRepair.extendedResumes + (retainedPrefix ? 1 : 0));
+    CHECK((afterRepair.nativeLookupReuses > beforeRepair.nativeLookupReuses) == retainedPrefix);
+
+    const auto beforeIndirect = server.statistics().extendedResumes;
+    document.replaceAll("`include \"hidden.svh\"\n" + user);
+    document.publishChanges();
+    CHECK(currentResult(server, files) == 13);
+    CHECK(server.statistics().extendedResumes == beforeIndirect);
+
+    document.replaceAll(override);
+    document.publishChanges();
+    CHECK(currentResult(server, files) == 9);
+    auto earlier = server.openFile("b.sv");
+    earlier.replaceAll("package b; localparam int OFFSET=3; endpackage\n");
+    earlier.publishChanges();
+    CHECK(currentResult(server, files) == 11);
+    CHECK(roots() == 0);
+    document.replaceAll(user);
+    document.publishChanges();
+    CHECK(currentResult(server, files) == 7);
+}
+
+TEST_CASE("Automatic frozen replay retains no startup journal without an editable suffix",
+          "[frozen-source-integration][native-frozen-syntax]") {
+    const std::string selection = GENERATE("missing", "consumer");
+    FrozenWorkspace files;
+    files.write(".slang/server.json", fmt::format(R"({{
+      "compilationFilelist":"design.f", "flags":"--single-unit --threads 1",
+      "experimentalFrozenSources":true, "experimentalCooperativeAnalysis":true,
+      "frozenSources":{{"packages":["{}"]}}
+    }})", selection));
+    FrozenHarness server(files.initialize());
+    auto syntax = server.m_driver->scopeLibraryStatus().to_object().value()
+                      .at("syntaxReplay").to_object().value();
+    CHECK_FALSE(rfl::from_generic<bool>(syntax.at("startupJournalPending")).value());
+    CHECK(currentResult(server, files) == 5);
+}
+
+TEST_CASE("Frozen planning publishes a shared-header edit once across configured units",
+          "[frozen-source-integration]") {
+    const bool cancelled = GENERATE(false, true);
+    FrozenWorkspace files;
+    files.write(".slang/server.json", R"({
+      "compilationFilelist":"design.f", "flags":"--threads 1",
+      "experimentalFrozenSources":true, "experimentalCooperativeAnalysis":true,
+      "frozenSources":{"packages":["a","b"]}
+    })");
+    files.write("b.sv", "`include \"defs.svh\"\n"
+                        "package b; localparam int WIDTH=`WIDTH; endpackage\n");
+    FrozenHarness server(files.initialize());
+    const auto uri = URI::fromFile(files.root / "defs.svh");
+    server.m_driver->openDocument(uri, "`define WIDTH 4\n", 1, true);
+    server.m_driver->getIncludeContext(uri);
+    auto before = server.statistics().planRebuilds;
+    auto edit = [&](int version, std::string text) {
+        server.m_driver->onDocDidChange(
+            {.textDocument = {.version = version, .uri = uri},
+             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = std::move(text)}}});
+    };
+    edit(2, "`define WIDTH 7\npackage a; endpackage\n");
+    if (cancelled) {
+        lsp::RequestContext ctx("frozen planning cancellation", lsp::ID_t{902});
+        ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+            if (phase == "after syntax parsing")
+                ctx.cancel();
+        });
+        CHECK_THROWS_AS(server.m_driver->getIncludeContext(uri, nullptr, ctx),
+                        lsp::RequestCancelled);
+        CHECK(server.statistics().planRebuilds == before);
+    }
+    server.m_driver->getIncludeContext(uri);
+    CHECK(server.statistics().planRebuilds == before + 1);
+    CHECK(rfl::json::write(server.m_driver->frozenSourcesStatus()).find("selection is ambiguous") !=
+          std::string::npos);
+    CHECK(server.m_driver->getDocument(uri)->getVersion() == 2);
+
+    edit(3, "`define WIDTH 7\n");
+    server.m_driver->getIncludeContext(uri);
+    CHECK(server.statistics().planRebuilds == before + 2);
+    CHECK(rfl::json::write(server.m_driver->frozenSourcesStatus()).find("selection is ambiguous") ==
+          std::string::npos);
+    CHECK(server.m_driver->getDocument(uri)->getVersion() == 3);
+}
+
+TEST_CASE("Background frozen syntax shares the admission witness and checks new includes",
+          "[frozen-source-integration][frozen-background-witness]") {
+    const bool extended = GENERATE(false, true);
+    FrozenWorkspace files;
+    files.write(".slang/server.json", fmt::format(R"({{
+      "build":"design.f", "flags":"--single-unit --threads 1 --top top",
+      "experimentalFrozenSources":true, "experimentalCooperativeAnalysis":true,
+      "frozenSources":{{"packages":[{}]}}
+    }})", extended ? R"("a")" : R"("a","b")"));
+    files.write("entry.sv", "`include \"user.sv\"\nmodule top; endmodule\n");
+    files.write("design.f", "a.sv\nb.sv\nentry.sv\n");
+    const std::string header = extended ? "known.svh" : "new.svh";
+    const auto consumerWithHeader = fmt::format(
+        "`include \"{}\"\npackage consumer; localparam int RESULT=b::WIDTH+`EXTRA; endpackage\n",
+        header);
+    if (extended) {
+        files.write(header, "`define EXTRA 2\n");
+        files.consumer = consumerWithHeader;
+        files.write("user.sv", files.consumer);
+    }
+    FrozenHarness server(files.initialize());
+    auto document = server.openFile("user.sv", files.consumer);
+    const auto uri = document.m_uri;
+    auto edit = [&](int version, std::string text) {
+        server.SlangServer::onDocDidChange({
+            .textDocument = {.version = version, .uri = uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = std::move(text)}}});
+    };
+    edit(2, files.consumer + "// prepare frozen prefix\n");
+    server.runBackgroundWork(lsp::RequestContext("background/diagnostics", std::nullopt));
+    const auto prepared = server.statistics();
+    REQUIRE(prepared.preparations > 0);
+
+    edit(3, files.consumer + "// unsaved\n");
+    lsp::RequestContext background("background/diagnostics", std::nullopt);
+    size_t suffixChecks = 0;
+    background.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before frozen syntax input witness")
+            ++suffixChecks;
+    });
+    server.runBackgroundWork(background);
+    CHECK(suffixChecks == 1);
+    REQUIRE(server.client.diagnosticVersions.contains(uri));
+    CHECK(server.client.diagnosticVersions.at(uri) == 3);
+    const auto checked = server.statistics();
+    CHECK(checked.requestWitnessReuses == prepared.requestWitnessReuses + 1);
+    if (extended) {
+        CHECK(checked.extendedResumes == prepared.extendedResumes + 1);
+        CHECK(checked.nativeLookupReuses > prepared.nativeLookupReuses);
+    }
+
+    if (!extended)
+        files.write(header, "`define EXTRA 2\n");
+    const auto edited = consumerWithHeader + "// latest unsaved text\n";
+    edit(4, edited);
+    background.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before frozen syntax input witness")
+            files.write(header, "`define EXTRA 8\n");
+    });
+    CHECK_THROWS_AS(server.runBackgroundWork(background), lsp::RequestFailed);
+    CHECK(server.client.diagnosticVersions.at(uri) == 3);
+    auto* previous = server.m_driver.get();
+    server.runBackgroundWork(lsp::RequestContext("background/diagnostics", std::nullopt));
+    CHECK(server.m_driver.get() != previous);
+    CHECK(server.m_driver->getDocument(uri)->getText().starts_with(edited));
+    CHECK(server.client.diagnosticVersions.at(uri) == 4);
+    CHECK(currentResult(server, files) == 12);
 }
 
 TEST_CASE("Unwatched disk dependencies rebuild the native context and preserve user overlays",
@@ -608,7 +1295,12 @@ TEST_CASE("Frozen independent lookup keeps its original macro context within the
     FrozenWorkspace files;
     files.write("setup.sv", "`define FROM_PRELUDE 1\n");
     files.write("a.sv", "package a;\n`ifdef FROM_PRELUDE\nlocalparam int WIDTH=7;\n"
-                        "`else\nlocalparam int WIDTH=4;\n`endif\nendpackage\n");
+                        "`else\nlocalparam int WIDTH=4;\n`endif\nendpackage\n"
+                        "`include \"selected.svh\"\n");
+    files.write("selected.svh", "`include \"shared.svh\"\n");
+    files.write("shared.svh", "// Used from the frozen and editable roots.\n");
+    files.write("editable.svh", "`include \"shared.svh\"\n");
+    files.write("user.sv", "`include \"editable.svh\"\n" + files.consumer);
     files.write("design.f", "setup.sv\na.sv\nb.sv\nuser.sv\n");
     FrozenHarness server(files.initialize());
     auto document = server.openFile("user.sv");
@@ -626,6 +1318,12 @@ TEST_CASE("Frozen independent lookup keeps its original macro context within the
     CHECK(statistics.independentPreparations == 1);
     CHECK(statistics.independentHits == 1);
     CHECK(statistics.retainedBytes <= 64 * 1024 * 1024);
+    const auto independentTree = [&](std::string_view name) {
+        return server.m_driver->getFrozenIndependentTree((files.root / name).string(),
+                                                         server.m_driver->options);
+    };
+    CHECK(independentTree("shared.svh"));
+    CHECK_FALSE(independentTree("editable.svh"));
 }
 
 TEST_CASE(
@@ -691,11 +1389,14 @@ TEST_CASE("Frozen certification reloads changed filelists and effective JSON con
 TEST_CASE("Frozen source configuration is opt in and zero budget preserves native analysis",
           "[frozen-source-integration]") {
     CHECK_FALSE(Config{}.experimentalFrozenSources.value());
-    CHECK(Config::FrozenSourcesConfig{}.syntaxBudgetMiB() == 256);
+    CHECK(Config::FrozenSourcesConfig{}.syntaxBudgetBytes() == std::numeric_limits<size_t>::max());
     Config config;
     Config::FrozenSourcesConfig selection;
     selection.packages = std::vector<std::string>{"a", "b"};
-    selection.maxMiB = 0;
+    const auto budget = GENERATE(0u, 513u);
+    selection.maxMiB = budget;
+    CHECK(selection.syntaxBudgetValid() == (budget == 0));
+    CHECK(selection.syntaxBudgetBytes() == 0);
     config.frozenSources = selection;
     auto decoded = rfl::json::read<Config>(rfl::json::write(config));
     REQUIRE(decoded);
@@ -1013,6 +1714,65 @@ TEST_CASE("Staged native prefixes require a current witness and exact ordered co
     CHECK(disabled.statistics().retainedBytes == 0);
 }
 
+TEST_CASE("Frozen prefix lookup only checks candidates that can serve the request",
+          "[frozen-source][frozen-native-seed]") {
+    SourceManager sm;
+    auto dir = std::filesystem::current_path() / "native-seed-candidates";
+    auto a = sm.assignText((dir / "a.sv").string(), "package a; endpackage\n");
+    auto b = sm.assignText((dir / "b.sv").string(), "package b; endpackage\n");
+    auto other = sm.assignText((dir / "other.sv").string(), "package other; endpackage\n");
+    auto roots = std::vector{a, b};
+    auto otherRoots = std::vector{other, b};
+    server::FrozenSourcePlan shortPlan{.packages = {"a"},
+                                       .roots = {sm.getFullPath(a.id), sm.getFullPath(b.id)},
+                                       .frozenRootCount = 1};
+    auto otherPlan = shortPlan;
+    otherPlan.packages = {"other"};
+    otherPlan.roots.front() = sm.getFullPath(other.id);
+    auto fullPlan = shortPlan;
+    fullPlan.packages.push_back("b");
+    fullPlan.frozenRootCount = 2;
+    auto seed = syntax::SyntaxTree::fromBuffersWithCheckpoint(std::vector{a}, sm);
+    auto otherSeed = syntax::SyntaxTree::fromBuffersWithCheckpoint(std::vector{other}, sm);
+    server::FrozenSourceRegistry registry;
+    REQUIRE(registry.offerNativePrefix(shortPlan, roots, sm, {}, seed));
+    REQUIRE(registry.offerNativePrefix(otherPlan, otherRoots, sm, {}, otherSeed));
+
+    const std::string_view edited = "package other; localparam int N=4; endpackage\n";
+    SmallVector<char> replacement(edited.begin(), edited.end());
+    replacement.push_back('\0');
+    otherRoots.front() = sm.replaceBuffer(other.id, std::move(replacement));
+    REQUIRE_FALSE(server::hasValidBuffers(sm, otherSeed));
+
+    size_t witnesses = 0;
+    const auto witness = [&](const auto&) {
+        ++witnesses;
+        return true;
+    };
+    parsing::PreprocessorOptions pp;
+    pp.keywordMapping = {{"*", parsing::KeywordVersion::v1800_2017}};
+    CHECK_FALSE(registry.resume(fullPlan, roots, sm, Bag(pp), witness));
+    CHECK(witnesses == 0);
+    CHECK(registry.statistics().lookupKeyBuilds == 0);
+
+    REQUIRE(registry.resume(fullPlan, roots, sm, {}, witness));
+    CHECK(witnesses == 2);
+    CHECK(registry.statistics().nativeSeedUses == 1);
+    CHECK(registry.statistics().invalidations == 0);
+
+    auto fullOtherPlan = otherPlan;
+    fullOtherPlan.packages.push_back("b");
+    fullOtherPlan.frozenRootCount = 2;
+    auto result = registry.resume(fullOtherPlan, otherRoots, sm, {}, witness);
+    REQUIRE(result);
+    CHECK(witnesses == 3);
+    CHECK(registry.statistics().nativeSeedUses == 1);
+    CHECK(registry.statistics().invalidations == 1);
+    ast::Compilation compilation;
+    compilation.addSyntaxTree(result);
+    CHECK(packageConstant(compilation, "other", "N") == 4);
+}
+
 TEST_CASE("The driver uses its initial UVM nodes on the first ordinary edit",
           "[frozen-source-integration][frozen-native-seed]") {
     FrozenWorkspace files;
@@ -1178,15 +1938,20 @@ endmodule
         checkWidth("payload;", bits);
         checkWidth("data);", bits);
     };
+    const auto beforeFirstEdit = server.statistics();
     changeTop(24);
     auto first = currentTree();
     auto* reusedNode = moduleNode(first);
+    const auto afterFirstEdit = server.statistics();
     changeTop(4);
     auto second = currentTree();
     CHECK((moduleNode(second) == reusedNode) == enabled);
     CHECK_FALSE(server.m_driver->comp->getHierLocation("top.u_big.wide.generated_word"));
-    if (enabled)
-        CHECK(server.statistics().resumes >= 2);
+    if (enabled) {
+        CHECK(afterFirstEdit.preparations == beforeFirstEdit.preparations + 1);
+        CHECK(afterFirstEdit.resumes == beforeFirstEdit.resumes);
+        CHECK(server.statistics().resumes == afterFirstEdit.resumes + 1);
+    }
     else
         CHECK(server.statistics().preparations == 0);
     REQUIRE(server.setActiveInstance("top.u_small"));
@@ -1368,7 +2133,9 @@ module tap; logic observed; endmodule
     Config::FrozenSourcesConfig selected;
     selected.instances = std::vector<std::string>{"top.u", "top.missing", "leaf", "top.array",
                                                   "top.array[0]"};
-    selected.maxMiB = 1;
+    const bool bounded = GENERATE(false, true);
+    if (bounded)
+        selected.maxMiB = 1;
     config.frozenSources = selected;
     config.experimentalFrozenSources = false;
     files.write(".slang/server.json", rfl::json::write(config));
@@ -1380,6 +2147,8 @@ module tap; logic observed; endmodule
     REQUIRE(enabled.m_driver->comp);
     auto& comp = *enabled.m_driver->comp;
     REQUIRE(comp.frozenInstances());
+    CHECK(comp.frozenInstances()->budgetBytes() ==
+          (bounded ? 256 * 1024 : std::numeric_limits<size_t>::max()));
     auto statistics = [&]() { return comp.frozenInstances()->statistics(); };
     const auto& selections = comp.frozenInstances()->selections();
     REQUIRE(selections.size() == 5);
@@ -1444,7 +2213,8 @@ module tap; logic observed; endmodule
         CHECK(enabled.client.diagnosticVersions.at(taskUri) == version);
         CHECK(comp.containsCurrentSource(files.root / "rtl.sv"));
         CHECK(statistics().retainedBytes <= comp.frozenInstances()->budgetBytes());
-        CHECK(statistics().retainedBytes + enabled.statistics().retainedBytes <= 1024 * 1024);
+        if (bounded)
+            CHECK(statistics().retainedBytes + enabled.statistics().retainedBytes <= 1024 * 1024);
         ++version;
     }
     // Declarations and preprocessing effects inside a task are outside this prototype.
@@ -1491,8 +2261,43 @@ module tap; logic observed; endmodule
     equalScope("top.u");
 }
 
+TEST_CASE("Direct frozen instance planning agrees with native selectors",
+          "[frozen-instance]") {
+    SourceManager sm;
+    auto tree = syntax::SyntaxTree::fromText(R"(
+        module leaf; endmodule
+        module top;
+            leaf child();
+            leaf items[2]();
+            if (1) begin : active
+                leaf nested();
+            end
+            typedef int local_type;
+        endmodule
+    )", sm);
+    const auto [path, direct] = GENERATE(
+        Catch::Generators::table<std::string, bool>({{"top", true}, {"top.child", true},
+                                  {"top.child.missing", true}, {"missing_top", true},
+                                  {"top.items[1]", false}, {"top.active.nested", false},
+                                  {"top.local_type", false}}));
+    CAPTURE(path);
+    ast::Compilation native, candidate;
+    native.addSyntaxTree(tree);
+    candidate.addSyntaxTree(tree);
+    server::FrozenInstanceCache selections({path}, 0, sm, {});
+    const auto expected = selections.prepareSelections(native, {}, {}, true);
+    bool allDirect = false;
+    const auto actual = selections.prepareSelections(candidate, {}, {}, true, &allDirect);
+    CHECK(allDirect == direct);
+    REQUIRE(actual.size() == expected.size());
+    CHECK(actual.front().resolved == expected.front().resolved);
+    CHECK(actual.front().reason == expected.front().reason);
+    CHECK(actual.front().modules == expected.front().modules);
+}
+
 TEST_CASE("Frozen instance values retain exact locations and require a bounded current witness",
           "[frozen-instance]") {
+    const bool deferLeafElaboration = GENERATE(false, true);
     SourceManager sm;
     const auto file = std::filesystem::current_path() / "instance-location-memory.sv";
     const std::string original = "class driver; task run(); $display(1); endtask endclass "
@@ -1503,13 +2308,22 @@ TEST_CASE("Frozen instance values retain exact locations and require a bounded c
     compilation.addSyntaxTree(tree);
     bool valid = true;
     size_t checks = 0;
+    auto owner = std::make_shared<const int>(1);
     server::FrozenInstanceCache cache({"top"}, 65536, sm, [&](const lsp::RequestContext& ctx) {
         ++checks;
         ctx.throwIfCancelled("during synthetic instance witness");
         return valid;
+    }, [&](const lsp::RequestContext& ctx) {
+        return ctx.hasInputWitness(owner, 4);
     });
-    cache.resolveSelections(compilation);
+    size_t resolved = 0;
+    cache.resolveSelections(compilation, {}, [&](const ast::InstanceSymbol& instance) {
+        ++resolved;
+        CHECK(instance.getHierarchicalPath() == "top");
+    }, deferLeafElaboration);
+    CHECK(resolved == 1);
     REQUIRE(cache.selected("top"));
+    CHECK(cache.modules() == std::vector<std::string>{"top"});
     auto certificate = cache.certify(std::vector{tree}, {});
     REQUIRE(certificate);
     std::vector<hier::HierItem_t> values{
@@ -1517,8 +2331,45 @@ TEST_CASE("Frozen instance values retain exact locations and require a bounded c
                   .instName = "payload",
                   .instLoc = {.uri = URI::fromFile(file), .range = {{0, 90}, {0, 97}}},
                   .type = "logic"}};
+    const auto beforeStore = checks;
+    auto outside = values;
+    rfl::get<hier::Var>(outside.front()).instLoc.uri = URI::fromFile(file.parent_path() /
+                                                                  "outside-instance-graph.sv");
+    cache.store("scope:outside", rfl::json::write(outside), outside, *certificate, {});
+    CHECK(cache.statistics().lastReason == "hierarchy location is outside the certified source graph");
+    CHECK_FALSE(cache.find("scope:outside", *certificate));
+    const std::vector<hier::ScopeStep> steps{{.path = "", .children = values},
+                                             {.path = "top", .children = outside}};
+    cache.store("scopes:outside", rfl::json::write(steps), {}, *certificate, {}, steps);
+    CHECK(cache.statistics().lastReason == "hierarchy location is outside the certified source graph");
+    CHECK_FALSE(cache.find("scopes:outside", *certificate));
+    cache.store("scope:oversized", std::string(cache.budgetBytes(), 'x'), values, *certificate, {});
+    CHECK(cache.statistics().lastReason == "hierarchy values exceed the reserved instance budget");
+    CHECK_FALSE(cache.find("scope:oversized", *certificate));
+    CHECK(checks == beforeStore);
     cache.store("scope:top", rfl::json::write(values), values, *certificate, {});
+    CHECK(checks == beforeStore + 1);
     REQUIRE(cache.find("scope:top", *certificate));
+    const auto sameGeneration = cache.certify(std::vector{tree}, {});
+    REQUIRE(sameGeneration);
+    CHECK(sameGeneration->generation == certificate->generation);
+    CHECK(cache.find("scope:top", *sameGeneration) == rfl::json::write(values));
+    CHECK(cache.statistics().locationSourceComparisons == 0);
+    const auto oldTree = tree;
+    SmallVector<char> reloaded(original.begin(), original.end());
+    reloaded.push_back('\0');
+    buffer = sm.replaceBuffer(buffer.id, std::move(reloaded));
+    tree = syntax::SyntaxTree::fromBuffer(buffer, sm);
+    auto reloadedCertificate = cache.certify(std::vector{tree}, {});
+    REQUIRE(reloadedCertificate);
+    server::FrozenInstanceCache staleCheck({"top"}, 65536, sm, [](const auto&) { return true; });
+    CHECK_FALSE(staleCheck.certify(std::vector{oldTree}, {}, true));
+    CHECK(staleCheck.statistics().fullCertifications == 0);
+    CHECK(staleCheck.statistics().lastReason ==
+          "instance certificate requires current, error-free ordinary syntax inputs");
+    CHECK(reloadedCertificate->generation != sameGeneration->generation);
+    CHECK(cache.find("scope:top", *reloadedCertificate) == rfl::json::write(values));
+    CHECK(cache.statistics().locationSourceComparisons == 1);
     CHECK(checks >= 2);
     CHECK(cache.statistics().retainedBytes <= cache.budgetBytes());
     const auto changed = "class driver; task run(); $display(123456); endtask endclass "
@@ -1529,8 +2380,22 @@ TEST_CASE("Frozen instance values retain exact locations and require a bounded c
     tree = syntax::SyntaxTree::fromBuffer(buffer, sm);
     certificate = cache.certify(std::vector{tree}, {});
     REQUIRE(certificate); // Task-body equivalence alone cannot retain old LSP locations.
+    CHECK(certificate->generation != sameGeneration->generation);
     CHECK_FALSE(cache.find("scope:top", *certificate));
     CHECK(cache.statistics().invalidations == 1);
+    CHECK(cache.statistics().locationSourceComparisons == 2);
+
+    const auto previousFull = cache.statistics().fullCertifications;
+    const auto previousIncremental = cache.statistics().incrementalCertifications;
+    const auto extra = sm.assignText((file.parent_path() / "new-instance-input.sv").string(),
+                                     "module new_instance_input; endmodule\n");
+    const auto extraTree = syntax::SyntaxTree::fromBuffer(extra, sm);
+    const auto graphChange = cache.certify(std::vector{tree, extraTree}, {});
+    REQUIRE(graphChange);
+    CHECK(graphChange->sources.size() == 2);
+    CHECK(cache.statistics().fullCertifications == previousFull + 1);
+    CHECK(cache.statistics().incrementalCertifications == previousIncremental);
+
     valid = false;
     CHECK_FALSE(cache.certify(std::vector{tree}, {}));
     CHECK(cache.statistics().retainedBytes == 0);
@@ -1544,12 +2409,51 @@ TEST_CASE("Frozen instance values retain exact locations and require a bounded c
     server::FrozenInstanceCache tiny({"top"}, 4, sm, [](const auto&) { return true; });
     CHECK_FALSE(tiny.certify(std::vector{tree}, {}));
     CHECK(tiny.statistics().retainedBytes == 0);
+    CHECK(tiny.statistics().fullCertifications == 0);
+    CHECK(tiny.statistics().visitedSyntaxNodes == 0);
+    CHECK(tiny.statistics().lastReason == "instance input certificate exceeds its reserved budget");
+    auto large = sm.assignText((file.parent_path() / "large-instance-proof.sv").string(),
+                               "// " + std::string(8192, 'x') + "\nmodule payload; endmodule\n");
+    auto largeTree = syntax::SyntaxTree::fromBuffer(large, sm);
+    REQUIRE(largeTree->diagnostics().empty());
+    server::FrozenInstanceCache bounded({"payload"}, 4096, sm, [](const auto&) { return true; });
+    CHECK_FALSE(bounded.certify(std::vector{tree, largeTree}, {}));
+    CHECK(bounded.statistics().retainedBytes == 0);
+    CHECK(bounded.statistics().fullCertifications == 0);
+    CHECK(bounded.statistics().lastReason ==
+          "instance input certificate exceeds its reserved budget");
     SourceManager foreign;
     auto foreignTree = syntax::SyntaxTree::fromText("module foreign; endmodule", foreign);
-    CHECK_FALSE(cache.certify(std::vector{foreignTree}, {}));
+    size_t proofCollections = 0;
+    lsp::RequestContext proofRequest("workspace/executeCommand", 13);
+    proofRequest.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before collecting instance hierarchy source proof")
+            ++proofCollections;
+    });
+    CHECK_FALSE(cache.certify(std::vector{tree, foreignTree}, proofRequest));
+    CHECK(proofCollections == 0);
     CHECK(cache.statistics().retainedBytes == 0);
+    REQUIRE(cache.certify(std::vector{tree}, proofRequest));
+    CHECK(proofCollections == 1);
     cache.clear("refresh");
     CHECK(cache.statistics().retainedBytes == 0);
+    lsp::RequestContext coldRequest("workspace/executeCommand", 14);
+    auto coldScope = coldRequest.inputWitnessScope();
+    coldRequest.recordInputWitness(owner, 4);
+    const auto beforeCold = checks;
+    auto cold = cache.certify(std::vector{tree}, coldRequest, true);
+    REQUIRE(cold);
+    CHECK(checks == beforeCold);
+    CHECK_FALSE(cache.find("scope:top", *cold));
+    valid = false; // Physical inputs can fail the final check after admission.
+    cache.store("scope:top", rfl::json::write(values), values, *cold, coldRequest);
+    CHECK(checks == beforeCold + 1);
+    CHECK_FALSE(cache.find("scope:top", *cold));
+    valid = true;
+    cache.clear("refresh");
+    lsp::RequestContext another("workspace/executeCommand", 14);
+    REQUIRE(cache.certify(std::vector{tree}, another, true));
+    CHECK(checks == beforeCold + 2);
 }
 
 TEST_CASE("Class task line changes invalidate dependent RTL and incremental proofs stay bounded",
@@ -1652,6 +2556,16 @@ TEST_CASE("Input evidence is scoped to one dispatch owner and revision", "[froze
     auto notificationScope = notification.inputWitnessScope();
     notification.recordInputWitness(owner, 4);
     CHECK_FALSE(notification.hasInputWitness(owner, 4));
+    lsp::RequestContext background("background/diagnostics", std::nullopt);
+    {
+        auto scope = background.backgroundInputWitnessScope();
+        CHECK_FALSE(background.hasInputWitness(owner, 4));
+        background.recordInputWitness(owner, 4);
+        CHECK(background.hasInputWitness(owner, 4));
+        CHECK_FALSE(background.hasInputWitness(owner, 5));
+        CHECK_FALSE(background.hasInputWitness(replacement, 4));
+    }
+    CHECK_FALSE(background.hasInputWitness(owner, 4));
 }
 
 TEST_CASE("Instance request witnesses do not cross repeated IDs or hide filesystem changes",
@@ -1680,9 +2594,10 @@ TEST_CASE("Instance request witnesses do not cross repeated IDs or hide filesyst
             server.command("slang.getScope", {rfl::Generic(std::string("top.u"))}, 901));
     };
     CHECK(query().find("logic[3:0]") != std::string::npos);
-    CHECK(query().find("logic[3:0]") != std::string::npos);
     REQUIRE(server.m_driver->comp->frozenInstances());
-    CHECK(server.m_driver->comp->frozenInstances()->statistics().requestWitnessReuses >= 1);
+    CHECK(server.m_driver->comp->frozenInstances()->statistics().requestWitnessReuses == 1);
+    CHECK(query().find("logic[3:0]") != std::string::npos);
+    CHECK(server.m_driver->comp->frozenInstances()->statistics().requestWitnessReuses == 2);
     auto* previous = server.m_driver.get();
     const auto header = files.root / "second/instance_width.svh";
     const auto stamp = std::filesystem::last_write_time(header);
@@ -1819,6 +2734,7 @@ TEST_CASE(
     CHECK(cache.find("scope:top", *certificate) == payload);
     CHECK(cache.statistics().fullCertifications == 1);
     CHECK(cache.statistics().incrementalCertifications == 1);
+    CHECK(cache.statistics().locationSourceComparisons == 0);
     // An earlier input changes the declaration context of an unchanged include.
     // Its old class-task mask must not seed the next baseline.
     replace(switches, "`define KIND module\n`define AS_MODULE\n");
@@ -2263,7 +3179,7 @@ TEST_CASE("Scope semantic completions retain epochs through retirement and expli
 }
 #endif
 
-TEST_CASE("Frozen type-parameter completion preserves native broken-argument fallback and repair",
+TEST_CASE("Type-parameter completion follows the frozen instance or current native arguments",
           "[scope-type-completion-fallback]") {
     const bool enabled = GENERATE(false, true);
     FrozenWorkspace files;
@@ -2312,7 +3228,7 @@ endmodule
         REQUIRE(q != items.end());
         REQUIRE(q->m_item.labelDetails);
         CHECK(q->m_item.labelDetails->detail ==
-              (std::string_view(type) == "logic [7:0]" ? " logic[7:0]" : " packet_t"));
+              (!enabled && std::string_view(type) == "logic [7:0]" ? " logic[7:0]" : " packet_t"));
         auto u = std::ranges::find(items, "U", [](const auto& item) { return item.m_item.label; });
         REQUIRE(u != items.end());
         u->resolve();
@@ -2469,12 +3385,149 @@ endmodule
     }
 }
 
+TEST_CASE("An explicit frozen instance retains its value parameter until rebuild",
+          "[scope-frozen-value-parameter]") {
+    FrozenWorkspace files;
+    auto providerText = [](int width) {
+        return fmt::format("package width_cfg; parameter int WIDTH = {}; endpackage\n", width);
+    };
+    files.write("types.sv", providerText(8));
+    files.write("rtl.sv", R"(
+module fifo #(parameter int W = 8)(input logic [W-1:0] data);
+    logic [W-1:0] payload;
+    assign payload = data;
+endmodule
+)");
+    files.write("top.sv", R"(
+module top;
+    logic [width_cfg::WIDTH-1:0] data = '0;
+    fifo #(.W(width_cfg::WIDTH)) u(.data(data));
+    initial $display(u.payload);
+endmodule
+)");
+    files.write("design.f", "types.sv\nrtl.sv\ntop.sv\n");
+    Config config;
+    config.flags = "--single-unit --threads 1 --top top -Werror=port-width-trunc";
+    config.build = "design.f";
+    config.experimentalCooperativeAnalysis = true;
+    config.experimentalScopeSemanticCache = true;
+    config.frozenSources =
+        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top.u"}};
+    files.write(".slang/server.json", rfl::json::write(config));
+    FrozenHarness server(files.initialize());
+    auto provider = server.openFile("types.sv");
+    auto consumer = server.openFile("top.sv");
+    const auto hoverPosition = consumer.getPosition(consumer.before("payload").m_offset + 1);
+    auto hoverWidth = [&](std::string_view width) {
+        auto hover = server.getDocHover({.textDocument = {.uri = consumer.m_uri},
+                                         .position = hoverPosition});
+        REQUIRE(hover);
+        CHECK(rfl::get<lsp::MarkupContent>(hover->contents).value.find(width) != std::string::npos);
+    };
+    auto boundaryErrors = [&]() {
+        server.m_driver->runPendingDiagnostics();
+        const auto diagnostics = server.client.getDiagnostics(consumer.m_uri);
+        return std::ranges::count_if(diagnostics, [](const auto& diagnostic) {
+            return diagnostic.severity == lsp::DiagnosticSeverity::Error &&
+                   diagnostic.message.find("truncates from 16 to 8 bits") != std::string::npos;
+        });
+    };
+
+    hoverWidth("logic[7:0]");
+    CHECK(boundaryErrors() == 0);
+    provider.replaceAll(providerText(16));
+    provider.publishChanges();
+    hoverWidth("logic[7:0]");
+    files.write("types.sv", providerText(16));
+    provider.save();
+    consumer.save();
+    hoverWidth("logic[7:0]");
+    CHECK(boundaryErrors() == 1);
+    CHECK(server.client.getDiagnostics(URI::fromFile(files.root / "rtl.sv")).empty());
+
+    REQUIRE(rfl::from_generic<bool>(server.command("slang.rebuildScopeLibrary")).value());
+    hoverWidth("logic[15:0]");
+    CHECK(boundaryErrors() == 0);
+}
+
+TEST_CASE("An explicit frozen instance retains its type parameter until rebuild",
+          "[scope-frozen-type-parameter]") {
+    FrozenWorkspace files;
+    files.write("rtl.sv", R"(
+module fifo #(parameter type T = logic [7:0])(input T data);
+    T payload;
+    assign payload = data;
+endmodule
+)");
+    auto consumerText = [](int width, std::string_view argument) {
+        return fmt::format(R"(
+module top;
+    logic [{}:0] data = '0;
+    fifo #(.T({})) u(.data(data));
+    initial $display(u.payload);
+endmodule
+)", width - 1, argument);
+    };
+    const auto initial = consumerText(8, "logic [7:0]");
+    const auto widened = consumerText(16, "logic [15:0]");
+    files.write("top.sv", initial);
+    files.write("design.f", "rtl.sv\ntop.sv\n");
+    Config config;
+    config.flags = "--single-unit --threads 1 --top top -Werror=port-width-trunc";
+    config.build = "design.f";
+    config.experimentalCooperativeAnalysis = true;
+    config.experimentalScopeSemanticCache = true;
+    config.frozenSources =
+        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top.u"}};
+    files.write(".slang/server.json", rfl::json::write(config));
+    FrozenHarness server(files.initialize());
+    auto consumer = server.openFile("top.sv");
+    auto checkWidth = [&](std::string_view width) {
+        auto hover = server.getDocHover({
+            .textDocument = {.uri = consumer.m_uri},
+            .position = consumer.getPosition(consumer.before("payload").m_offset + 1)});
+        REQUIRE(hover);
+        CHECK(rfl::get<lsp::MarkupContent>(hover->contents).value.find(width) != std::string::npos);
+    };
+    auto hasError = [&](std::string_view message) {
+        server.m_driver->runPendingDiagnostics();
+        return std::ranges::any_of(server.client.getDiagnostics(consumer.m_uri),
+                                  [&](const auto& diagnostic) {
+            return diagnostic.severity == lsp::DiagnosticSeverity::Error &&
+                   diagnostic.message.find(message) != std::string::npos;
+        });
+    };
+
+    checkWidth("Width: `8`");
+    consumer.replaceAll(widened);
+    consumer.publishChanges();
+    checkWidth("Width: `8`");
+    files.write("top.sv", widened);
+    consumer.save();
+    CHECK(hasError("truncates from 16 to 8 bits"));
+    CHECK(server.client.getDiagnostics(URI::fromFile(files.root / "rtl.sv")).empty());
+
+    consumer.replaceAll(consumerText(16, "MissingType"));
+    consumer.save();
+    checkWidth("Width: `8`");
+    CHECK(hasError("MissingType"));
+    consumer.replaceAll(widened);
+    consumer.save();
+    CHECK_FALSE(hasError("MissingType"));
+
+    REQUIRE(rfl::from_generic<bool>(server.command("slang.rebuildScopeLibrary")).value());
+    checkWidth("Width: `16`");
+    CHECK_FALSE(hasError("truncates from 16 to 8 bits"));
+}
+
 TEST_CASE("Projected RTL dependencies exclude intervening mutable roots",
           "[scope-projected-rtl]") {
     FrozenWorkspace files;
     files.write("fixed.sv", "`timescale 1ns/1ps\nmodule stable(input logic a, output wire y); "
                             "leaf child(.*); endmodule\n");
-    files.write("leaf.sv", "module leaf(input logic a, output wire y); assign y=a; endmodule\n");
+    const std::string originalLeaf =
+        "module leaf(input logic a, output wire y); assign y=a; endmodule\n";
+    files.write("leaf.sv", originalLeaf);
     const auto source = [](int value) {
         return fmt::format("module top; localparam int VALUE={}; logic a; wire y; "
                            "stable u(.*); endmodule\n", value);
@@ -2517,18 +3570,40 @@ TEST_CASE("Projected RTL dependencies exclude intervening mutable roots",
     CHECK(bodies->cache.lock()->status().hits > 0);
     const auto generation = setting->library->generation;
     auto provider = server.openFile("leaf.sv");
+    REQUIRE_NOTHROW(server.m_driver->trustedLibrarySourceContext(URI{}));
+    user.replaceAll(source(5));
+    user.publishChanges();
+    REQUIRE_NOTHROW(server.m_driver->trustedLibrarySourceContext(URI{}));
     const std::string changed =
         "module leaf(input logic a, output wire y); assign y=~a; endmodule\n";
-    server.m_driver->onDocDidChange(
-        {.textDocument = {.version = 2, .uri = provider.m_uri},
-         .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = changed}}});
-    CHECK_THROWS_AS(server.m_driver->trustedLibrarySourceContext(URI{}), lsp::RequestFailed);
+    const auto editProvider = [&](int version, const std::string& text) {
+        server.m_driver->onDocDidChange(
+            {.textDocument = {.version = version, .uri = provider.m_uri},
+             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = text}}});
+    };
+    editProvider(2, changed);
+    CHECK_NOTHROW(server.m_driver->trustedLibrarySourceContext(URI{}));
+    CHECK_THROWS_AS(server.m_driver->requireFixedScopeQueryCoordinates(provider.m_uri),
+                    lsp::RequestFailed);
+    CHECK(server.m_driver->editorVersion(provider.m_uri) == 2);
+    CHECK(server.m_driver->getDocument(provider.m_uri)->textMatches(originalLeaf));
+    user.replaceAll(source(6));
+    user.publishChanges();
+    auto current = server.m_driver->getDocument(user.m_uri)->getAnalysis()->getCompilation();
+    auto& top = current->getRoot().topInstances.front()->body;
+    CHECK(top.find("VALUE")->as<ast::ParameterSymbol>().getValue().integer().as<int>() == 6);
+    editProvider(3, originalLeaf);
+    CHECK_NOTHROW(server.m_driver->requireFixedScopeQueryCoordinates(provider.m_uri));
+    editProvider(4, changed);
+    CHECK_NOTHROW(server.m_driver->trustedLibrarySourceContext(URI{}));
+    CHECK_THROWS_AS(server.m_driver->requireFixedScopeQueryCoordinates(provider.m_uri),
+                    lsp::RequestFailed);
     REQUIRE(rfl::from_generic<bool>(server.command("slang.rebuildScopeLibrary")).value());
     auto refreshed = server.m_driver->options.get<server::TrustedUvmImport>();
     REQUIRE(refreshed);
     CHECK(refreshed->library->generation != generation);
     CHECK(server.m_driver->getDocument(provider.m_uri)->textMatches(changed));
-    CHECK(server.m_driver->getDocument(user.m_uri)->textMatches(source(4)));
+    CHECK(server.m_driver->getDocument(user.m_uri)->textMatches(source(6)));
 }
 
 TEST_CASE("Projected RTL checks mutable preprocessing context before importing",
@@ -2576,7 +3651,9 @@ TEST_CASE("Projected RTL checks mutable preprocessing context before importing",
         server.m_driver->onDocDidChange(
             {.textDocument = {.version = 2, .uri = user.m_uri},
              .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = switches(true)}}});
-        CHECK_THROWS_AS(server.m_driver->trustedLibrarySourceContext(URI{}), lsp::RequestFailed);
+        CHECK_NOTHROW(server.m_driver->trustedLibrarySourceContext(URI{}));
+        CHECK_THROWS_AS(server.m_driver->requireFixedScopeQueryCoordinates(user.m_uri),
+                        lsp::RequestFailed);
         return;
     }
     REQUIRE(setting->library->projectedDefinitions);

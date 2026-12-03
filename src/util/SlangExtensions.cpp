@@ -10,6 +10,7 @@
 
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "slang/ast/Compilation.h"
 #include "slang/ast/types/AllTypes.h"
@@ -22,26 +23,22 @@ namespace server {
 using namespace slang;
 
 bool hasValidBuffers(const SourceManager& sm, const std::shared_ptr<syntax::SyntaxTree>& tree) {
-    if (!tree)
-        return false;
-
-    // Check the main buffer and included buffers
-    auto buffers = tree->getSourceBufferIds();
-    for (auto buf : buffers) {
-        if (buf.valid() && !sm.isLatestData(buf)) {
-            return false;
-        }
-    }
-
-    return true;
+    return tree && sm.areLatestSourceBuffers(tree->getSourceBufferIds());
 }
 
-void validateUvmMacroEnvironment(const syntax::SyntaxTree& prefix, const syntax::SyntaxTree& tree) {
+void validateUvmMacroEnvironment(const syntax::SyntaxTree& prefix, const syntax::SyntaxTree& tree,
+                                 bool includesPrefix,
+                                 std::optional<syntax::SyntaxTree::MacroList> originalMacros) {
     // Contract: user source must not replace or undefine the external/UVM macro environment.
     std::unordered_map<std::string_view, const syntax::DefineDirectiveSyntax*> macros;
-    for (auto* d : tree.getDefinedMacros())
+    const auto finalMacros = tree.getDefinedMacros();
+    const auto prefixMacros = originalMacros.value_or(prefix.getDefinedMacros());
+    if (prefixMacros.empty())
+        return;
+    macros.reserve(finalMacros.size());
+    for (auto* d : finalMacros)
         macros[d->name.valueText()] = d;
-    for (auto* d : prefix.getDefinedMacros()) {
+    for (auto* d : prefixMacros) {
         auto name = d->name.valueText();
         if (!d->name.location().valid() || d->name.location() == SourceLocation::NoLocation)
             continue;
@@ -49,11 +46,24 @@ void validateUvmMacroEnvironment(const syntax::SyntaxTree& prefix, const syntax:
         if (it == macros.end() || it->second != d)
             throw std::runtime_error("UVM / external macro overridden by user source");
     }
-    for (const auto& ref : tree.getMacroRefs())
-        if (ref.syntax && ref.syntax->kind == syntax::SyntaxKind::UndefDirective && ref.definition)
-            for (auto* d : prefix.getDefinedMacros())
-                if (ref.definition == d)
-                    throw std::runtime_error("UVM macro undefined by user source");
+    std::unordered_set<const syntax::DefineDirectiveSyntax*> prefixDefinitions;
+    auto refs = tree.getMacroRefs();
+    if (includesPrefix) {
+        const auto count = prefix.getMacroRefs().size();
+        if (refs.size() < count)
+            throw std::runtime_error("composed UVM macro references are incomplete");
+        refs = refs.subspan(count);
+    }
+    for (const auto& ref : refs) {
+        if (!ref.syntax || ref.syntax->kind != syntax::SyntaxKind::UndefDirective || !ref.definition)
+            continue;
+        // The final table alone cannot prove that a definition survived the
+        // entire parse. Check the exact origin recorded on each active undef.
+        if (prefixDefinitions.empty())
+            prefixDefinitions.insert(prefixMacros.begin(), prefixMacros.end());
+        if (prefixDefinitions.contains(ref.definition))
+            throw std::runtime_error("UVM macro undefined by user source");
+    }
 }
 
 const ast::Type& unwrapErrorType(const ast::Type& type) {

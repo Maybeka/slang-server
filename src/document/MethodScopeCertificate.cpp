@@ -4,10 +4,13 @@
 #include "util/DirectoryProofPlan.h"
 #include "util/MethodInputProof.h"
 #include "util/UvmPhaseTrace.h"
+#include "util/SourceSyntaxReachability.h"
+#include "util/SlangExtensions.h"
 #include <algorithm>
 #include <atomic>
 #include <set>
 #include <sstream>
+#include <unordered_map>
 
 #include "slang/driver/SourceLoader.h"
 #include "slang/parsing/Preprocessor.h"
@@ -32,8 +35,9 @@ MethodScopeOverlay::ResolvedSource MethodScopeOverlay::resolveSource(const Confi
     require(document && document->getVersion(), "open target required");
     if (bodyQueries) {
         // Never force a full previous-generation analysis merely to speculate
-        // about an edit. Preparation requires a previously queried live view.
-        require(document->hasAnalysis(), "current query context required");
+        // about an edit. A previously queried view can resume from a completed
+        // native model if diagnostics released its per-document index.
+        require(document->hasMethodBodyQueryContext(), "current query context required");
         require(!d.completions.resolveEdits, "deferred callable edits required");
         auto [graph, resolvedAnalysis] = document->getAnalysisAndInputs(ctx);
         contextPhases.mark("body-context-resolved-inputs");
@@ -205,6 +209,70 @@ MethodScopeOverlay::ResolvedSource MethodScopeOverlay::resolveSource(const Confi
     return {std::move(tree), std::move(analysis), occurrence, std::move(document)};
 }
 
+void MethodScopeOverlay::captureFixedPackageNamespace(
+    BufferID occurrence, std::vector<BufferID>& buffers, const lsp::RequestContext& ctx) {
+    auto& d = *driver;
+    // This proof applies to name and source-origin checks for package-only imports.
+    // Projected and compilation-unit declarations can depend on mutable syntax.
+    const auto setting = d.options.get<TrustedUvmImport>();
+    const auto& witness = d.m_trustedNamespaceWitness;
+    if (!setting || !setting->enabled || !setting->library ||
+        !setting->library->definitions.empty() || setting->library->hasUnitDeclarations ||
+        setting->library->projectedDefinitions || !witness || !witness->compatible ||
+        witness->library.lock() != setting->library || witness->units.size() != 1 ||
+        d.m_nativeInputsFailed || d.m_configuredUnits.size() != 1)
+        return;
+    const auto tree = witness->units.front().lock();
+    const auto& unit = *d.m_configuredUnits.front();
+    if (!tree || tree != unit.getCachedSyntaxTree() || !unit.isNativeCompilationUnit() ||
+        !hasValidBuffers(d.sm, tree))
+        return;
+
+    const auto path = d.sm.getFullPath(occurrence);
+    BufferID configuredOccurrence;
+    const auto inputs = tree->getSourceBufferIds();
+    for (const auto id : inputs) {
+        if (d.sm.getFullPath(id) != path)
+            continue;
+        if (configuredOccurrence.valid() ||
+            d.sm.getSourceText(id) != d.sm.getSourceText(occurrence))
+            return;
+        configuredOccurrence = id;
+    }
+    if (!configuredOccurrence.valid())
+        return;
+    const SourceSyntaxReachability reachable(d.sm, configuredOccurrence);
+    size_t visited = 0;
+    auto findMethod = [&](auto&& self, const syntax::SyntaxNode& node) -> bool {
+        if ((visited++ & 255) == 0)
+            ctx.checkpoint("during configured namespace body identity");
+        if (reachable.excludes(node))
+            return false;
+        if (const auto* fn = node.as_if<syntax::FunctionDeclarationSyntax>()) {
+            const auto first = fn->getFirstToken().location();
+            if (first.buffer() != configuredOccurrence || first.offset() != functionBegin)
+                return false;
+            return fn->semi.range().end() == SourceLocation(configuredOccurrence, bodyBegin) &&
+                   fn->end.location() == SourceLocation(configuredOccurrence, bodyEnd) &&
+                   fn->getLastToken().range().end() ==
+                       SourceLocation(configuredOccurrence, functionEnd);
+        }
+        for (uint32_t i = 0; i < node.getChildCount(); ++i) {
+            if (const auto* child = node.childNode(i); child && self(self, *child))
+                return true;
+        }
+        return false;
+    };
+    ctx.checkpoint("before configured namespace body identity");
+    if (tree != bodyOwner->getSyntaxTree() && !findMethod(findMethod, tree->root()))
+        return;
+    ctx.checkpoint("after configured namespace body identity");
+    // The physical proof must cover the configured witness tree,
+    // even when the local query had an independent package-only view.
+    buffers.insert(buffers.end(), inputs.begin(), inputs.end());
+    fixedPackageNamespace = setting->library;
+}
+
 void MethodScopeOverlay::captureWitnesses(const Config& config, ast::Compilation& compilation,
                                           BufferID occurrence, const lsp::RequestContext& ctx,
                                           UvmPhaseTrace& phases) {
@@ -219,6 +287,8 @@ void MethodScopeOverlay::captureWitnesses(const Config& config, ast::Compilation
             const auto& pp = syntaxTree->getPreprocessorMetadata();
             buffers.insert(buffers.end(), pp.sourceBufferIds.begin(), pp.sourceBufferIds.end());
         }
+        if (generalBody && optimizedCertification(config))
+            captureFixedPackageNamespace(occurrence, buffers, ctx);
         if (optimizedCertification(config)) {
             sourceWitness.emplace(d.sm.captureSnapshotView(buffers));
             input->sources.cwd = sourceWitness->cwd;
@@ -250,11 +320,18 @@ void MethodScopeOverlay::captureWitnesses(const Config& config, ast::Compilation
         require(frozen.metadata.trees.size() == 1, "diagnostic graph is not a single unit");
     phases.mark("body-prepare-snapshot");
     ctx.checkpoint("method certificate snapshot ready");
-    for (auto& [openUri, doc] : d.docs)
-        if (doc->getVersion() && d.isDocumentOpen(openUri)) {
+    std::unordered_map<std::string, std::string_view> editorBuffers;
+    for (const auto& openUri : d.m_openDocs)
+        if (auto found = d.docs.find(openUri);
+            found != d.docs.end() && found->second->getVersion()) {
+            const auto& doc = found->second;
             require(bodyQueries || openUri == uri, "phase one requires only target header open");
-            documents.emplace(openUri, DocumentWitness{doc.get(), doc->getBuffer().getId(),
-                                                       *doc->getVersion(), plain(*doc)});
+            if (openUri == uri)
+                require(plain(*doc) == text, "editor text changed during certification");
+            documents.emplace(openUri, DocumentWitness{
+                doc.get(), doc->getBuffer().getId(), *doc->getVersion()});
+            if (bodyQueries && d.sm.isLatestData(doc->getBuffer()))
+                editorBuffers.try_emplace(d.sm.getFullPath(doc->getBuffer()).string(), doc->getText());
         }
     // Explicit immutable libraries keep their existing manual-rebuild contract.
     // Re-reading those sources on every local query defeats semantic reuse.
@@ -278,6 +355,14 @@ void MethodScopeOverlay::captureWitnesses(const Config& config, ast::Compilation
             for (const auto& file : frozen.input->sources.files)
                 action(file);
         }
+    };
+    auto matchesEditorBuffer = [&](const auto& file) {
+        auto found = editorBuffers.find(file.fullPath);
+        if (found == editorBuffers.end())
+            return false;
+        const std::string_view parsed = file.bytes;
+        const auto editor = found->second;
+        return parsed.size() == editor.size() && (parsed.data() == editor.data() || parsed == editor);
     };
     const bool fastWitnesses = optimizedCertification(config);
     auto readWitness = [fastWitnesses, &ctx](const std::string& path) {
@@ -342,14 +427,17 @@ void MethodScopeOverlay::captureWitnesses(const Config& config, ast::Compilation
             return; // Generated inputs are immutable parts of the captured parse context.
         require(!file.generated, "generated input");
         const auto& bytes = witness(file.fullPath);
-        if (URI::fromFile(file.fullPath) != uri) {
+        // The source inventory includes editor overlays from the lookup cache,
+        // even when a file does not appear in the active compilation graph.
+        // Retain its independent disk witness, including a missing disk file.
+        if (!matchesEditorBuffer(file) && URI::fromFile(file.fullPath) != uri) {
             if (!bytes) {
                 throw InputsChanged("missing source witness");
             }
-            auto source = *bytes;
-            if (source.empty() || source.back() != '\0')
-                source.push_back('\0');
-            if (source != file.bytes) {
+            std::string_view parsed = file.bytes;
+            if (bytes->empty() || bytes->back() != '\0')
+                parsed.remove_suffix(1);
+            if (parsed != *bytes) {
                 throw InputsChanged("source changed before certification");
             }
         }
@@ -358,18 +446,28 @@ void MethodScopeOverlay::captureWitnesses(const Config& config, ast::Compilation
     const auto& sourceLookups = sourceWitness ? sourceWitness->lookups
                                               : frozen.input->sources.lookups;
     for (const auto& lookup : sourceLookups) {
+        bool editorLookup = false;
         if (sourceWitness && !sourceWitness->disableProximatePaths && lookup.fileId) {
             const auto& file = sourceWitness->files.at(lookup.fileId - 1);
             if (lookup.path != file.fullPath)
                 sourceAliases.emplace(lookup.path, file.fullPath);
             if (immutableFiles.contains(file.fullPath))
                 continue;
+            editorLookup = matchesEditorBuffer(file);
         }
         else if (immutableFiles.contains(lookup.path))
             continue;
+        else if (lookup.fileId && !editorBuffers.empty()) {
+            auto isDirectOverlay = [&](const auto& file) {
+                return lookup.path == file.fullPath && matchesEditorBuffer(file);
+            };
+            editorLookup = sourceWitness
+                               ? isDirectOverlay(sourceWitness->files.at(lookup.fileId - 1))
+                               : isDirectOverlay(frozen.input->sources.files.at(lookup.fileId - 1));
+        }
         require(lookup.fileId || lookup.errorValue == int(std::errc::no_such_file_or_directory),
                 "unsupported lookup failure");
-        if (bool(witness(lookup.path)) != bool(lookup.fileId)) {
+        if (bool(witness(lookup.path)) != bool(lookup.fileId) && !editorLookup) {
             throw InputsChanged("lookup changed");
         }
     }

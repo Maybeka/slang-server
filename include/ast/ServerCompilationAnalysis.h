@@ -25,6 +25,8 @@
 #include "slang/util/Bag.h"
 
 namespace server {
+
+class ProjectedInstanceHierarchy;
 using namespace slang;
 
 // Diagnostic execution policy only; never a semantic input or a cached proof.
@@ -46,13 +48,19 @@ class ServerCompilationAnalysis : public std::enable_shared_from_this<ServerComp
     // Keep the semantic graph independently owned. A retained graph must not
     // pin this editing wrapper's indexes, analysis managers and buffer handles.
     std::shared_ptr<slang::ast::Compilation> m_compilationOwner;
-    bool m_independentInitialBodyModel = false;
+    bool m_independentBodyModel = false;
 
 public:
     ServerCompilationAnalysis(
         const std::unordered_map<std::string, std::shared_ptr<SlangDoc>>& documents, Bag& options,
         SourceManager& sourceManager, const lsp::RequestContext& ctx = {},
-        bool disposableRoot = false, std::shared_ptr<const void> sourceOwner = {});
+        bool disposableRoot = false, std::shared_ptr<const void> sourceOwner = {},
+        bool postponeInstanceIndex = false);
+    ServerCompilationAnalysis(Bag& options, std::vector<std::shared_ptr<syntax::SyntaxTree>> trees,
+                              SourceManager& sourceManager, const lsp::RequestContext& ctx,
+                              bool disposableRoot, std::shared_ptr<const void> sourceOwner,
+                              bool postponeInstanceIndex = false,
+                              std::shared_ptr<slang::ast::Compilation> nativePlan = {});
     ~ServerCompilationAnalysis();
 
     /// Only called before this analysis escapes from a private model / driver.
@@ -60,6 +68,7 @@ public:
     bool diagnosticsReady() const { return bool(m_driverAnalysis); }
     ParallelDiagnosticStats parallelDiagnosticStats() const { return m_parallelStats; }
     const TrustedImportStatus& libraryImportStatus() const { return m_libraryImportStatus; }
+    std::span<const slang::BufferID> inputSourceBuffers() const { return m_inputSourceBuffers; }
 
     slang::ast::Compilation& compilation;
 
@@ -67,8 +76,8 @@ public:
     /// navigating a compilation via the sidebar
     InstanceIndexer instances;
 
-    /// Issue all semantic diagnostics from the compilation to the diagnostic engine
-    void issueDiagnosticsTo(
+    /// Issue semantic and driver diagnostics, returning the coalesced driver diagnostics.
+    slang::Diagnostics issueDiagnosticsTo(
         slang::DiagnosticEngine& diagEngine, const lsp::RequestContext& ctx = {},
         const std::function<void(size_t, const slang::Diagnostic&)>& issue = {});
 
@@ -91,6 +100,13 @@ public:
 
 private:
     friend class ServerCompilation;
+    std::unique_ptr<ProjectedInstanceHierarchy> m_projectedInstances;
+    bool m_instanceIndexDeferred = false;
+    bool m_canReuseRetiredSegmentsOnce = false;
+    void buildInstanceIndex(const lsp::RequestContext& ctx, bool deferLeaves);
+    bool matchesInputSyntax(std::span<const std::shared_ptr<slang::syntax::SyntaxTree>> trees) const;
+    // Only isolated models replace the original input trees with namespace views.
+    std::vector<std::weak_ptr<slang::syntax::SyntaxTree>> m_originalSyntax;
     // Caller must hold the sole owning reference and discard diagnostic routes first.
     bool releaseRecomputableCaches();
 
@@ -98,7 +114,9 @@ private:
     const slang::ast::Symbol& lookupConeSymbol(const std::string& path,
                                                const lsp::RequestContext& ctx = {});
 
-    /// Retained buffer data to prevent deallocation while this compilation exists
+    /// Ordered unique buffer IDs for both source retention and diagnostic coverage.
+    std::vector<slang::BufferID> m_inputSourceBuffers;
+    /// Retained buffer data to prevent deallocation while this compilation exists.
     std::vector<std::shared_ptr<void>> m_retainedBuffers;
 
     /// Analysis options from the bag, used for driver analysis
@@ -113,6 +131,10 @@ private:
     std::shared_ptr<slang::analysis::AnalysisManager> m_driverAnalysis;
     bool m_importedProcedureReplay = false;
     std::weak_ptr<class ScopeBodyCache> m_scopeBodyCache;
+    // Original routed trees for a bind replacement deferred by the first
+    // definition request. Discarded with this model if a newer edit wins.
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> m_pendingBindInputs;
+    void prepareDeferredBindOwner(const lsp::RequestContext& ctx);
 
     /// Instance-aware driver queries that can elaborate the unfrozen compilation.
     std::unique_ptr<slang::analysis::AnalysisQueries> m_analysisQueries;

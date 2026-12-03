@@ -16,6 +16,33 @@ The [November 2026 reference implementation review](reference-feature-review-202
 records the product decisions. The [performance roadmap](performance-roadmap-status.md)
 sets the priorities for general freeze coverage, incremental editing and native fallback.
 
+## Semantic freezing principle
+
+The purpose of semantic freezing is fast, predictable editor queries and
+diagnostics. Keeping completed semantic results stable allows the server to
+reuse them on ordinary edits. Evaluate the end-to-end latency of queries and
+diagnostic publication after the first and subsequent edits, including edits
+that require native fallback. Measure startup cost separately and compare all
+results with freezing disabled on the same workload.
+
+Once a scope is frozen, reuse its retained semantic results until the user
+explicitly requests a rebuild. Edits and saves, including changes to external
+inputs used when the scope was frozen, must leave those results and the scope's
+internal diagnostics unchanged. Check eligibility when establishing or
+rebuilding a frozen scope. During ordinary edits, check what editable code
+requires from the retained results at the boundary and reuse those results
+without revalidating their dependencies for freshness.
+
+When editable code causes an error involving a frozen object, report it at the
+editable location and include the frozen location as related information when
+helpful. For example, a new 64-bit connection to a retained 32-bit port can
+produce a diagnostic at the connection. The port retains its width until an
+explicit rebuild.
+
+Validate semantic freezing with external edits that preserve the frozen
+results, diagnostics originating on the editable side of the boundary, and an
+explicit rebuild that adopts the updated inputs.
+
 ## Repository and release contents
 
 - Keep product source, public configuration and design documentation, regression

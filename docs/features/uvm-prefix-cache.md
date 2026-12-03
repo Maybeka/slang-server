@@ -110,7 +110,9 @@ boundaries. Reuse requires unchanged ordered options, root identity, retained
 source bytes, generated command-line definitions, include lookup topology and
 fixed macro state. Every job still performs semantic analysis and produces the
 complete diagnostics and inactive regions. Incompatible snapshots reset the
-worker context; a failed resume restarts the entire job with fresh native parsing.
+worker context. A macro override can use the completed native suffix when its
+source graph matches the snapshot. A failed source-graph proof restarts the
+entire job with fresh native parsing.
 One-shot diagnostic parses and permanently declined foreground parses do not
 capture unused checkpoints.
 
