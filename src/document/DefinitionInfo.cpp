@@ -439,7 +439,10 @@ void renderDrivers(markup::Document& doc, const ast::Symbol& symbol, ShallowAnal
                    const SourceManager& sourceManager, const Config::HoverConfig& hovers,
                    bool renderInputPortDriver, bool followPortDriver,
                    SmallVector<const syntax::SyntaxNode*, 4>* renderedGroupSyntaxes = nullptr) {
-    if (!ast::ValueSymbol::isKind(symbol.kind) || symbol.kind == ast::SymbolKind::EnumValue)
+    // Constants cannot have drivers. Asking the analysis manager here would
+    // bind the private hover model before the full-design diagnostic pass.
+    if (!ast::ValueSymbol::isKind(symbol.kind) || symbol.kind == ast::SymbolKind::EnumValue ||
+        symbol.kind == ast::SymbolKind::Parameter || symbol.kind == ast::SymbolKind::Specparam)
         return;
 
     SmallVector<const syntax::SyntaxNode*, 4> rootRenderedGroupSyntaxes;

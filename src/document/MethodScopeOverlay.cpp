@@ -369,6 +369,9 @@ MethodScopeOverlay::MethodScopeOverlay(ServerDriver& d, const Config& config, co
             bodyEnd = selected->end.location().offset();
             originalBodyEnd = bodyEnd;
             originalBuffer = occurrence.getId();
+            const auto name = selected->prototype->name->getLastToken().range();
+            if (name.start().buffer() == occurrence && name.end().buffer() == occurrence)
+                functionNameRange = name;
             currentBuffer = document->getBuffer().getId();
             version = *document->getVersion();
             text = plain(*document);

@@ -928,6 +928,12 @@ TEST_CASE("General body queries retain package module and out-of-block contexts"
             auto definition = rfl::json::write(server.getDocDefinition(
                 {.textDocument = {.uri = doc.m_uri}, .position = doc.getPosition(at)}));
             REQUIRE(state(server).active);
+            const auto methodStart = text.rfind("run(input int arg)");
+            REQUIRE(methodStart != std::string::npos);
+            const auto methodPosition = doc.getPosition(methodStart + 1);
+            const auto methodDefinition = rfl::json::write(server.getDocDefinition(
+                {.textDocument = {.uri = doc.m_uri}, .position = methodPosition}));
+            CHECK(state(server).active);
             bodyConfig(workspace, false);
             ServerHarness native(workspace.params());
             auto oracle = native.openFile("item.svh", text);
@@ -936,6 +942,14 @@ TEST_CASE("General body queries retain package module and out-of-block contexts"
             CHECK(definition ==
                   rfl::json::write(native.getDocDefinition({.textDocument = {.uri = oracle.m_uri},
                                                             .position = oracle.getPosition(at)})));
+            CHECK(methodDefinition == rfl::json::write(native.getDocDefinition(
+                {.textDocument = {.uri = oracle.m_uri}, .position = methodPosition})));
+            const auto argumentPosition = doc.getPosition(text.find("arg", methodStart) + 1);
+            CHECK(rfl::json::write(server.getDocDefinition(
+                {.textDocument = {.uri = doc.m_uri}, .position = argumentPosition})) ==
+                rfl::json::write(native.getDocDefinition(
+                    {.textDocument = {.uri = oracle.m_uri}, .position = argumentPosition})));
+            CHECK_FALSE(state(server).active);
         }
     }
 }

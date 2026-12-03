@@ -599,6 +599,38 @@ endmodule
     }
 }
 
+TEST_CASE("Constant hovers do not start driver analysis", "[hover-constant-drivers]") {
+    ServerHarness server;
+    auto doc = server.openFile("constant_hover.sv", R"(
+module top;
+    parameter int WIDTH = 4;
+    specparam DELAY = 2;
+    logic [WIDTH-1:0] data;
+    initial data = '0;
+endmodule
+)");
+
+    auto opened = server.getDoc(doc.m_uri);
+    opened->invalidateAnalysis();
+    const auto compilation = opened->getCompilation();
+    REQUIRE_FALSE(compilation->isElaborated());
+
+    for (auto token : {std::string_view("WIDTH"), std::string_view("DELAY")}) {
+        CAPTURE(token);
+        const auto hover = doc.getHoverAt(doc.before(std::string(token) + " =").m_offset);
+        REQUIRE(hover);
+        const auto content = rfl::get<lsp::MarkupContent>(hover->contents);
+        CHECK(content.value.find(token) != std::string::npos);
+        if (token == "WIDTH")
+            CHECK(content.value.find("Value:") != std::string::npos);
+        CHECK(opened->getCompilation() == compilation);
+        CHECK_FALSE(compilation->isElaborated());
+    }
+
+    REQUIRE(doc.getHoverAt(doc.before("data =").m_offset));
+    CHECK(compilation->isElaborated());
+}
+
 TEST_CASE("HoverValidString") {
     // Test that valid ASCII/UTF-8 strings display normally
     ServerHarness server;
