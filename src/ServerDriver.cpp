@@ -2664,6 +2664,11 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
         if (!symSyntax) {
             if (auto* typeParam = symbol->as_if<ast::TypeParameterSymbol>())
                 symSyntax = typeParam->getTypeAlias().getSyntax();
+            else if (auto* property = symbol->as_if<ast::ClassPropertySymbol>()) {
+                // An embedded covergroup declares a property with no separate syntax.
+                if (auto* group = property->getType().as_if<ast::CovergroupType>())
+                    symSyntax = group->getSyntax();
+            }
         }
         if (!symSyntax) {
             ERROR("Failed to get syntax for symbol {} of kind {}", symbol->name,
