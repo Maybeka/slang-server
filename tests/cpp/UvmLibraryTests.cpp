@@ -411,7 +411,7 @@ TEST_CASE("Retirement resumes a fixed prefix with current native loader inputs",
     CHECK(body.find("V")->as<ast::ParameterSymbol>().getValue().integer().as<int>() == 46);
 }
 
-TEST_CASE("Native retirement rejects edited fixed roots and included dependencies",
+TEST_CASE("Native retirement retains fixed semantics and edited root or include text",
           "[scope-semantic][scope-retirement-fixed-edit]") {
     const bool header = GENERATE(false, true);
     LibraryWorkspace files;
@@ -445,16 +445,17 @@ TEST_CASE("Native retirement rejects edited fixed roots and included dependencie
         {.textDocument = {.version = 2, .uri = uri},
          .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = edited}}});
     driver->preserveTrustedUvmForRetirement();
-    CHECK_THROWS_AS(server::ServerDriver::createFromFileLists(
-                        indexer, client, config, {"design.f"}, files.root.string(), driver.get(),
-                        true, true),
-                    lsp::RequestFailed);
-    CHECK(driver->getDocument(uri)->getText().starts_with(edited));
-    CHECK(driver->options.get<server::TrustedUvmImport>()->library->generation == generation);
-    driver->preserveTrustedUvmForRetirement(false);
-    auto rebuilt = server::ServerDriver::createFromFileLists(
+    auto retired = server::ServerDriver::createFromFileLists(
         indexer, client, config, {"design.f"}, files.root.string(), driver.get(), true, true);
+    REQUIRE(retired);
+    CHECK(retired->editorText(uri).starts_with(edited));
+    CHECK(retired->editorVersion(uri) == 2);
+    CHECK(retired->getDocument(uri)->getText().starts_with(header ? headerText : rootText));
+    CHECK(retired->options.get<server::TrustedUvmImport>()->library->generation == generation);
+    auto rebuilt = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), retired.get(), true, true);
     REQUIRE(rebuilt);
+    CHECK(rebuilt->getDocument(uri)->getText().starts_with(edited));
     CHECK(rebuilt->options.get<server::TrustedUvmImport>()->library->generation != generation);
     CHECK(rebuilt->comp->getInstancesOfModule("top").size() == 1);
 }
@@ -466,7 +467,7 @@ TEST_CASE("Cancelled RTL consumers release models and evicted source generations
     config.experimentalScopeSemanticCache = true;
     config.experimentalCooperativeAnalysis = true;
     config.frozenSources =
-        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top.u"}, .maxMiB = 1};
+        Config::FrozenSourcesConfig{.modules = std::vector<std::string>{"stable"}, .maxMiB = 1};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     files.write(files.root / "fixed.sv",
@@ -626,6 +627,8 @@ TEST_CASE("Stable RTL body reuse does not retain the retired editing source name
     CHECK(cache->status().compactPublications == 0);
     CHECK(cache->status().ownerBuilds == 0);
     if (edited) {
+        const auto publications = cache->status().publications;
+        const auto hits = cache->status().hits;
         const auto uri = URI::fromFile(files.root / "consumer.sv");
         const std::string first = "module top #(parameter FORCE_FULL=0)(input int a, output int y); stable u(.*); endmodule\n"
                                   "module other #(parameter FORCE_FULL=0); endmodule\n";
@@ -636,7 +639,8 @@ TEST_CASE("Stable RTL body reuse does not retain the retired editing source name
                  .text = "module top #(parameter FORCE_FULL=0)(input int a, output int y); stable #(.N(2)) u(.*); "
                          "endmodule\nmodule other #(parameter FORCE_FULL=0); endmodule\n"}}});
         driver->comp->prepareDiagnostics({});
-        REQUIRE(cache->status().publications == 2);
+        CHECK(cache->status().publications == publications);
+        CHECK(cache->status().hits > hits);
     }
     std::weak_ptr<const void> source = driver->driver.getSourceOwner();
     const std::string_view names[] = {"stable"};
@@ -654,8 +658,7 @@ TEST_CASE("Stable RTL body reuse does not retain the retired editing source name
     CHECK(source.expired());
     auto instance = replacement->comp->getActiveInstanceSymbol("stable");
     REQUIRE(instance);
-    CHECK(*instance->body.find("N")->as<ast::ParameterSymbol>().getValue().integer().as<int>() ==
-          (edited ? 2 : 1));
+    CHECK(*instance->body.find("N")->as<ast::ParameterSymbol>().getValue().integer().as<int>() == 1);
     const auto storage = replacement->sourceStorageUsage();
     CHECK(storage.retained.managers >= 2); // Fixed library and independent RTL body.
     CHECK(storage.total.source.dataBytes < 4 * 1024 * 1024);
@@ -687,6 +690,53 @@ TEST_CASE("Trusted UVM stays opt-in and reports unavailable semantic preparation
     auto compilation = driver->getDocument(uri)->getAnalysis()->getCompilation();
     CHECK(compilation->getPackage("uvm_pkg"));
     CHECK(compilation->getSemanticDiagnostics().empty());
+}
+
+TEST_CASE("Oversized UVM syntax bypasses isolated binding and keeps native errors",
+          "[uvm-library][uvm-semantic]") {
+    LibraryWorkspace files;
+    files.write(files.entry, "package uvm_pkg; class object; endclass missing_uvm_type broken; "
+                             "endpackage\n/*" + std::string(2 * 1024 * 1024, 'x') + "*/\n");
+    const auto uri = URI::fromFile(files.root / "consumer.sv");
+    const std::string initial = "module consumer; uvm_pkg::object obj; endmodule\n";
+    const std::string edited =
+        "module consumer; uvm_pkg::object obj; missing_editor_type value; endmodule\n";
+    const auto run = [&](bool enabled, std::optional<uint32_t> limit, std::string_view reason) {
+        auto config = files.config(false);
+        config.experimentalUvmSemanticCache = enabled;
+        if (limit)
+            config.uvm.value()->semanticMaxMiB = *limit;
+        Indexer indexer;
+        ClientHarness client;
+        auto driver = server::ServerDriver::createForExplore(indexer, client, config,
+                                                             files.root.string(), nullptr, true);
+        REQUIRE(driver);
+        CHECK_FALSE(driver->options.get<server::TrustedUvmImport>());
+        if (enabled)
+            CHECK(rfl::json::write(driver->trustedUvmStatus()).find(reason) != std::string::npos);
+        driver->openDocument(uri, initial, 1, true);
+        driver->onDocDidChange(
+            {.textDocument = {.version = 2, .uri = uri},
+             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = edited}}});
+        driver->runPendingDiagnostics();
+        CHECK(client.diagnosticVersions.at(uri) == 2);
+        auto doc = driver->getDocument(uri);
+        REQUIRE(doc);
+        CHECK(doc->textMatches(edited));
+        auto analysis = doc->getAnalysis()->getCompilation();
+        const auto& diagnostics = analysis->getSemanticDiagnostics();
+        auto messages = diagnosticMessages(driver->sm, diagnostics);
+        CHECK(std::ranges::any_of(messages, [](const auto& message) {
+            return message.find("missing_uvm_type") != std::string::npos;
+        }));
+        CHECK(std::ranges::any_of(messages, [](const auto& message) {
+            return message.find("missing_editor_type") != std::string::npos;
+        }));
+        return messages;
+    };
+    const auto native = run(false, {}, {});
+    CHECK(run(true, 1, "UVM syntax exceeds semanticMaxMiB") == native);
+    CHECK(run(true, {}, "isolated UVM semantic preparation has errors") == native);
 }
 
 TEST_CASE("Explicit UVM paths preserve native root and wrapper order", "[uvm-library]") {
@@ -1150,6 +1200,67 @@ TEST_CASE("Project UVM parse caches survive restart and require explicit content
           std::string::npos);
 }
 
+TEST_CASE("Project UVM rebuilds use unsaved entry or include text without persisting it",
+          "[uvm-library][uvm-semantic][uvm-project-cache][uvm-editor-rebuild]") {
+    const bool editHeader = GENERATE(false, true);
+    LibraryWorkspace files;
+    auto config = files.config(false);
+    config.experimentalUvmSemanticCache = true;
+    const std::string entry = "package uvm_pkg;\n`include \"width.svh\"\n"
+                              "localparam int X=$bits(word_t); endpackage\n";
+    const std::string header = "typedef logic [7:0] word_t;\n";
+    const auto headerPath = files.library / "width.svh";
+    files.write(files.entry, entry);
+    files.write(headerPath, header);
+    files.write(files.root / "consumer.sv", "module consumer; uvm_pkg::word_t value; endmodule\n");
+    Indexer indexer;
+    ClientHarness client;
+    auto create = [&](const server::ServerDriver* previous = nullptr) {
+        auto result = server::ServerDriver::createForExplore(indexer, client, config,
+                                                              files.root.string(), previous, true);
+        REQUIRE(result);
+        REQUIRE(result->driver.precompiledUvm);
+        REQUIRE(result->options.get<server::TrustedUvmImport>());
+        return result;
+    };
+    auto driver = create();
+    CHECK(parameterValue(driver->driver.precompiledUvm) == 8);
+    const auto path = editHeader ? headerPath : files.entry;
+    const auto uri = URI::fromFile(path);
+    const auto& original = editHeader ? header : entry;
+    auto changed = editHeader ? "typedef logic [15:0] word_t;\n"
+                              : "package uvm_pkg; typedef logic [15:0] word_t; "
+                                "localparam int X=$bits(word_t); endpackage\n";
+    driver->openDocument(uri, original, 1);
+    driver->onDocDidChange(
+        {.textDocument = {.version = 2, .uri = uri},
+         .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = changed}}});
+    CHECK(driver->getDocument(uri)->textMatches(original));
+    CHECK(parameterValue(driver->driver.precompiledUvm) == 8);
+    CHECK_THROWS_AS(driver->requireFixedScopeQueryCoordinates(uri), lsp::RequestFailed);
+
+    driver->invalidateUvmParseCache();
+    auto rebuilt = create(driver.get());
+    CHECK(parameterValue(rebuilt->driver.precompiledUvm) == 16);
+    CHECK(rebuilt->getDocument(uri)->textMatches(changed));
+    CHECK(rebuilt->editorVersion(uri) == 2);
+    CHECK(fs::is_empty(files.root / ".slang/cache/uvm"));
+    auto repeated = create(rebuilt.get());
+    CHECK(parameterValue(repeated->driver.precompiledUvm) == 16);
+    CHECK(fs::is_empty(files.root / ".slang/cache/uvm"));
+
+    auto fromDisk = create();
+    CHECK(parameterValue(fromDisk->driver.precompiledUvm) == 8);
+    files.write(path, changed);
+    repeated->invalidateUvmParseCache();
+    auto afterSave = create(repeated.get());
+    CHECK(parameterValue(afterSave->driver.precompiledUvm) == 16);
+    auto fromCache = create();
+    CHECK(parameterValue(fromCache->driver.precompiledUvm) == 16);
+    CHECK(rfl::json::write(fromCache->trustedUvmStatus()).find("\"projectCacheHit\":true") !=
+          std::string::npos);
+}
+
 TEST_CASE("Custom UVM wrappers with dependent package types retain native identities",
           "[uvm-library][uvm-semantic][uvm-project-cache]") {
     LibraryWorkspace files;
@@ -1178,6 +1289,64 @@ TEST_CASE("Custom UVM wrappers with dependent package types retain native identi
     auto compilation = driver->getDocument(uri)->getAnalysis()->getCompilation();
     for (const auto& diagnostic : compilation->getAllDiagnostics())
         CHECK_FALSE(diagnostic.isError());
+}
+
+TEST_CASE("Custom UVM fallback preserves macro overrides and repeatable headers",
+          "[uvm-library][uvm-project-cache]") {
+    LibraryWorkspace files;
+    files.write(files.entry, "`include \"repeat.svh\"\npackage uvm_pkg; "
+                             "localparam int X=`REPEAT; endpackage\n");
+    files.write(files.library / "repeat.svh", "`define REPEAT 3\n");
+    const std::string initial = "module consumer; localparam int Y=`REPEAT; endmodule\n";
+    const std::string edited = "`undef REPEAT\n`define REPEAT 9\n"
+                               "module consumer; localparam int Y=`REPEAT; endmodule\n";
+    const std::string repeated = "`undef REPEAT\n`include \"repeat.svh\"\n"
+                                 "module consumer; localparam int Y=`REPEAT; endmodule\n";
+    files.write(files.root / "consumer.sv", initial);
+    files.write(files.root / "design.f",
+                "\"third party/uvm ?sources/vendor_entry.sv\"\nconsumer.sv\n");
+    auto config = files.config(false);
+    config.compilationFilelist = "design.f";
+    const bool archive = GENERATE(false, true);
+    const bool prefixCache = GENERATE(false, true);
+    config.experimentalUvmSemanticCache = archive;
+    config.experimentalUvmPrefixCache = prefixCache;
+    config.uvm.value()->semanticMaxMiB = 0;
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createForExplore(indexer, client, config,
+                                                         files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    CHECK(bool(driver->driver.precompiledUvm) == archive);
+    CHECK_FALSE(driver->options.get<server::TrustedUvmImport>());
+    const auto uri = URI::fromFile(files.root / "consumer.sv");
+    driver->openDocument(uri, initial, 1, true);
+    const auto checkValue = [&](int expected) {
+        auto compilation = driver->getDocument(uri)->getAnalysis()->getCompilation();
+        auto* package = compilation->getPackage("uvm_pkg");
+        REQUIRE(package);
+        REQUIRE(package->find("X"));
+        CHECK(package->find("X")->as<ast::ParameterSymbol>().getValue().integer().as<int>() == 3);
+        const auto& tops = compilation->getRoot().topInstances;
+        REQUIRE(tops.size() == 1);
+        auto* value = tops.front()->body.find("Y");
+        REQUIRE(value);
+        CHECK(value->as<ast::ParameterSymbol>().getValue().integer().as<int>() == expected);
+        CHECK(compilation->getAllDiagnostics().empty());
+    };
+    checkValue(3);
+    const auto edit = [&](int version, const std::string& text) {
+        driver->onDocDidChange(
+            {.textDocument = {.version = version, .uri = uri},
+             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = text}}});
+        driver->runPendingDiagnostics();
+        CHECK(driver->getDocument(uri)->textMatches(text));
+        CHECK(client.diagnosticVersions.at(uri) == version);
+    };
+    edit(2, edited);
+    checkValue(9);
+    edit(3, repeated);
+    checkValue(3);
 }
 
 TEST_CASE("Initial configured promotion reuses only matching fixed library inputs",
@@ -1924,14 +2093,15 @@ module stable #(parameter int W=2)(input logic [W-1:0] a, output wire [W-1:0] y)
   assign y = internal_value;
 endmodule
 )");
-    auto source = [](bool alternate, bool renamed, int width = 2) {
+    auto source = [byInstance](bool alternate, bool renamed, int width = 2) {
+        const auto instanceWidth = byInstance && !renamed ? 2 : width;
         return fmt::format(R"(
 module top(input logic [{}:0] first, second, output wire [{}:0] out_first, out_second);
   stable #(.W({})) {}(.a({}), .y({}));
   stable other(.a(first[1:0]), .y());
 endmodule
 )",
-                           width - 1, width - 1, width, renamed ? "moved" : "u",
+                           width - 1, width - 1, instanceWidth, renamed ? "moved" : "u",
                            alternate ? "second" : "first", alternate ? "out_second" : "out_first");
     };
     files.write(files.root / "consumer.sv", source(false, false));
@@ -2296,18 +2466,103 @@ endmodule
     CHECK(oldOwner.expired());
 }
 
+TEST_CASE("Query-only body lookup discovers a late compatible publication",
+          "[scope-semantic][query-late-frozen-owner]") {
+    LibraryWorkspace files;
+    constexpr std::string_view consumer =
+        "module top; stable left(); stable right(); endmodule\n";
+    files.write(files.root / "fixed.sv", "module stable; localparam int VALUE=42; endmodule\n");
+    files.write(files.root / "consumer.sv", consumer);
+    files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\n");
+    Config config;
+    config.experimentalScopeSemanticCache = true;
+    config.frozenSources = Config::FrozenSourcesConfig{
+        .instances = std::vector<std::string>{"top.left", "top.right"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(indexer, client, config, {"design.f"},
+                                                            files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto* provider = driver->options.get<server::TrustedUvmImport>();
+    REQUIRE(provider);
+    REQUIRE(provider->library);
+    auto cache = std::make_shared<server::ScopeBodyCache>(
+        provider->library, std::numeric_limits<size_t>::max(), std::vector<std::string>{},
+        std::vector<std::string>{"top.left", "top.right"});
+
+    auto make = [&](bool queryOnly, bool incompatible = false) {
+        auto opts = driver->options;
+        opts.set(server::ScopeBodyImport{cache, {}, !queryOnly});
+        auto compilerOpts = opts.getOrDefault<ast::CompilationOptions>();
+        if (incompatible)
+            ++compilerOpts.maxInstanceDepth;
+        opts.set(compilerOpts);
+        auto comp = std::make_shared<ast::Compilation>(opts);
+        const auto mode = queryOnly ? server::ScopeBodyImportMode::LookupOnly
+                                    : server::ScopeBodyImportMode::Publish;
+        REQUIRE(server::importTrustedUvm(*comp, driver->sm, opts, {}, nullptr, mode));
+        comp->addSyntaxTree(syntax::SyntaxTree::fromText(
+            consumer, driver->sm, "late-publication-consumer.sv", "", opts), true);
+        return comp;
+    };
+    auto body = [](ast::Compilation& comp, std::string_view name) -> const ast::InstanceBodySymbol& {
+        const auto& root = comp.getRoot();
+        REQUIRE(root.topInstances.size() == 1);
+        const auto child = root.topInstances.front()->body.find(name);
+        REQUIRE(child);
+        return child->as<ast::InstanceSymbol>().body;
+    };
+
+    auto query = make(true);
+    auto mismatch = make(true, true);
+    const auto& early = body(*query, "left");
+    REQUIRE(early.find("VALUE"));
+    CHECK_FALSE(query->isImportedInstanceBody(early));
+    CHECK(cache->status().publications == 0);
+
+    auto publisher = make(false);
+    publisher->enableInstanceBodyReferenceTracking(true);
+    CHECK(std::ranges::none_of(publisher->getSemanticDiagnostics(),
+                               [](const auto& diag) { return diag.isError(); }));
+    publisher->offerInstanceBodies(publisher);
+    REQUIRE(cache->status().publications == 1);
+    REQUIRE(cache->status().retainedRoots.size() == 2);
+
+    const auto& late = body(*query, "right");
+    REQUIRE(late.find("VALUE"));
+    CHECK_FALSE(query->isImportedInstanceBody(early));
+    CHECK(query->isImportedInstanceBody(late));
+    CHECK(query->getImportedInstanceBodyPaths() == std::vector<std::string>{"top.right"});
+    const auto& other = body(*mismatch, "right");
+    REQUIRE(other.find("VALUE"));
+    CHECK_FALSE(mismatch->isImportedInstanceBody(other));
+    (void)query->getSemanticDiagnostics();
+    query->offerInstanceBodies(query);
+    CHECK(cache->status().publications == 1);
+
+    auto standaloneCache = std::make_shared<server::ScopeBodyCache>(
+        provider->library, std::numeric_limits<size_t>::max(), std::vector<std::string>{},
+        std::vector<std::string>{"top.left", "top.right"});
+    auto standaloneOptions = driver->options;
+    standaloneOptions.set(server::ScopeBodyImport{standaloneCache});
+    auto tree = syntax::SyntaxTree::fromText(consumer, driver->sm, "standalone-consumer.sv", "",
+                                             standaloneOptions);
+    server::ShallowCompilation standalone(driver->sm, std::move(tree), standaloneOptions, {},
+                                           nullptr, {});
+    (void)standalone.getSemanticDiagnostics();
+    CHECK(standaloneCache->status().publications > 0);
+}
+
 TEST_CASE("Automatic body variants match integral parameters and keep current argument references",
           "[scope-semantic][scope-body-parameters]") {
-    const bool byInstance = GENERATE(false, true);
     const bool overrideMask = GENERATE(false, true);
     LibraryWorkspace files;
     Config config;
     config.experimentalScopeSemanticCache = true;
-    config.frozenSources = Config::FrozenSourcesConfig{.maxMiB = 64};
-    if (byInstance)
-        config.frozenSources.value()->instances = std::vector<std::string>{"top.u"};
-    else
-        config.frozenSources.value()->modules = std::vector<std::string>{"stable"};
+    config.frozenSources = Config::FrozenSourcesConfig{
+        .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     files.write(files.root / "fixed.sv", R"(
@@ -2739,7 +2994,7 @@ TEST_CASE("Fixed module source views share the selected current design and drive
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources =
-        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        Config::FrozenSourcesConfig{.modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     const std::string fixed = R"(
@@ -2879,7 +3134,7 @@ TEST_CASE("Closed local signal type queries preserve widths values and diagnosti
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources = Config::FrozenSourcesConfig{
-        .instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     files.write(files.root / "fixed.sv", R"(
@@ -3009,7 +3264,7 @@ TEST_CASE("Runtime randomize and plusargs retain local binding and audit mutable
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources = Config::FrozenSourcesConfig{
-        .instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), std::string("--single-unit --threads 1 --top top")+
             (kind.starts_with("distribution-default") ? " --std 1800-2023" : "")}};
@@ -3109,9 +3364,11 @@ TEST_CASE("Named assertion declarations close expanded bodies and folded repetit
     config.frozenSources = Config::FrozenSourcesConfig{
         .packages = kind == "inline-fixed" ? std::vector<std::string>{"fixed_limits"}
                                             : std::vector<std::string>{},
-        .instances = std::vector<std::string>{"top.u"}};
+        .modules = std::vector<std::string>{"stable"}};
     config.flagsByFile = std::vector<Config::FlagSource>{
-        {(files.root / "server.json").string(), std::string("--single-unit --threads 1 --top top") + (full ? " -G Q=2" : "")}};
+        {(files.root / "server.json").string(),
+         std::string("--single-unit --threads 1 --top top") +
+             (full ? " --top zz_full_context -G Q=2" : "")}};
     std::string fixed = (kind == "inline-fixed"
                              ? "package fixed_limits; localparam int DELAY=2; endpackage\n" : "") +
                         std::string("module stable #(parameter int W=2)"
@@ -3171,11 +3428,12 @@ TEST_CASE("Named assertion declarations close expanded bodies and folded repetit
     }
     fixed += "assign y=a; endmodule\n";
     files.write(files.root / "fixed.sv", fixed);
-    auto source = [](int width, int delay) {
+    auto source = [&](int width, int delay) {
         return fmt::format("package mutable_limits; parameter int DELAY={}; bit flag; endpackage\n"
                            "module top #(parameter Q=1); logic clk; logic[{}:0] a; wire[{}:0] y; "
                            "stable #(.W({})) u(clk,1'b1,a,y); endmodule\n",
-                           delay, width - 1, width - 1, width);
+                           delay, width - 1, width - 1, width) +
+               (full ? "module zz_full_context; endmodule\n" : "");
     };
     files.write(files.root / "consumer.sv", source(2,2));
     files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\n");
@@ -3563,6 +3821,7 @@ TEST_CASE("Automatic body budget counts evicted owners pinned by old consumers",
     auto reference = make(probe, "u");
     reference->offerInstanceBodies(reference);
     REQUIRE(probe->status().publications == 1);
+    CHECK(probe->status().sourceCapacityChecks > 0);
     const auto oneOwner = probe->status().ownerBytes;
     REQUIRE(oneOwner > 0);
     probe.reset();
@@ -3648,11 +3907,13 @@ TEST_CASE("Fixed library navigation uses retained syntax and explicit rebuild ac
     driver->onDocDidChange(
         {.textDocument = {.version = 2, .uri = libraryUri},
          .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = changed}}});
-    CHECK_THROWS_AS(driver->getDocument(libraryUri)->getAnalysis(), lsp::RequestFailed);
-    CHECK_THROWS_AS(driver->getDocument(consumerUri)->getAnalysis(), lsp::RequestFailed);
+    CHECK_THROWS_AS(driver->requireFixedScopeQueryCoordinates(libraryUri), lsp::RequestFailed);
+    CHECK(driver->getDocument(libraryUri)->getAnalysis()->getCompilation() ==
+          setting->library->compilation);
+    REQUIRE(driver->getDocument(consumerUri)->getAnalysis());
     if (fullDesign) {
         REQUIRE(driver->comp);
-        CHECK_THROWS_AS(driver->comp->getScope("user_top"), lsp::RequestFailed);
+        CHECK_FALSE(driver->comp->getScope("user_top").empty());
     }
     auto rebuilt = create(driver.get());
     REQUIRE(rebuilt);
@@ -4180,8 +4441,11 @@ endmodule
 TEST_CASE("Compact body owners release mutable syntax and preserve nested resolved variants",
           "[scope-semantic][scope-body-compact]") {
     const bool arrayAncestor = GENERATE(false, true);
-    const bool cliOverride = GENERATE(false, true);
-    const bool compact = !arrayAncestor && !cliOverride;
+    const auto cliOptions = GENERATE("", " -GTOP_UNUSED=1",
+                                     " --top zz_full_context -GTOP_UNUSED=1");
+    const bool multipleTops = std::string_view(cliOptions).starts_with(" --top ");
+    const bool compact = !arrayAncestor && !multipleTops;
+    CAPTURE(arrayAncestor, cliOptions);
     LibraryWorkspace files;
     Config config;
     config.experimentalScopeSemanticCache = true;
@@ -4190,8 +4454,7 @@ TEST_CASE("Compact body owners release mutable syntax and preserve nested resolv
         .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(),
-         cliOverride ? "--single-unit --threads 1 --top top -GTOP_UNUSED=1"
-                     : "--single-unit --threads 1 --top top"}};
+         std::string("--single-unit --threads 1 --top top") + cliOptions}};
     files.write(files.root / "fixed.sv", R"(
 module stable #(parameter int W=4, parameter N=2,
                 parameter logic [7:0] MASK=0, parameter signed [39:0] BIAS=-1)
@@ -4209,7 +4472,8 @@ endmodule
             "endmodule\nmodule top #(parameter TOP_UNUSED=0)(input wire [{}:0] a, output wire "
             "[{}:0] y); "
             "wrapper #(.W({})) wrap{}(.a(a),.y(y)); endmodule\n",
-            width - 1, width - 1, width, arrayAncestor ? "[0:0]" : "");
+            width - 1, width - 1, width, arrayAncestor ? "[0:0]" : "") +
+               (multipleTops ? "module zz_full_context; endmodule\n" : "");
     };
     files.write(files.root / "consumer.sv", source(4));
     files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\n");
@@ -4385,7 +4649,9 @@ endpackage
     replacement->onDocDidChange(
         {.textDocument = {.version = 2, .uri = depsUri},
          .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = depsText}}});
-    CHECK_THROWS_AS(replacement->comp->getInstancesOfModule("top"), lsp::RequestFailed);
+    check(*replacement, 4, false);
+    CHECK_THROWS_AS(replacement->requireFixedScopeQueryCoordinates(depsUri),
+                    lsp::RequestFailed);
     replacement->preserveTrustedUvmForRetirement(false);
     auto rebuilt = server::ServerDriver::createFromFileLists(indexer, client, config, {"design.f"},
                                                              files.root.string(), replacement.get(),
@@ -4499,7 +4765,7 @@ TEST_CASE("Body type parameters preserve fixed nominal identity and resolved bui
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources =
-        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        Config::FrozenSourcesConfig{.modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     files.write(files.root / "fixed.sv", R"(
@@ -4818,7 +5084,7 @@ TEST_CASE("Fixed array parameter overrides match deep values across independent 
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources = Config::FrozenSourcesConfig{
-        .instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     files.write(files.root / "fixed.sv",
@@ -4882,7 +5148,7 @@ TEST_CASE("Closed fixed arrays retain nominal elements and native indexed driver
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources =
-        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        Config::FrozenSourcesConfig{.modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     files.write(files.root / "fixed.sv", R"(
@@ -5842,8 +6108,12 @@ endmodule
     CHECK(old.expired());
     CHECK(oldSyntax.expired());
     for (bool external : {false, true, false}) {
-        auto current = make(external), native = make(external, true);
-        CHECK(current->isImportedInstanceBody(root(*current)) == (!external && canPromote));
+        auto current = make(external), native = make(external && !canPromote, true);
+        const auto& body = root(*current);
+        CHECK(current->isImportedInstanceBody(body) == canPromote);
+        REQUIRE(body.find("EXTERNAL"));
+        CHECK(body.find("EXTERNAL")->as<ast::ParameterSymbol>().getValue().integer().as<int>() ==
+              int(external && !canPromote));
         CHECK(DiagnosticEngine::reportAll(driver->sm, current->getSemanticDiagnostics()) ==
               DiagnosticEngine::reportAll(driver->sm, native->getSemanticDiagnostics()));
         analysis::AnalysisOptions opts{.flags = analysis::AnalysisFlags::CheckUnused |
@@ -5855,8 +6125,21 @@ endmodule
         native->freeze();
         nativeAnalysis.analyze(*native);
         native->unfreeze();
+        auto expectedDiagnostics =
+            DiagnosticEngine::reportAll(driver->sm, nativeAnalysis.getDiagnostics());
+        if (external && canPromote) {
+            // The native oracle supplies the frozen value at the instance. Its
+            // diagnostic source excerpts should show the current editor text.
+            const auto oldLine = source(false);
+            const auto currentLine = source(true);
+            size_t offset = 0;
+            while ((offset = expectedDiagnostics.find(oldLine, offset)) != std::string::npos) {
+                expectedDiagnostics.replace(offset, oldLine.size(), currentLine);
+                offset += currentLine.size();
+            }
+        }
         CHECK(DiagnosticEngine::reportAll(driver->sm, actualAnalysis.getDiagnostics()) ==
-              DiagnosticEngine::reportAll(driver->sm, nativeAnalysis.getDiagnostics()));
+              expectedDiagnostics);
         current->offerInstanceBodies(current);
         CHECK(cache->status().ownerBuilds == buildsAfterAttempt);
         const auto usage = cache->status();
@@ -6819,8 +7102,11 @@ TEST_CASE("Configured syntax replay has an independent budget and invalidates ed
     // Disabled, zero budget, bounded default, finite refusal, explicit unlimited
     // over a small or zero budget, and the unlimited default.
     const int mode = GENERATE(0, 1, 2, 3, 4, 5, 6);
-    const bool directRoot = GENERATE(false, true);
+    const int editedInput = GENERATE(0, 1, 2);
+    const bool directRoot = editedInput == 1;
+    const bool laterOpenRoot = editedInput == 2;
     INFO(mode);
+    INFO(editedInput);
     INFO(directRoot);
     LibraryWorkspace files;
     Config config;
@@ -6865,7 +7151,11 @@ TEST_CASE("Configured syntax replay has an independent budget and invalidates ed
     files.write(files.root / "user.sv", directRoot ? text(0) :
                 "package user_pkg;\n`include \"user.svh\"\n"
                 "endpackage\nmodule top; user_pkg::C obj; endmodule\n");
-    files.write(files.root / "design.f", "fixed.sv\nshared.sv\nuser.sv\n");
+    const std::string otherText = "module other; localparam int Value = 3; endmodule\n";
+    if (laterOpenRoot)
+        files.write(files.root / "other.sv", otherText);
+    files.write(files.root / "design.f", laterOpenRoot
+        ? "fixed.sv\nshared.sv\nuser.sv\nother.sv\n" : "fixed.sv\nshared.sv\nuser.sv\n");
     Indexer indexer;
     ClientHarness client;
     auto driver = server::ServerDriver::createFromFileLists(
@@ -6873,6 +7163,14 @@ TEST_CASE("Configured syntax replay has an independent budget and invalidates ed
     REQUIRE(driver);
     const auto uri = URI::fromFile(files.root / (directRoot ? "user.sv" : "user.svh"));
     driver->openDocument(uri, text(0), 1, true);
+    if (laterOpenRoot)
+        driver->openDocument(URI::fromFile(files.root / "other.sv"), otherText, 1, true);
+    auto boundaryScans = [&] {
+        auto status = driver->scopeLibraryStatus().to_object().value()
+                          .at("syntaxReplay").to_object().value();
+        return rfl::from_generic<uint64_t>(status.at("boundaryScans")).value();
+    };
+    const auto beforeBoundary = boundaryScans();
     auto verify = [&](int version, int value, int expected) {
         driver->onDocDidChange({.textDocument = {.version = version, .uri = uri},
             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = text(value)}}});
@@ -6923,6 +7221,8 @@ TEST_CASE("Configured syntax replay has an independent budget and invalidates ed
         CHECK(afterLateCancel.find("\"pendingRoots\":2") != std::string::npos);
     }
     verify(4, 2, 9);
+    if (mode == 2 || mode == 3 || mode == 4 || mode == 6)
+        CHECK(boundaryScans() > beforeBoundary);
     auto status = rfl::json::write(driver->scopeLibraryStatus());
     INFO(status);
     const auto syntaxReplay = status.find("\"syntaxReplay\":");
@@ -6960,37 +7260,50 @@ TEST_CASE("Configured syntax replay has an independent budget and invalidates ed
     }
 }
 
-TEST_CASE("Selective scope syntax checkpoint witnesses its ordered project inputs",
+TEST_CASE("An independent syntax checkpoint witnesses its ordered project inputs",
           "[scope-semantic][configured-syntax-prefix][independent-syntax-prefix]") {
     const bool newGlobMatch = GENERATE(false, true);
+    const auto route = GENERATE(std::string_view("scope"), std::string_view("native"),
+                                std::string_view("native startup"));
+    CAPTURE(route);
+    const bool startup = route == "native startup";
     LibraryWorkspace files;
     Config config;
-    config.experimentalScopeSemanticCache = true;
     config.experimentalCooperativeAnalysis = true;
     config.experimentalSyntaxPrefixCache = true;
-    config.frozenSources = Config::FrozenSourcesConfig{
-        .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
+    config.experimentalMethodBodyQueries = startup;
+    if (route == "scope") {
+        config.experimentalScopeSemanticCache = true;
+        config.frozenSources = Config::FrozenSourcesConfig{
+            .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
+    }
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     config.inputSources = std::vector<Config::InputSource>{
         {(files.root / "server.json").string(), "{}\n"}};
     files.write(files.root / "server.json", "{}\n");
     files.write(files.root / "fixed.sv", "module stable; endmodule\n");
-    files.write(files.root / "extras/a.sv", "`define SHARED_VALUE 7\n"
-                                           "package shared_pkg; endpackage\n");
+    const std::string firstRoot = "`define SHARED_VALUE 7\npackage shared_pkg; endpackage\n";
+    files.write(files.root / "extras/a.sv", firstRoot);
+    files.write(files.root / "values.svh", "`define SUFFIX_ADDEND 0\n");
     const auto text = [](int value) {
-        return "module top; stable inst(); localparam int V=`SHARED_VALUE+" +
+        return "`include \"values.svh\"\n"
+               "module top; stable inst(); localparam int V=`SHARED_VALUE+`SUFFIX_ADDEND+" +
                std::to_string(value) + "; endmodule\n";
     };
     files.write(files.root / "user.sv", text(0));
-    files.write(files.root / "design.f", "extras/*.sv\nfixed.sv\nuser.sv\n");
+    files.write(files.root / "tail.sv", "package after_user; endpackage\n");
+    files.write(files.root / "design.f", "extras/*.sv\nfixed.sv\nuser.sv\ntail.sv\n");
     Indexer indexer;
     ClientHarness client;
     auto driver = server::ServerDriver::createFromFileLists(
         indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
     REQUIRE(driver);
     auto status = [&] { return rfl::json::write(driver->scopeLibraryStatus()); };
-    REQUIRE(status().find("\"prepared\":true") != std::string::npos);
+    REQUIRE((status().find("\"prepared\":true") != std::string::npos) == (route == "scope"));
+    REQUIRE((status().find("\"startupJournalPending\":true") != std::string::npos) == startup);
+    if (route != "scope")
+        driver->openDocument(URI::fromFile(files.root / "extras/a.sv"), firstRoot, 1, true);
     const auto uri = URI::fromFile(files.root / "user.sv");
     driver->openDocument(uri, text(0), 1, true);
     auto edit = [&](int value) {
@@ -6998,17 +7311,22 @@ TEST_CASE("Selective scope syntax checkpoint witnesses its ordered project input
             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = text(value)}}});
     };
     auto verify = [&](int expected) {
-        auto compilation = driver->getDocument(uri)->getAnalysis()->getCompilation();
-        REQUIRE(compilation->getRoot().topInstances.size() == 1);
-        auto value = compilation->getRoot().topInstances.front()->body.find("V");
+        REQUIRE(driver->getDocument(uri)->getAnalysis());
+        const auto design = driver->comp->createActiveDesignContext({});
+        auto& compilation = design.getAnalysis().compilation;
+        REQUIRE(compilation.getRoot().topInstances.size() == 1);
+        auto value = compilation.getRoot().topInstances.front()->body.find("V");
         REQUIRE(value);
         CHECK(value->as<ast::ParameterSymbol>().getValue().integer().as<int>() == expected);
-        CHECK(compilation->getSemanticDiagnostics().empty());
+        CHECK(compilation.getSemanticDiagnostics().empty());
     };
-    edit(1);
-    verify(8);
-    REQUIRE(status().find("\"pendingRoots\":2") != std::string::npos);
-    edit(2);
+    if (!startup) {
+        edit(1);
+        verify(8);
+        REQUIRE(status().find("\"pendingRoots\":2") != std::string::npos);
+    }
+    const int firstReuse = startup ? 1 : 2;
+    edit(firstReuse);
     lsp::RequestContext cancelled("test/independent-syntax-prefix", lsp::ID_t{1});
     cancelled.setCheckpointObserverForTesting([&](std::string_view where) {
         if (where == "before syntax prefix cache commit")
@@ -7016,16 +7334,32 @@ TEST_CASE("Selective scope syntax checkpoint witnesses its ordered project input
     });
     CHECK_THROWS_AS(driver->getDocument(uri)->getAnalysis(cancelled), lsp::RequestCancelled);
     CHECK(status().find("\"cachedRoots\":0") != std::string::npos);
-    CHECK(status().find("\"pendingRoots\":2") != std::string::npos);
-    verify(9);
+    CHECK(status().find(startup ? "\"startupJournalPending\":true" : "\"pendingRoots\":2") !=
+          std::string::npos);
+    verify(7 + firstReuse);
     REQUIRE(status().find("\"cachedRoots\":2") != std::string::npos);
     REQUIRE(status().find("\"hits\":1") != std::string::npos);
-    if (newGlobMatch)
-        files.write(files.root / "extras/b.sv", "package newly_matched; endpackage\n");
-    else
-        files.write(files.root / "server.json", "{\"flags\": \"--top top\"}\n");
+    auto changeInput = [&] {
+        if (newGlobMatch)
+            files.write(files.root / "extras/b.sv", "package newly_matched; endpackage\n");
+        else
+            files.write(files.root / "server.json", "{\"flags\": \"--top top\"}\n");
+    };
     edit(3);
-    CHECK_THROWS_AS(driver->getDocument(uri)->getAnalysis(), lsp::RequestFailed);
+    lsp::RequestContext changed("test/independent-syntax-suffix", lsp::ID_t{2});
+    bool changedDuringParse = false;
+    if (route == "scope") {
+        changed.setCheckpointObserverForTesting([&](std::string_view where) {
+            if (where == "before scoped native suffix witness" && !changedDuringParse) {
+                changedDuringParse = true;
+                changeInput();
+            }
+        });
+    }
+    else
+        changeInput();
+    CHECK_THROWS_AS(driver->getDocument(uri)->getAnalysis(changed), lsp::RequestFailed);
+    CHECK(changedDuringParse == (route == "scope"));
     CHECK(driver->hasStaleSyntaxPrefixInputs());
     CHECK(status().find("\"cachedRoots\":0") != std::string::npos);
     CHECK(driver->getDocument(uri)->getText().starts_with(text(3)));
@@ -7099,6 +7433,109 @@ TEST_CASE("Syntax prefix witness failures refuse stale native inputs and preserv
     REQUIRE(compilation->getRoot().topInstances.size() == 1);
     CHECK(compilation->getRoot().topInstances.front()->body.find("V")
               ->as<ast::ParameterSymbol>().getValue().integer().as<int>() == (mode == 0 ? 14 : 10));
+}
+
+TEST_CASE("Bundled UVM resumes native syntax across macro refusal with witnessed inputs",
+          "[uvm-library][bundled-uvm][bundled-native-syntax]") {
+    const bool lineMapping = GENERATE(false, true);
+    LibraryWorkspace files;
+    Config config;
+    config.uvm = Config::UvmConfig{.useBundled = true};
+    config.experimentalUvmPrefixCache = true;
+    config.experimentalSyntaxPrefixCache = true;
+    config.experimentalCooperativeAnalysis = true;
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    const auto prefix = [&](int value) {
+        return std::string(lineMapping ? "`line 40 \"mapped.sv\" 0\n"
+                                       : "`pragma protect begin\n") +
+            "package stable; localparam int N=" + std::to_string(value) + "; endpackage\n" +
+            (lineMapping ? "" : "`pragma protect end\n");
+    };
+    auto text = [](int offset, bool overrideMacro) {
+        return std::string(overrideMacro ? "`undef uvm_info\n" : "") +
+            "module top;\n"
+            "`ifdef uvm_info\nlocalparam int M=100;\n"
+            "`else\nlocalparam int M=200;\n`endif\n"
+            "localparam int V=stable::N+M+" + std::to_string(offset) + ";\nendmodule\n";
+    };
+    files.write(files.root / "stable.sv", prefix(7));
+    files.write(files.root / "user.sv", text(0, false));
+    files.write(files.root / "design.f", "stable.sv\nuser.sv\n");
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto uri = URI::fromFile(files.root / "user.sv");
+    driver->openDocument(uri, text(0, false), 1, true);
+    auto edit = [&](int version, bool overrideMacro) {
+        driver->onDocDidChange({.textDocument = {.version = version, .uri = uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+                .text = text(version, overrideMacro)}}});
+    };
+    auto status = [&](std::string_view name) {
+        const auto fields = driver->scopeLibraryStatus().to_object().value()
+                                .at("syntaxReplay").to_object().value();
+        return rfl::from_generic<size_t>(fields.at(std::string(name))).value();
+    };
+    auto verify = [&](server::ServerDriver& current, int expected) {
+        auto compilation = current.getDocument(uri)->getAnalysis()->getCompilation();
+        REQUIRE(compilation->getRoot().topInstances.size() == 1);
+        auto* value = compilation->getRoot().topInstances.front()->body.find("V");
+        REQUIRE(value);
+        CHECK(value->as<ast::ParameterSymbol>().getValue().integer().as<int>() == expected);
+    };
+
+    edit(2, false);
+    verify(*driver, 109);
+    REQUIRE(status("pendingRoots") == 2);
+    edit(3, true);
+    if (!lineMapping) {
+        lsp::RequestContext request("test/bundled-native-suffix", lsp::ID_t{1});
+        bool reached = false;
+        request.setCheckpointObserverForTesting([&](std::string_view where) {
+            if (where == "before bundled native suffix witness") {
+                reached = true;
+                request.cancel();
+            }
+        });
+        CHECK_THROWS_AS(driver->getDocument(uri)->getAnalysis(request), lsp::RequestCancelled);
+        REQUIRE(reached);
+    }
+    verify(*driver, 210);
+    CHECK(status("cachedRoots") == (lineMapping ? 0 : 2));
+    if (lineMapping) {
+        CHECK(status("hits") == 0);
+        return;
+    }
+    REQUIRE(status("hits") > 0);
+    edit(4, false);
+    lsp::RequestContext obsolete("test/bundled-native-obsolete", lsp::ID_t{2});
+    bool superseded = false;
+    obsolete.setCheckpointObserverForTesting([&](std::string_view where) {
+        if (!superseded && where == "before bundled native suffix witness") {
+            superseded = true;
+            edit(5, true);
+        }
+    });
+    CHECK_THROWS_AS(driver->getDocument(uri)->getAnalysis(obsolete), lsp::RequestFailed);
+    REQUIRE(superseded);
+    CHECK_FALSE(driver->hasStaleSyntaxPrefixInputs());
+    verify(*driver, 212);
+    edit(6, false);
+    verify(*driver, 113);
+
+    files.write(files.root / "stable.sv", prefix(11));
+    edit(7, true);
+    CHECK_THROWS_AS(driver->getDocument(uri)->getAnalysis(), lsp::RequestFailed);
+    CHECK(driver->hasStaleSyntaxPrefixInputs());
+    CHECK(status("cachedRoots") == 0);
+    auto fresh = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), driver.get(), true);
+    REQUIRE(fresh);
+    CHECK(fresh->getDocument(uri)->getText().starts_with(text(7, true)));
+    verify(*fresh, 218);
 }
 
 TEST_CASE("The server reloads failed syntax inputs without a watcher event or lost editor text",
@@ -7186,7 +7623,7 @@ TEST_CASE("Fixed string parameters preserve escaped bytes and detach current cal
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources = Config::FrozenSourcesConfig{
-        .instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     const std::string parameters = R"(#(parameter string NAME="default",
@@ -7284,7 +7721,7 @@ TEST_CASE("Frozen interface handle flows close complete prototypes without addin
     Config config;
     config.experimentalScopeSemanticCache = true;
     config.frozenSources = Config::FrozenSourcesConfig{
-        .instances = std::vector<std::string>{"top.u"}, .maxMiB = 64};
+        .modules = std::vector<std::string>{"stable"}, .maxMiB = 64};
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
     std::string fixed = R"(
@@ -7530,7 +7967,7 @@ TEST_CASE("Folded hierarchy selectors close value and control dependencies",
         config.semanticCacheUnlimited=true;
         config.frozenSources=Config::FrozenSourcesConfig{
             .packages=origin=="fixed" ? std::vector<std::string>{"fixed_index"} : std::vector<std::string>{},
-            .instances=std::vector<std::string>{"top.u"}};
+            .modules = std::vector<std::string>{"stable"}};
         config.flagsByFile=std::vector<Config::FlagSource>{
             {(files.root/"server.json").string(),"--single-unit --threads 1 --timescale 1ns/1ps --top top"}};
         Indexer indexer;ClientHarness client;
@@ -8185,6 +8622,80 @@ endmodule
     CHECK(cache->status().hits >= 3);
 }
 
+TEST_CASE("Resolved bind changes preserve local diagnostics in unrelated frozen bodies",
+          "[scope-semantic][scope-bind-diagnostic-calls]") {
+    SourceManager sources;
+    auto fixed = std::make_shared<ast::Compilation>();
+    fixed->addSyntaxTree(syntax::SyntaxTree::fromText(R"(
+module leaf(input logic a); endmodule
+module affected(input logic a); endmodule
+module stable(input logic a);
+  leaf child(a);
+  initial if (a) $info("local %m %d", a);
+  initial if (a) $warning("local %m %d", a);
+  initial if (a) $error("local %m %d", a);
+  initial if (a) $fatal(1, "local %m %d", a);
+  initial if (a) $stop(1);
+  initial if (a) $finish(1);
+endmodule
+)", sources, "fixed.sv"));
+    REQUIRE(std::ranges::none_of(fixed->getSemanticDiagnostics(),
+                                 [](const auto& diagnostic) { return diagnostic.isError(); }));
+
+    ast::CompilationOptions options;
+    options.topModules.emplace("top");
+    auto make = [&](std::string_view bind) {
+        auto compilation = std::make_shared<ast::Compilation>(Bag{options});
+        for (auto name : {"leaf", "affected", "stable"})
+            compilation->importDefinition(fixed, name, sources);
+        std::string text = R"(
+module top(input logic a);
+  stable dut(a);
+  affected other(a);
+endmodule
+)";
+        text += bind;
+        compilation->addSyntaxTree(syntax::SyntaxTree::fromText(text, sources, "consumer.sv"));
+        return compilation;
+    };
+    const auto getDut = [](ast::Compilation& compilation) -> const ast::InstanceBodySymbol& {
+        return compilation.getRoot().topInstances.front()->body.find<ast::InstanceSymbol>("dut").body;
+    };
+    auto owner = make("");
+    owner->enableInstanceBodyReferenceTracking(true);
+    (void)owner->getSemanticDiagnostics();
+    const auto& retained = getDut(*owner);
+    REQUIRE(owner->prepareInstanceBodyReuse(retained));
+    owner->finishInstanceBodyAdmission();
+
+    const std::string_view target = GENERATE("affected", "stable", "leaf", "top.dut.child");
+    CAPTURE(target);
+    const auto bind = fmt::format(
+        "module observer; initial missing_bind_symbol=1; endmodule\n"
+        "bind {} observer observation();\n", target);
+    auto current = make(bind);
+    bool considered = false;
+    bool imported = false;
+    current->setInstanceBodyReuseHooks([&](ast::Compilation& candidate,
+                                           ast::InstanceBodySymbol& body) {
+        if (body.getDefinition().name == "stable") {
+            considered = true;
+            imported = candidate.tryImportInstanceBody(owner, retained, body);
+        }
+    }, {});
+    auto native = make(bind);
+    const auto& diagnostics = current->getSemanticDiagnostics();
+    const auto actual = DiagnosticEngine::reportAll(sources, diagnostics);
+    CHECK(actual.find("missing_bind_symbol") != std::string::npos);
+    CHECK(actual == DiagnosticEngine::reportAll(sources, native->getSemanticDiagnostics()));
+    CHECK(considered);
+    CHECK(imported == (target == "affected"));
+    const auto& dut = getDut(*current);
+    CHECK((dut.find("observation") != nullptr) == (target == "stable"));
+    const auto& child = dut.find<ast::InstanceSymbol>("child").body;
+    CHECK((child.find("observation") != nullptr) == (target == "leaf" || target == "top.dut.child"));
+}
+
 TEST_CASE("Resolved definition binds retain an unchanged closed hierarchy",
           "[scope-semantic][scope-definition-bind-equivalence]") {
     LibraryWorkspace files;
@@ -8210,6 +8721,8 @@ endmodule
             bind.clear();
         else if (edit == 4)
             bind.insert(0, "\n");
+        else if (edit == 6)
+            bind = "bind stable observer #(.N(4)) observation();\n";
         return bind + fmt::format("module top; stable dut(); stable peer(); "
                                   "localparam int EDIT={}; endmodule\n", edit);
     };
@@ -8245,25 +8758,113 @@ endmodule
         (void)compilation->getSemanticDiagnostics();
         return compilation;
     };
-    for (int edit : {1, 2, 3, 4, 5}) {
+    for (int edit : {1, 2, 3, 4, 5, 6}) {
         CAPTURE(edit);
         auto current = make(edit, false), native = make(edit, true);
         const auto paths = current->getImportedInstanceBodyPaths();
         CHECK(paths == (edit == 1 || edit == 5 ? selectedRoots : std::vector<std::string>{}));
         // Both roots use the same resolved overlay pair, including edits
         // where the proof finds a changed definition.
-        if (edit != 3)
+        if (edit != 3 && edit != 6)
             CHECK(current->getBodyReuseIndexStats().definitionBindListsCompared == 1);
         const auto& dut = current->getRoot().topInstances.front()->body.find("dut")
                               ->as<ast::InstanceSymbol>().body;
         auto monitor = dut.find("child")->as<ast::InstanceSymbol>().body.find("observation");
-        CHECK((monitor != nullptr) == (edit != 3));
+        CHECK((monitor != nullptr) == (edit != 3 && edit != 6));
         if (monitor)
             CHECK(monitor->as<ast::InstanceSymbol>().body.find("N")
                       ->as<ast::ParameterSymbol>().getValue().integer().as<int>() ==
                   (edit == 2 ? 3 : 2));
+        auto rootMonitor = dut.find("observation");
+        CHECK((rootMonitor != nullptr) == (edit == 6));
+        if (rootMonitor)
+            CHECK(rootMonitor->as<ast::InstanceSymbol>().body.find("N")
+                      ->as<ast::ParameterSymbol>().getValue().integer().as<int>() == 4);
         CHECK(diagnosticMessages(driver->sm, current->getSemanticDiagnostics()) ==
               diagnosticMessages(driver->sm, native->getSemanticDiagnostics()));
+    }
+}
+
+TEST_CASE("Certified bind proof preserves independently closed subtrees",
+          "[scope-semantic][scope-certified-bind-footprint]") {
+    SourceManager sources;
+    auto fixed = std::make_shared<ast::Compilation>();
+    fixed->addSyntaxTree(syntax::SyntaxTree::fromText(R"(
+module leaf(input logic a, output logic y);
+  assign y=a;
+endmodule
+module branch(input logic a, output logic y);
+  logic intermediate;
+  leaf u_leaf(a, intermediate);
+  function automatic logic identity(input logic value);
+    return value;
+  endfunction
+  assign y=identity(intermediate);
+endmodule
+module stable(input logic a, output logic y);
+  branch u_branch(a,y);
+endmodule
+)", sources));
+    REQUIRE(fixed->getSemanticDiagnostics().empty());
+    ast::CompilationOptions options;
+    options.topModules.emplace("top");
+    const auto make = [&](int revision, bool bindChild) {
+        auto compilation = std::make_shared<ast::Compilation>(Bag{options});
+        for (auto definition : {"leaf", "branch", "stable"})
+            compilation->importDefinition(fixed, definition, sources);
+        std::string text = fmt::format(R"(
+module top;
+  logic a,y;
+  stable dut(a,y);
+  localparam int EDIT={};
+endmodule
+module observer #(parameter int VALUE=0); endmodule
+bind stable observer outside_probe();
+)", revision);
+        if (bindChild)
+            text += "bind leaf observer #(.VALUE(19)) inside_probe();\n";
+        compilation->addSyntaxTree(syntax::SyntaxTree::fromText(text, sources, "consumer.sv"));
+        return compilation;
+    };
+    const auto branch = [](ast::Compilation& compilation) -> const ast::InstanceBodySymbol& {
+        const auto& top = compilation.getRoot().topInstances.front()->body;
+        const auto& stable = top.find<ast::InstanceSymbol>("dut").body;
+        return stable.find<ast::InstanceSymbol>("u_branch").body;
+    };
+
+    auto owner = make(1, false);
+    owner->enableScopedInstanceBodyReferenceTracking({"top.dut.u_branch"});
+    const auto& retained = branch(*owner);
+    (void)owner->getSemanticDiagnostics();
+    REQUIRE(owner->prepareInstanceBodyReuse(retained));
+    owner->finishInstanceBodyAdmission();
+
+    for (bool bindChild : {false, true}) {
+        CAPTURE(bindChild);
+        auto current = make(2, bindChild);
+        bool considered = false;
+        bool imported = false;
+        current->setInstanceBodyReuseHooks([&](ast::Compilation& candidate,
+                                               ast::InstanceBodySymbol& body) {
+            if (body.getDefinition().name == "branch") {
+                considered = true;
+                imported = candidate.tryImportInstanceBody(owner, retained, body);
+            }
+        }, {});
+        const auto& diagnostics = current->getSemanticDiagnostics();
+        auto native = make(2, bindChild);
+        CHECK(diagnosticMessages(sources, diagnostics) ==
+              diagnosticMessages(sources, native->getSemanticDiagnostics()));
+        CHECK(considered);
+        CHECK(imported == !bindChild);
+        const auto& leaf = branch(*current).find<ast::InstanceSymbol>("u_leaf").body;
+        const auto* observer = leaf.find("inside_probe");
+        CHECK((observer != nullptr) == bindChild);
+        if (observer) {
+            const auto& value = observer->as<ast::InstanceSymbol>().body
+                                    .find<ast::ParameterSymbol>("VALUE").getValue();
+            CHECK(value.integer().as<int>() == 19);
+        }
     }
 }
 
@@ -8425,6 +9026,425 @@ TEST_CASE("Successful prefix fallback discards tentative declaration refusals",
     const auto publicStatus=rfl::json::write(driver->scopeLibraryStatus());
     CHECK(publicStatus.find("\"preparationReportBytes\":")!=std::string::npos);
     CHECK(publicStatus.find("\"route\":\"ordered-prefix\"")!=std::string::npos);
+}
+
+TEST_CASE("A named package checkpoint must match the resolved first-parse boundary",
+          "[scope-semantic]") {
+    const bool match = GENERATE(false, true);
+    LibraryWorkspace files;
+    const std::string selected = "package stable_pkg; typedef logic [`WIDTH-1:0] word_t; "
+                                 "endpackage\n";
+    files.write(files.root / "setup.sv", "`define WIDTH 3\n");
+    files.write(files.root / "stable_pkg.sv", match ? selected : "// name hint only\n");
+    if (!match)
+        files.write(files.root / "definitions.sv", selected);
+    files.write(files.root / "consumer.sv", "module top; stable_pkg::word_t value; endmodule\n");
+    files.write(files.root / "design.f",
+                std::string("setup.sv\nstable_pkg.sv\n") +
+                    (match ? "" : "definitions.sv\n") + "consumer.sv\n");
+    Config config;
+    config.experimentalScopeSemanticCache = true;
+    config.frozenSources =
+        Config::FrozenSourcesConfig{.packages = std::vector<std::string>{"stable_pkg"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(indexer, client, config, {"design.f"},
+                                                            files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto* imported = driver->options.get<server::TrustedUvmImport>();
+    REQUIRE(imported);
+    CHECK(imported->library->preparationReport->route == "ordered-prefix");
+    REQUIRE(driver->driver.syntaxTrees.size() == 1);
+    const auto& preparedTrees = imported->library->compilation->getSyntaxTrees();
+    REQUIRE(preparedTrees.size() == 1);
+    const auto packageDeclaration = [](const auto& tree) {
+        for (const auto& [node, _] : tree->getMetadata().nodeMeta)
+            if (node->header->name.valueText() == "stable_pkg")
+                return node;
+        return static_cast<const syntax::ModuleDeclarationSyntax*>(nullptr);
+    };
+    const auto* original = packageDeclaration(driver->driver.syntaxTrees.front());
+    const auto* retained = packageDeclaration(preparedTrees.front());
+    REQUIRE(original);
+    REQUIRE(retained);
+    CHECK((original == retained) == match);
+    CHECK(imported->library->compilation->getSemanticDiagnostics().empty());
+}
+
+TEST_CASE("A selected RTL subtree can retain its initial ordered prefix",
+          "[scope-semantic][scope-subtree-startup-prefix]") {
+    const bool cooperative = GENERATE(false, true);
+    const bool reuseStartup = GENERATE(false, true);
+    const auto middleState = GENERATE(std::string_view("closed"), std::string_view("unchanged"),
+                                      std::string_view("edited"));
+    CAPTURE(middleState);
+    LibraryWorkspace files;
+    files.write(files.root / "types.sv", R"(
+`define WIDTH 8
+package stable_types;
+    typedef logic [`WIDTH - 1:0] word_t;
+endpackage
+)");
+    files.write(files.root / "leaf.sv",
+                "module leaf(input stable_types::word_t data); endmodule\n");
+    const std::string middle = "package middle; localparam int W=5; endpackage\n";
+    files.write(files.root / "middle.sv", middle);
+    const std::string top = "module top; logic [`WIDTH-1:0] data; leaf u(data); endmodule\n";
+    files.write(files.root / "top.sv", top);
+    files.write(files.root / "design.f", "types.sv\nleaf.sv\nmiddle.sv\ntop.sv\n");
+    Config config;
+    config.experimentalScopeSemanticCache = true;
+    config.experimentalCooperativeAnalysis = cooperative;
+    config.experimentalSyntaxPrefixCache = reuseStartup;
+    config.frozenSources = Config::FrozenSourcesConfig{
+        .instances = std::vector<std::string>{"top.u"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto* imported = driver->options.get<server::TrustedUvmImport>();
+    INFO(rfl::json::write(driver->scopeLibraryStatus()));
+    REQUIRE(imported);
+    REQUIRE(imported->library->packages == std::vector<std::string>{"stable_types"});
+    const auto& prepared = imported->library->compilation->getSyntaxTrees();
+    REQUIRE(prepared.size() == 1);
+    REQUIRE(driver->driver.syntaxTrees.size() == 1);
+    const auto firstMember = [](const auto& tree) {
+        return tree->root().template as<syntax::CompilationUnitSyntax>().members[0];
+    };
+    CHECK((firstMember(prepared.front()) == firstMember(driver->driver.syntaxTrees.front())) ==
+          cooperative);
+    CHECK_FALSE(driver->options.getOrDefault<parsing::PreprocessorOptions>().trackMacroHistory);
+    CHECK(imported->library->compilation->getSemanticDiagnostics().empty());
+    auto syntaxStatus = [&] {
+        return driver->scopeLibraryStatus().to_object().value().at("syntaxReplay").to_object().value();
+    };
+    const bool useJournal = cooperative && reuseStartup;
+    CHECK(rfl::from_generic<bool>(syntaxStatus().at("startupJournalPending")).value() == useJournal);
+    if (middleState != "closed") {
+        const auto middleUri = URI::fromFile(files.root / "middle.sv");
+        driver->openDocument(middleUri, middle, 1, true);
+        if (middleState == "edited") {
+            driver->onDocDidChange({.textDocument = {.version = 2, .uri = middleUri},
+                .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text =
+                    "package middle; localparam int W=17; endpackage\n"}}});
+        }
+    }
+    const auto uri = URI::fromFile(files.root / "top.sv");
+    driver->openDocument(uri, top, 1, true);
+    driver->onDocDidChange({.textDocument = {.version = 2, .uri = uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text =
+            "module top; logic [`WIDTH-1:0] data; leaf u(data); "
+            "localparam int edited = middle::W; endmodule\n"}}});
+    auto analysis = driver->getDocument(uri)->getAnalysis();
+    auto& root = analysis->getCompilation()->getRoot();
+    REQUIRE(root.topInstances.size() == 1);
+    const auto* edited = root.topInstances.front()->body.find("edited");
+    REQUIRE(edited);
+    CHECK(edited->as<ast::ParameterSymbol>().getValue().integer() ==
+          (middleState == "edited" ? 17 : 5));
+    const bool expectJournal = useJournal && middleState != "edited";
+    CHECK(rfl::from_generic<size_t>(syntaxStatus().at("cachedRoots")).value() ==
+          (expectJournal ? 3 : 0));
+    CHECK(rfl::from_generic<size_t>(syntaxStatus().at("hits")).value() == (expectJournal ? 1 : 0));
+}
+
+TEST_CASE("Startup syntax is reused only before the first changed root",
+          "[scope-semantic][configured-syntax-prefix]") {
+    const bool beforeBoundary = GENERATE(false, true);
+    const auto route = GENERATE(std::string_view("scope"), std::string_view("adaptive scope"),
+                                std::string_view("native"));
+    CAPTURE(route);
+    const bool adaptive = route != "scope";
+    LibraryWorkspace files;
+    const std::string early =
+        "package broken; unknown_type item; endpackage\n"
+        "package changing; localparam int WIDTH=4; endpackage\n";
+    const std::string consumer =
+        "module top; stable_pkg::word_t value; "
+        "localparam int WIDTH=changing::WIDTH; endmodule\n";
+    files.write(files.root / "early.sv", early);
+    files.write(files.root / "stable_pkg.sv",
+                "package stable_pkg; typedef logic [3:0] word_t; endpackage\n");
+    files.write(files.root / "middle.sv", "package middle; endpackage\n");
+    files.write(files.root / "consumer.sv", consumer);
+    files.write(files.root / "design.f", "early.sv\nstable_pkg.sv\nmiddle.sv\nconsumer.sv\n");
+    Config config;
+    config.experimentalSyntaxPrefixCache = true;
+    config.experimentalCooperativeAnalysis = true;
+    config.experimentalMethodBodyQueries = adaptive;
+    if (route != "native") {
+        config.experimentalScopeSemanticCache = true;
+        config.frozenSources =
+            Config::FrozenSourcesConfig{.packages = std::vector<std::string>{"stable_pkg"}};
+    }
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto status = [&] {
+        auto fields = driver->scopeLibraryStatus().to_object().value();
+        return fields.at("syntaxReplay").to_object().value();
+    };
+    const auto number = [&](std::string_view key) {
+        auto fields = status();
+        return rfl::from_generic<uint64_t>(fields.at(std::string(key))).value();
+    };
+    INFO(rfl::json::write(driver->scopeLibraryStatus()));
+    REQUIRE(number("pendingRoots") == (adaptive ? 0 : 2));
+    REQUIRE(rfl::from_generic<bool>(status().at("startupJournalPending")).value() == adaptive);
+
+    const auto uri = URI::fromFile(files.root / (beforeBoundary ? "early.sv" : "consumer.sv"));
+    const auto& original = beforeBoundary ? early : consumer;
+    driver->openDocument(uri, original, 1, true);
+    auto changed = original;
+    const std::string_view previous = beforeBoundary ? "WIDTH=4" : "WIDTH=changing::WIDTH";
+    changed.replace(changed.find(previous), previous.size(), "WIDTH=6");
+    driver->onDocDidChange({.textDocument = {.version = 2, .uri = uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = changed}}});
+    const auto doc = driver->getDocument(uri);
+    REQUIRE(doc);
+    REQUIRE(doc->getVersion() == 2);
+    REQUIRE(doc->getText().starts_with(changed));
+    if (adaptive && !beforeBoundary) {
+        lsp::RequestContext cancelled("test/startup-prefix-cancel", lsp::ID_t{1});
+        bool reachedCommit = false;
+        cancelled.setCheckpointObserverForTesting([&](std::string_view where) {
+            if (where == "before syntax prefix cache commit") {
+                reachedCommit = true;
+                cancelled.cancel();
+            }
+        });
+        CHECK_THROWS_AS(doc->getAnalysis(cancelled), lsp::RequestCancelled);
+        REQUIRE(reachedCommit);
+        CHECK(number("cachedRoots") == 0);
+        CHECK(rfl::from_generic<bool>(status().at("startupJournalPending")).value());
+    }
+    lsp::RequestContext request("test/startup-prefix-first-edit", lsp::ID_t{1});
+    size_t physicalChecks = 0;
+    request.setCheckpointObserverForTesting([&](std::string_view where) {
+        if (where == "before syntax prefix physical witness")
+            ++physicalChecks;
+    });
+    REQUIRE(doc->getAnalysis(request));
+    const auto design = driver->comp->createActiveDesignContext({});
+    auto& compilation = design.getAnalysis().compilation;
+    REQUIRE(compilation.getRoot().topInstances.size() == 1);
+    const auto* width = compilation.getRoot().topInstances.front()->body.find("WIDTH");
+    REQUIRE(width);
+    CHECK(width->as<ast::ParameterSymbol>().getValue().integer().as<int>() == 6);
+    CHECK(number("hits") == (beforeBoundary ? 0 : 1));
+    CHECK(number("pendingRoots") == (beforeBoundary || adaptive ? 0 : 3));
+    CHECK(number("cachedRoots") == (beforeBoundary ? 0 : adaptive ? 3 : 2));
+    CHECK_FALSE(rfl::from_generic<bool>(status().at("startupJournalPending")).value());
+    CHECK(physicalChecks == (beforeBoundary ? 0 : 1));
+}
+
+TEST_CASE("Bundled UVM package alone can retain the initial project syntax prefix",
+          "[scope-semantic][configured-syntax-prefix]") {
+    const bool changedEarlier = GENERATE(false, true);
+    LibraryWorkspace files;
+    const std::string stable = "package stable; localparam int N=7; endpackage\n";
+    const std::string user =
+        "module top; localparam int V=stable::N; endmodule\n";
+    files.write(files.root / "stable.sv", stable);
+    files.write(files.root / "user.sv", user);
+    files.write(files.root / "design.f", "stable.sv\nuser.sv\n");
+    Config config;
+    config.uvm = Config::UvmConfig{.useBundled = true};
+    config.experimentalUvmSemanticCache = true;
+    config.experimentalScopeSemanticCache = true;
+    config.experimentalSyntaxPrefixCache = true;
+    config.experimentalCooperativeAnalysis = true;
+    config.experimentalMethodBodyQueries = true;
+    config.frozenSources =
+        Config::FrozenSourcesConfig{.packages = std::vector<std::string>{"uvm_pkg"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto state = [&] {
+        return driver->scopeLibraryStatus().to_object().value().at("syntaxReplay").to_object().value();
+    };
+    REQUIRE(rfl::from_generic<bool>(state().at("startupJournalPending")).value());
+    const auto earlier = URI::fromFile(files.root / "stable.sv");
+    const auto target = URI::fromFile(files.root / "user.sv");
+    driver->openDocument(earlier, stable, 1, true);
+    driver->openDocument(target, user, 1, true);
+    if (changedEarlier) {
+        driver->onDocDidChange({.textDocument = {.version = 2, .uri = earlier},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text =
+                "package stable; localparam int N=17; endpackage\n"}}});
+    }
+    driver->onDocDidChange({.textDocument = {.version = 2, .uri = target},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text =
+            "module top; localparam int V=stable::N+1; endmodule\n"}}});
+    auto compilation = driver->getDocument(target)->getAnalysis()->getCompilation();
+    REQUIRE(compilation->getRoot().topInstances.size() == 1);
+    const auto* value = compilation->getRoot().topInstances.front()->body.find("V");
+    REQUIRE(value);
+    CHECK(value->as<ast::ParameterSymbol>().getValue().integer() == (changedEarlier ? 18 : 8));
+    CHECK(rfl::from_generic<size_t>(state().at("cachedRoots")).value() == (changedEarlier ? 0 : 2));
+    CHECK(rfl::from_generic<size_t>(state().at("hits")).value() == (changedEarlier ? 0 : 1));
+}
+
+TEST_CASE("A whole top in the last root retains the initial compilation unit",
+          "[scope-semantic]") {
+    const bool last = GENERATE(false, true);
+    LibraryWorkspace files;
+    files.write(files.root / "provider.sv",
+                "package stable_pkg; typedef logic [2:0] word_t; endpackage\n");
+    files.write(files.root / "input.sv", "module top; stable_pkg::word_t value; endmodule\n");
+    files.write(files.root / "extra.sv", "module another_top; endmodule\n");
+    files.write(files.root / "design.f", last ? "provider.sv\nextra.sv\ninput.sv\n"
+                                             : "provider.sv\ninput.sv\nextra.sv\n");
+    Config config;
+    config.experimentalScopeSemanticCache = true;
+    config.frozenSources =
+        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(indexer, client, config, {"design.f"},
+                                                            files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto* imported = driver->options.get<server::TrustedUvmImport>();
+    REQUIRE(imported);
+    CHECK(imported->library->preparationReport->route == "ordered-prefix");
+    REQUIRE(driver->driver.syntaxTrees.size() == 1);
+    const auto& trees = imported->library->compilation->getSyntaxTrees();
+    REQUIRE(trees.size() == 1);
+    // The promoted driver wraps the same tree in its own source namespace.
+    CHECK((&trees.front()->root() == &driver->driver.syntaxTrees.front()->root()) == last);
+    CHECK(imported->library->compilation->getSemanticDiagnostics().empty());
+}
+
+TEST_CASE("Whole-top prefix preserves dependencies on a second explicit top",
+          "[scope-semantic][scope-whole-top-boundary]") {
+    const bool usesSecondTop = GENERATE(false, true);
+    LibraryWorkspace files;
+    files.write(files.root / "fixed.sv", usesSecondTop
+        ? "module top; inner u(); endmodule\nmodule inner; consumer child(); endmodule\n"
+        : "module top; inner u(); endmodule\nmodule inner; endmodule\n");
+    files.write(files.root / "consumer.sv", "module consumer; endmodule\n");
+    files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\n");
+    Config config;
+    config.experimentalCooperativeAnalysis = true;
+    config.experimentalScopeSemanticCache = true;
+    config.frozenSources =
+        Config::FrozenSourcesConfig{.instances = std::vector<std::string>{"top"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top --top consumer"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(indexer, client, config, {"design.f"},
+                                                            files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto* imported = driver->options.get<server::TrustedUvmImport>();
+    REQUIRE(imported);
+    CHECK(imported->library->preparationReport->route == "ordered-prefix");
+    CHECK((std::ranges::find(imported->library->definitions, "consumer") !=
+           imported->library->definitions.end()) == usesSecondTop);
+    const auto status = rfl::from_generic<rfl::Object<rfl::Generic>>(driver->scopeLibraryStatus());
+    REQUIRE(status);
+    auto selections = rfl::from_generic<std::vector<server::FrozenInstanceCache::Selection>>(
+        status.value().at("instances"));
+    REQUIRE(selections);
+    REQUIRE(selections.value().size() == 1);
+    CHECK(selections.value().front().resolved);
+    const auto& modules = selections.value().front().modules;
+    CHECK(modules == (usesSecondTop ? std::vector<std::string>{"consumer", "inner", "top"}
+                                    : std::vector<std::string>{"inner", "top"}));
+}
+
+TEST_CASE("A declined isolated scope closure is attempted once before native analysis",
+          "[scope-semantic][scope-preparation-report-fallback]") {
+    const bool wholeTop = GENERATE(false, true);
+    CAPTURE(wholeTop);
+    LibraryWorkspace files;
+    files.write(files.root / "fixed.sv",
+                std::string("package stable_pkg; typedef missing_type word_t; endpackage\n") +
+                    (wholeTop ? "" : "`include \"stable.svh\"\n"));
+    files.write(files.root / "stable.svh", "module stable; endmodule\n");
+    const std::string design =
+        wholeTop ? "module top; stable_pkg::word_t value; " : "module top; stable u(); ";
+    const std::string original = design + "endmodule\n";
+    files.write(files.root / "consumer.sv", original);
+    files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\n");
+    struct Harness : ServerHarness {
+        using server::SlangServer::m_driver;
+        using ServerHarness::ServerHarness;
+    };
+    struct Status {
+        bool prepared;
+        server::ScopePreparationReport preparation;
+    };
+    std::vector<std::string> expected;
+    for (bool enabled : {false, true}) {
+        Config config;
+        config.build = "design.f";
+        config.flags = "--single-unit --threads 1 --top top";
+        config.experimentalScopeSemanticCache = enabled;
+        config.frozenSources = wholeTop
+                                   ? Config::FrozenSourcesConfig{
+                                         .instances = std::vector<std::string>{"top"}}
+                                   : Config::FrozenSourcesConfig{
+                                         .packages = std::vector<std::string>{"stable_pkg"},
+                                         .modules = std::vector<std::string>{"stable"}};
+        files.write(files.root / ".slang/server.json", rfl::json::write(config));
+        Harness session(lsp::InitializeParams{
+            .capabilities = {},
+            .workspaceFolders = {{lsp::WorkspaceFolder{.uri = URI::fromFile(files.root),
+                                                       .name = "declined-scope"}}}});
+        auto& driver = *session.m_driver;
+        REQUIRE(driver.comp);
+        if (enabled) {
+            const auto status = driver.scopeLibraryStatus();
+            INFO(rfl::json::write(status));
+            const auto parsed = rfl::from_generic<Status>(status);
+            REQUIRE(parsed);
+            CHECK_FALSE(parsed.value().prepared);
+            const auto& report = parsed.value().preparation;
+            CHECK(report.route == "native");
+            CHECK(std::ranges::count(report.attempts, "closed-unit-subset",
+                                     &server::ScopePreparationReport::Attempt::route) == 1);
+            CHECK(std::ranges::count(report.attempts, "whole-top-prefix",
+                                     &server::ScopePreparationReport::Attempt::route) ==
+                  (wholeTop ? 1 : 0));
+            CHECK(report.failureCategory == "native-error");
+        }
+        auto doc = session.openFile("consumer.sv");
+        const std::string edited = design + "initial missing_user = 1; endmodule\n";
+        doc.replaceAll(edited);
+        doc.publishChanges();
+        CHECK(driver.getDocument(doc.m_uri)->textMatches(edited));
+        const auto& tops = driver.comp->getInstancesOfModule("top");
+        REQUIRE(tops.size() == 1);
+        auto& compilation = tops.front()->body.getCompilation();
+        const auto diagnostics = diagnosticMessages(driver.sm, compilation.getSemanticDiagnostics());
+        CHECK(std::ranges::any_of(diagnostics, [](const auto& message) {
+            return message.find("missing_type") != std::string::npos;
+        }));
+        CHECK(std::ranges::any_of(diagnostics, [](const auto& message) {
+            return message.find("missing_user") != std::string::npos;
+        }));
+        if (enabled)
+            CHECK(diagnostics == expected);
+        else
+            expected = diagnostics;
+    }
 }
 
 TEST_CASE("Closed RTL sublibraries preserve native compilation units beside vendor cells",
@@ -8649,11 +9669,12 @@ TEST_CASE("Partial fixed files keep native remainder values and query scopes",
         }
         if (enabled) {
             // Also cover a fixed provider in a later compilation unit: edits
-            // require rebuild even when its private query view is bypassed.
+            // are held for rebuild even when its private query view is bypassed.
             provider.append("// fixed input changed\n");
-            CHECK_THROWS_AS(provider.publishChanges(),lsp::RequestFailed);
-            CHECK_THROWS_AS(server.m_driver->trustedLibrarySourceContext(
-                URI::fromFile(files.root/"fixed.sv")),lsp::RequestFailed);
+            CHECK_NOTHROW(provider.publishChanges());
+            CHECK_FALSE(server.m_driver->trustedLibrarySourceContext(provider.m_uri));
+            CHECK_THROWS_AS(server.m_driver->requireFixedScopeQueryCoordinates(provider.m_uri),
+                            lsp::RequestFailed);
         }
     }
 }
@@ -8867,12 +9888,14 @@ TEST_CASE("Private package imports do not enter a compilation-unit wildcard name
     LibraryWorkspace files;
     auto packages = [](bool exports) {
         return "package hidden; typedef logic [7:0] shared_t; endpackage\n"
+               "package extra; typedef int extra_word_t; endpackage\n"
                "package wrapper; import hidden::*; typedef shared_t wrapped_t; " +
                std::string(exports ? "export hidden::*; " : "") + "endpackage\n";
     };
     files.write(files.root / "packages.sv", packages(reexport));
     files.write(files.root / "native.sv",
-                "import wrapper::*;\nmodule unrelated; localparam int BAD=; endmodule\n");
+                "import wrapper::*;\nimport extra::*;\n"
+                "module unrelated; localparam int BAD=; endmodule\n");
     files.write(files.root / "fixed.sv", R"(
 package stable_pkg;
     function int read();
@@ -8906,17 +9929,24 @@ module stable; endmodule
     else {
         REQUIRE(setting);
         CHECK(setting->library->projectedDefinitions);
+        const auto providerIndex = setting->library->projectedNamespaceIndex;
+        REQUIRE(providerIndex);
         CHECK_FALSE(setting->library->files.contains((files.root / "native.sv").generic_string()));
         CHECK(driver->hasCompatibleTrustedNamespace());
         if (!retainWrapper) {
             CHECK_FALSE(setting->library->files.contains((files.root / "packages.sv").generic_string()));
             const auto uri = URI::fromFile(files.root / "packages.sv");
             driver->openDocument(uri, packages(false), 0, true);
-            for (int version = 1; version <= 2; ++version) {
+            for (int version = 1; version <= 3; ++version) {
+                auto text = packages(version == 1);
+                if (version == 2)
+                    text += "package extra; typedef byte extra_word_t; endpackage\n";
                 driver->onDocDidChange({.textDocument = {.version = version, .uri = uri},
-                    .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
-                        .text = packages(version == 1)}}});
-                CHECK(driver->hasCompatibleTrustedNamespace() == (version == 2));
+                    .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = text}}});
+                CHECK(driver->hasCompatibleTrustedNamespace() == (version == 3));
+                REQUIRE(driver->options.get<server::TrustedUvmImport>());
+                CHECK(driver->options.get<server::TrustedUvmImport>()->library->
+                          projectedNamespaceIndex == providerIndex);
             }
         }
     }
@@ -9274,7 +10304,7 @@ TEST_CASE("Unrestricted semantic evaluation bypasses numeric scope and UVM limit
     else {
         config.experimentalScopeSemanticCache = true;
         config.frozenSources = Config::FrozenSourcesConfig{
-            .instances = std::vector<std::string>{"top.u"}};
+            .instances = std::vector<std::string>{unlimited ? "top.u" : "top.not_present"}};
         if (mode != 3)
             config.frozenSources.value()->maxMiB = 0;
         config.flagsByFile = std::vector<Config::FlagSource>{
@@ -9296,7 +10326,13 @@ TEST_CASE("Unrestricted semantic evaluation bypasses numeric scope and UVM limit
     REQUIRE(driver);
     const auto trusted = driver->options.get<server::TrustedUvmImport>();
     CHECK(bool(trusted) == unlimited);
-    if (!unlimited) return;
+    if (!unlimited) {
+        const auto status = rfl::json::write(uvm ? driver->trustedUvmStatus()
+                                                 : driver->scopeLibraryStatus());
+        CHECK(status.find(uvm ? "uvm.semanticMaxMiB is zero" : "frozenSources.maxMiB is zero") !=
+              std::string::npos);
+        return;
+    }
     REQUIRE(trusted);
     if (uvm) {
         CHECK(trusted->library->compilation->getPackage("uvm_pkg"));
@@ -9323,7 +10359,9 @@ TEST_CASE("Unrestricted semantic evaluation bypasses numeric scope and UVM limit
     CHECK(status.budgetBytes == 0);
     CHECK(status.baseBytes > 0);
     CHECK(status.ownerBytes > 0);
+    CHECK(status.lookupsWithoutOwners > 0);
     CHECK(status.capacitySkips == 0);
+    CHECK(status.sourceCapacityChecks == 0);
     CHECK(status.hits > 0);
     CHECK(rfl::json::write(driver->scopeLibraryStatus()).find("\"budgetUnlimited\":true") != std::string::npos);
 }
@@ -9400,7 +10438,7 @@ TEST_CASE("Disjoint cached specializations preserve native warning and package u
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(),
          std::string("--single-unit --threads 1 --timescale 1ns/1ps --top top") +
-             (full ? " -G Q=2" : "")}};
+             (full ? " --top zz_full_context -G Q=2" : "")}};
     std::string fixed = R"(
 package settings;
   parameter int DEFAULT_W=4;
@@ -9450,7 +10488,8 @@ endmodule
                "counter #(.W(4)" + args + ") z_first(); "
                "counter #(.W(16)" + args + ") a_other(); "
                "counter #(.W(4)" + args + ") m_duplicate(); "
-               "localparam int EDIT=" + std::to_string(edit) + "; " + caller + "endmodule\n";
+               "localparam int EDIT=" + std::to_string(edit) + "; " + caller + "endmodule\n" +
+               (full ? "module zz_full_context; endmodule\n" : "");
     };
     files.write(files.root / "consumer.sv", text(0));
     files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\n");
@@ -10013,6 +11052,188 @@ endmodule
         current->offerInstanceBodies(current);
     }
     CHECK(cache->status().hits>0);
+}
+
+TEST_CASE("Complete body tracking preserves native warning text and instance counts",
+          "[scope-semantic][scope-native-diagnostic-representative]") {
+    const bool interfaceArray = GENERATE(false, true);
+    const int externalAccess = GENERATE(0, 1, 2);
+    CAPTURE(interfaceArray, externalAccess);
+    std::string source = R"(
+module leaf #(parameter int N=0);
+    if (N != 0) begin : warn_g
+        logic unused_signal;
+        logic live;
+        initial $display("%d", live);
+        localparam bit loses_bits = 8'd255;
+    end
+endmodule
+)";
+    source += interfaceArray ? R"(
+interface width_if #(parameter int WIDTH=2); endinterface
+module mid(width_if bus[2]);
+    if (bus[1].WIDTH == 3) begin : chosen
+        leaf #(.N(1)) child();
+    end
+endmodule
+module probe_top;
+    width_if same[2]();
+    width_if changed[2]();
+    defparam changed[1].WIDTH=3;
+    mid m1(same);
+    mid m2(changed);
+)"
+                             : R"(
+module mid;
+    if ($sformatf("%m") == "probe_top.m2") begin : chosen
+        leaf #(.N(1)) child();
+    end
+endmodule
+module probe_top;
+    mid m1();
+    mid m2();
+)";
+    source += "    leaf #(.N(1)) expected();\n";
+    if (externalAccess == 1)
+        source += "    initial $display(\"%d\", m2.chosen.child.warn_g.live);\n";
+    if (externalAccess == 2)
+        source += "    initial m2.chosen.child.warn_g.live = 1'b1;\n";
+    source += "endmodule\n";
+    SourceManager sources;
+    const auto tree = syntax::SyntaxTree::fromText(source, sources);
+    ast::CompilationOptions options;
+    options.topModules.emplace("probe_top");
+    std::string nativeSemantics;
+    std::string nativeDataflow;
+    for (int tracking : {0, 1, 2, 3}) {
+        CAPTURE(tracking);
+        const bool complete = tracking == 1 || tracking == 2;
+        ast::Compilation compilation(Bag{options});
+        if (tracking == 1)
+            compilation.enableInstanceBodyReferenceTracking(true);
+        else if (tracking == 2)
+            compilation.enableScopedInstanceBodyReferenceTracking({"probe_top.m2.chosen.child"});
+        else if (tracking == 3)
+            compilation.enableScopedInstanceBodyReferenceTracking({"probe_top.m1"});
+        compilation.addSyntaxTree(tree);
+        const auto semantics =
+            DiagnosticEngine::reportAll(sources, compilation.getSemanticDiagnostics());
+        const auto& top = compilation.getRoot().topInstances.front()->body;
+        auto instance = [&](std::string_view name) -> const ast::InstanceSymbol& {
+            const auto* member = top.find(name);
+            REQUIRE(member);
+            return member->as<ast::InstanceSymbol>();
+        };
+        const auto& alias = instance("m2");
+        const auto& expected = instance("expected");
+        CHECK(compilation.getCanonicalInstanceBody(alias) ==
+              (externalAccess == 2 ? nullptr : &instance("m1").body));
+        CHECK(compilation.getCanonicalInstanceBody(expected) == nullptr);
+        CHECK(compilation.getDefinitionInstanceCount(expected.getDefinition()) ==
+              (complete || externalAccess != 0 ? 2 : 1));
+        CHECK(compilation.getDiagnosticDefinitionInstanceCount(expected.getDefinition()) ==
+              (externalAccess != 0 ? 2 : 1));
+
+        analysis::AnalysisManager analysis({.flags = analysis::AnalysisFlags::CheckUnused});
+        compilation.freeze();
+        analysis.analyze(compilation);
+        compilation.unfreeze();
+        const auto dataflow = DiagnosticEngine::reportAll(sources, analysis.getDiagnostics());
+        if (tracking != 0) {
+            CHECK(semantics == nativeSemantics);
+            CHECK(dataflow == nativeDataflow);
+            if (complete) {
+                const auto* chosen = alias.body.find("chosen");
+                REQUIRE(chosen);
+                CHECK(chosen->as<ast::GenerateBlockSymbol>().find("child"));
+            }
+        }
+        else {
+            REQUIRE(semantics.find("changes value") != std::string::npos);
+            REQUIRE(dataflow.find("unused_signal") != std::string::npos);
+            nativeSemantics = semantics;
+            nativeDataflow = dataflow;
+        }
+    }
+}
+
+TEST_CASE("Deferred instance binding preserves the native diagnostic occurrences",
+          "[scope-semantic][scope-deferred-alias-occurrences]") {
+    const int access = GENERATE(0, 1, 2);
+    CAPTURE(access);
+    SourceManager sources;
+    auto fixed = std::make_shared<ast::Compilation>();
+    fixed->addSyntaxTree(syntax::SyntaxTree::fromText(R"(
+module leaf(input logic a, output logic b);
+    logic unused_signal;
+    logic live;
+    assign b = a;
+    initial $display("%d", live);
+endmodule
+module bridge(input logic a, output logic b);
+    leaf child(a, b);
+endmodule
+module mid(input logic a, output logic b);
+    bridge child(a, b);
+endmodule
+)", sources, "fixed.sv"));
+    (void)fixed->getSemanticDiagnostics();
+    ast::CompilationOptions options;
+    options.topModules.emplace("top");
+    std::string consumer = R"(
+module top(input logic a, output logic [1:0] b);
+    mid one(a, b[0]);
+    mid two(a, b[1]);
+)";
+    if (access == 1)
+        consumer += R"(initial $display("%d", two.child.child.live);)";
+    else if (access == 2)
+        consumer += "initial two.child.child.live = 1'b1;";
+    consumer += "\nendmodule";
+    auto tree = syntax::SyntaxTree::fromText(consumer, sources, "consumer.sv");
+    std::string eagerSemantics, eagerDataflow;
+    for (bool defer : {false, true}) {
+        ast::Compilation compilation(Bag{options});
+        for (auto name : {"leaf", "bridge", "mid"})
+            compilation.importDefinition(fixed, name, sources);
+        compilation.enableScopedInstanceBodyReferenceTracking(
+            {"top"}, /*indexReferencesDuringBinding=*/false, /*deferAliasBinding=*/defer);
+        compilation.addSyntaxTree(tree);
+        const auto& diagnostics = compilation.getSemanticDiagnostics();
+        const auto& top = compilation.getRoot().topInstances.front()->body;
+        const auto& one = top.find<ast::InstanceSymbol>("one");
+        const auto& two = top.find<ast::InstanceSymbol>("two");
+        auto leaf = [](const ast::InstanceSymbol& instance) -> const ast::InstanceSymbol& {
+            const auto& bridge = instance.body.find<ast::InstanceSymbol>("child");
+            return bridge.body.find<ast::InstanceSymbol>("child");
+        };
+        const auto& definition = leaf(one).getDefinition();
+        const size_t nativeCount = access ? 2 : 1;
+        CHECK(compilation.getCanonicalInstanceBody(two) == (access == 2 ? nullptr : &one.body));
+        CHECK(compilation.getDefinitionInstanceCount(definition) == (defer ? nativeCount : 2));
+        CHECK(compilation.getDiagnosticDefinitionInstanceCount(definition) == nativeCount);
+        REQUIRE(compilation.prepareInstanceBodyReuse(one.body));
+        compilation.finishInstanceBodyAdmission();
+        // A later navigation request can materialize an unretained alias.
+        CHECK(&leaf(two).getDefinition() == &definition);
+        CHECK(compilation.getDefinitionInstanceCount(definition) == 2);
+        CHECK(compilation.getDiagnosticDefinitionInstanceCount(definition) == nativeCount);
+        analysis::AnalysisManager analysis({.flags = analysis::AnalysisFlags::CheckUnused});
+        compilation.freeze();
+        analysis.analyze(compilation);
+        compilation.unfreeze();
+        const auto semantics = DiagnosticEngine::reportAll(sources, diagnostics);
+        const auto dataflow = DiagnosticEngine::reportAll(sources, analysis.getDiagnostics());
+        if (defer) {
+            CHECK(semantics == eagerSemantics);
+            CHECK(dataflow == eagerDataflow);
+        }
+        else {
+            eagerSemantics = semantics;
+            eagerDataflow = dataflow;
+            REQUIRE(dataflow.find("unused_signal") != std::string::npos);
+        }
+    }
 }
 
 TEST_CASE("Imported fixed definitions preserve native instantiation metadata",
@@ -10948,20 +12169,25 @@ TEST_CASE("Fixed declaration witnesses tolerate relocated external parser-state 
         Harness server(lsp::InitializeParams{.capabilities={},.workspaceFolders={{lsp::WorkspaceFolder{
             .uri=URI::fromFile(files.root),.name="external-directive-relocation"}}}});
         auto doc=server.openFile("editable.sv");
-        for (int edit=0;edit<4;++edit) {
+        for (int edit=0;edit<5;++edit) {
             auto text=original;
             if (edit) text.insert(text.find("return"),edit,'\n');
+            if (edit==2)
+                text.insert(text.rfind(directive),"\n");
             if (edit==3) {
                 // Changed external directive text still rejects the old witness.
                 auto at=text.rfind(directive);
                 text.replace(at,directive.size(),directive=="`resetall\n"
                     ? "`default_nettype none\n" : "`resetall\n");
             }
+            if (edit==4)
+                text.insert(text.rfind(directive),"// changed leading comment\n");
             doc.replaceAll(text);doc.publishChanges();
             const auto& instances=server.m_driver->comp->getInstancesOfModule("stable");
             REQUIRE(instances.size()==1);
             auto& compilation=instances.front()->body.getCompilation();
-            CHECK(compilation.isImportedInstanceBody(instances.front()->body)==(enabled && (edit==0 || (edit!=3 && allowRelocation))));
+            const bool expectImport=enabled && (edit==0 || (edit<3 && allowRelocation));
+            CHECK(compilation.isImportedInstanceBody(instances.front()->body)==expectImport);
             auto diagnostics=DiagnosticEngine::reportAll(server.m_driver->sm,
                 compilation.getSemanticDiagnostics());
             analysis::AnalysisOptions flowOptions{.flags=analysis::AnalysisFlags::CheckUnused};
@@ -11030,18 +12256,27 @@ TEST_CASE("Stable included providers do not freeze separate editable include sib
                 (wrapperMacro ? "root.sv" : "controls.svh")).generic_string()));
             if (typed) CHECK(library->files.contains((files.root/"types.svh").generic_string()));
         }
+        const ast::Compilation* fixedModel = nullptr;
+        if (enabled && mixed) {
+            const auto& instances = server.m_driver->comp->getInstancesOfModule("stable");
+            REQUIRE(instances.size() == 1);
+            fixedModel = &instances.front()->body.getCompilation();
+        }
         for (int edit=1;edit<=2;++edit) {
             auto text=original;
             text.replace(text.find("x+1"),3,edit==1 ? "x+2" : "x+missing_user");
             doc.replaceAll(text);
-            bool updated=true;
-            try {doc.publishChanges();}
-            catch (const lsp::RequestFailed& error) {INFO(error.what());updated=false;}
-            CHECK(updated==!(enabled && mixed));
-            if (!updated) continue;
+            doc.publishChanges();
             const auto& instances=server.m_driver->comp->getInstancesOfModule("stable");
             REQUIRE(instances.size()==1);
             auto& compilation=instances.front()->body.getCompilation();
+            if (fixedModel) {
+                CHECK(&compilation == fixedModel);
+                CHECK(server.m_driver->editorText(doc.m_uri).starts_with(text));
+                CHECK_THROWS_AS(server.m_driver->requireFixedScopeQueryCoordinates(doc.m_uri),
+                                lsp::RequestFailed);
+                continue;
+            }
             CHECK(compilation.isImportedInstanceBody(instances.front()->body)==enabled);
             auto diagnostics=DiagnosticEngine::reportAll(server.m_driver->sm,
                 compilation.getSemanticDiagnostics());
@@ -11059,7 +12294,10 @@ TEST_CASE("Stable included providers do not freeze separate editable include sib
                 "package stable_types; typedef logic [1:0] bit_t; endpackage\n";
             if (wrapperMacro) changedDependency.replace(changedDependency.find("1'b1"),4,"1'b0");
             dependency.replaceAll(changedDependency);
-            CHECK_THROWS_AS(dependency.publishChanges(),lsp::RequestFailed);
+            dependency.publishChanges();
+            CHECK(server.m_driver->editorText(dependency.m_uri).starts_with(changedDependency));
+            CHECK_THROWS_AS(server.m_driver->requireFixedScopeQueryCoordinates(dependency.m_uri),
+                            lsp::RequestFailed);
         }
     }
 }
@@ -11120,14 +12358,199 @@ TEST_CASE("Shared macro files preserve independent compilation-unit provider ide
             CHECK(setting->library->files.contains((files.root/"shared.svh").generic_string()));
             auto macro=server.openFile("shared.svh");
             macro.replaceAll("`define VALUE 1'b0\n");
-            CHECK_THROWS_AS(macro.publishChanges(),lsp::RequestFailed);
+            macro.publishChanges();
+            CHECK(server.m_driver->editorText(macro.m_uri).starts_with("`define VALUE 1'b0\n"));
+            CHECK_THROWS_AS(server.m_driver->requireFixedScopeQueryCoordinates(macro.m_uri),
+                            lsp::RequestFailed);
         }
     }
 }
 
+TEST_CASE("Fixed unit declarations at the same path and offset preserve provider order",
+          "[scope-semantic][scope-unit-type-closure]") {
+    const auto path = (fs::temp_directory_path() / "namespace-shared-header.svh").string();
+    constexpr std::string_view first = "typedef int FirstType;\n";
+    constexpr std::string_view second = "typedef int OtherType;\n";
+    SourceManager providerSources;
+    server::TrustedUvmLibrary library;
+    library.packages.clear();
+    library.projectedDefinitions = true;
+    library.hasUnitDeclarations = true;
+    library.compilation = std::make_shared<ast::Compilation>();
+    for (auto text : {first, second}) {
+        auto buffer = providerSources.assignQueryText(path, text);
+        library.compilation->addSyntaxTree(syntax::SyntaxTree::fromBuffer(buffer, providerSources));
+    }
+
+    SourceManager sources;
+    const std::pair<std::string_view, std::string_view> cases[] = {
+        {second, "unit-type-syntax"},
+        {first, "missing-current-unit-type"},
+    };
+    for (const auto& [text, reason] : cases) {
+        auto buffer = sources.assignQueryText(path, text);
+        const auto tree = syntax::SyntaxTree::fromBuffer(buffer, sources);
+        std::string_view refusal;
+        CHECK_FALSE(server::trustedLibraryNamespaceMatches(
+            library, sources, std::span{&tree, 1}, &refusal));
+        CHECK(refusal == reason);
+    }
+}
+
+TEST_CASE("Missing fixed unit declarations use the outermost include entry",
+          "[scope-semantic][scope-unit-type-closure]") {
+    LibraryWorkspace files;
+    const auto root = files.root / "fixed-root.sv";
+    const auto header = files.root / "fixed-inner.svh";
+    files.write(root, "`include \"fixed-outer.svh\"\n");
+    files.write(files.root / "fixed-outer.svh", "`include \"fixed-inner.svh\"\n");
+    files.write(header, "typedef int fixed_word;\ntypedef int other_word;\n");
+    SourceManager providerSources;
+    auto providerTree = syntax::SyntaxTree::fromFile(root.string(), providerSources);
+    REQUIRE(providerTree);
+    server::TrustedUvmLibrary library;
+    library.packages.clear();
+    library.projectedDefinitions = true;
+    library.hasUnitDeclarations = true;
+    library.compilation = std::make_shared<ast::Compilation>();
+    library.compilation->addSyntaxTree(*providerTree);
+
+    for (const auto& path : {root, header, files.root / "unrelated.sv"}) {
+        CAPTURE(path.string());
+        SourceManager sources;
+        const auto text = sources.assignQueryText(path.string(), "// declarations removed\n");
+        const auto tree = syntax::SyntaxTree::fromBuffer(text, sources);
+        std::string_view refusal;
+        const bool expected = path != root && path != header;
+        CHECK(server::trustedLibraryNamespaceMatches(
+            library, sources, std::span{&tree, 1}, &refusal) == expected);
+        CHECK(refusal == (expected ? "" : "missing-current-unit-type"));
+    }
+}
+
+TEST_CASE("Fixed RTL macro locations check invocation and origin across multiple tokens",
+          "[scope-semantic][scope-namespace-witness-macros]") {
+    const auto root = fs::temp_directory_path();
+    const std::string macros =
+        "`define TERMS 2 + 3 + 4\n`define VALUES(t) (`TERMS + t)\n"
+        "`define JOIN(a,b) a``b\n"
+        "module macro_prefix; endmodule\n";
+    const std::string leaf = "module leaf; localparam int P = `VALUES(6) + `JOIN(1,7); endmodule\n";
+    auto parse = [&](SourceManager& sources, std::string_view definitions, std::string_view body) {
+        const SourceBuffer buffers[] = {
+            sources.assignText((root / "namespace-macro-prefix.svh").string(), definitions),
+            sources.assignText((root / "namespace-macro-leaf.sv").string(), body),
+        };
+        return syntax::SyntaxTree::fromBuffers(buffers, sources);
+    };
+    SourceManager providerSources;
+    server::TrustedUvmLibrary library;
+    library.packages.clear();
+    library.definitions = {"leaf"};
+    library.projectedDefinitions = true;
+    library.compilation = std::make_shared<ast::Compilation>();
+    const auto providerTree = parse(providerSources, macros, leaf);
+    library.compilation->addSyntaxTree(providerTree);
+    bool hasArgument = false;
+    bool hasNonzeroOffset = false;
+    auto checkProjection = [&](auto&& self, const syntax::SyntaxNode& node) -> void {
+        for (size_t i = 0; i < node.getChildCount(); ++i) {
+            if (const auto* child = node.childNode(i)) {
+                self(self, *child);
+            }
+            else if (auto token = node.childToken(i); token &&
+                     providerSources.isMacroLoc(token.location())) {
+                const auto location = token.location();
+                const SourceLocation base(location.buffer(), 0);
+                hasArgument |= providerSources.isMacroArgLoc(location);
+                hasNonzeroOffset |= location.offset() != 0;
+                CHECK(providerSources.getFullyOriginalLoc(base) + location.offset() ==
+                      providerSources.getFullyOriginalLoc(location));
+            }
+        }
+    };
+    checkProjection(checkProjection, providerTree->root());
+    CHECK(hasArgument);
+    CHECK(hasNonzeroOffset);
+
+    for (const auto mode : {"unchanged"sv, "invocation"sv, "origin"sv}) {
+        CAPTURE(mode);
+        auto definitions = macros;
+        auto body = leaf;
+        if (mode == "invocation")
+            body.insert(body.find("`VALUES"), 1, ' ');
+        else if (mode == "origin")
+            definitions.insert(0, 1, '\n');
+        SourceManager sources;
+        const auto tree = parse(sources, definitions, body);
+        std::string_view refusal;
+        CHECK(server::trustedLibraryNamespaceMatches(
+            library, sources, std::span{&tree, 1}, &refusal) == (mode == "unchanged"));
+        CHECK(refusal == (mode == "unchanged" ? "" : "projected-syntax"));
+    }
+}
+
+TEST_CASE("Unchanged RTL units reuse syntax comparisons across refused namespace proofs",
+          "[scope-semantic][scope-namespace-witness-partial]") {
+    const auto root = fs::temp_directory_path();
+    auto parse = [&](SourceManager& sources, std::string_view name, std::string_view text) {
+        auto buffer = sources.assignQueryText((root / name).string(), text);
+        return syntax::SyntaxTree::fromBuffer(buffer, sources);
+    };
+    constexpr std::string_view first =
+        "typedef int fixed_word;\nmodule first; localparam fixed_word P=1; endmodule\n";
+    constexpr std::string_view second = "module second; localparam int P=2; endmodule\n";
+    constexpr std::string_view changed = "module second; localparam int P=3; endmodule\n";
+    SourceManager providerSources;
+    auto library = std::make_shared<server::TrustedUvmLibrary>();
+    library->packages.clear();
+    library->definitions = {"first", "second"};
+    library->projectedDefinitions = true;
+    library->hasUnitDeclarations = true;
+    library->compilation = std::make_shared<ast::Compilation>();
+    library->compilation->addSyntaxTree(parse(providerSources, "first.sv", first));
+    library->compilation->addSyntaxTree(parse(providerSources, "second.sv", second));
+
+    auto sources = std::make_shared<SourceManager>();
+    const server::TrustedUvmImport setting{library, sources};
+    std::vector trees{parse(*sources, "first.sv", first), parse(*sources, "second.sv", changed)};
+    std::string_view refusal;
+    CHECK_FALSE(server::cachedTrustedLibraryNamespaceMatches(setting, *sources, trees, &refusal));
+    CHECK(refusal == "projected-syntax");
+    CHECK(library->projectedSyntaxReuseCount.load() == 0);
+    {
+        auto cache = std::make_shared<server::ScopeBodyCache>(
+            library, std::numeric_limits<size_t>::max(), std::vector<std::string>{},
+            std::vector<std::string>{"first"});
+        REQUIRE(cache->wantsInitialModel());
+        Bag options;
+        options.set(setting);
+        options.set(server::ScopeBodyImport{cache, sources});
+        // The refusal bypasses isolated setup even when the cache still wants
+        // its initial owner and this source manager has no immutable prefix.
+        server::ServerCompilationAnalysis fallback(options, trees, *sources, {}, false, sources);
+        CHECK(fallback.libraryImportStatus().witnessFailure == "projected-syntax");
+        CHECK(fallback.compilation.getSourceManager() == sources.get());
+        CHECK(std::ranges::equal(fallback.compilation.getSyntaxTrees(), trees));
+        CHECK(cache->status().publications == 0);
+    }
+    std::weak_ptr<syntax::SyntaxTree> retired = trees.back();
+    trees.back() = parse(*sources, "second.sv", second);
+    REQUIRE(retired.expired());
+    CHECK(server::cachedTrustedLibraryNamespaceMatches(setting, *sources, trees, &refusal));
+    CHECK(refusal.empty());
+    CHECK(library->projectedSyntaxReuseCount.load() == 2);
+
+    trees.push_back(trees.front());
+    CHECK_FALSE(server::cachedTrustedLibraryNamespaceMatches(setting, *sources, trees, &refusal));
+    CHECK(refusal == "duplicate-projected-definition");
+    CHECK(library->projectedSyntaxReuseCount.load() == 6);
+}
+
 TEST_CASE("Namespace witnesses reuse exact live inputs and release retired source owners",
           "[scope-semantic][scope-namespace-witness-lifetime]") {
-    const std::string fixed = "module leaf; localparam int P=4; endmodule\n";
+    const std::string body = "module leaf; localparam int P=4; endmodule\n";
+    const std::string fixed = "`default_nettype wire\n" + body;
     const auto path = (fs::temp_directory_path()/"namespace-witness-leaf.sv").string();
     auto provider = std::make_shared<SourceManager>();
     auto providerTree = syntax::SyntaxTree::fromBuffer(provider->assignText(path, fixed), *provider);
@@ -11158,11 +12581,15 @@ TEST_CASE("Namespace witnesses reuse exact live inputs and release retired sourc
     CHECK(library->namespaceWitnessBuilds.load() == builds);
     CHECK(library->namespaceWitnessHits.load() == hits + 1);
     // Reusing the same pathname and source owner does not authenticate new
-    // syntax, shifted locations, or an absent declaration.
-    for (auto text : {std::string("module leaf; localparam int P=8; endmodule\n"),
-                      " " + fixed, std::string("// no definition\n")}) {
+    // syntax, shifted locations, parser settings, or an absent declaration.
+    const std::pair<std::string, std::string_view> changes[] = {
+        {"`default_nettype wire\nmodule leaf; localparam int P=8; endmodule\n", "projected-syntax"},
+        {" " + fixed, "projected-syntax"},
+        {"`default_nettype none\n" + body, "parser-context"},
+        {"// no definition\n", "missing-current-definition"},
+    };
+    for (const auto& [text, reason] : changes) {
         auto changed = syntax::SyntaxTree::fromBuffer(sources->assignQueryText(path, text), *sources);
-        const auto reason = text.starts_with("//") ? "missing-current-definition" : "projected-syntax";
         check(changed, false, reason);
         const auto count = library->namespaceWitnessBuilds.load();
         check(changed, false, reason);
@@ -11253,6 +12680,7 @@ endmodule
     CHECK(cache->status().compactPublications == 0);
     CHECK(cache->status().retainedRoots.size() == size_t(leafCount));
     REQUIRE(cache->status().admissionRecords > 0);
+    CHECK(cache->status().directRefusalProofsReused > 0);
     auto make = [&](bool formals, int edit, bool native) {
         auto result = std::make_shared<ast::Compilation>(driver->options);
         REQUIRE(server::importTrustedUvm(*result, driver->sm, driver->options));
@@ -11313,6 +12741,8 @@ endmodule
     CHECK(work.retainedRoots.size() == size_t(leafCount));
     CHECK(work.publicationPathsIndexed == size_t(leafCount + 2));
     CHECK(work.publicationPathLookups == size_t(leafCount));
+    CHECK(work.admissionRecords > 0);
+    CHECK(work.directRefusalProofsReused == 0);
     fmt::print("SCOPE_PUBLICATION_INDEX roots={} pathsIndexed={} pathLookups={} owners={}\n",
                leafCount, work.publicationPathsIndexed, work.publicationPathLookups, work.owners);
 }
@@ -11398,7 +12828,211 @@ endmodule
           diagnosticMessages(driver->sm, native->getSemanticDiagnostics()));
 }
 
-TEST_CASE("Native closed type contexts retain their forest and reject mismatched callers",
+TEST_CASE("An assertion with formal ports only blocks its actual active ancestors",
+          "[scope-semantic][scope-assertion-port-refusal]") {
+    SourceManager sources;
+    auto fixed = std::make_shared<ast::Compilation>();
+    fixed->addSyntaxTree(syntax::SyntaxTree::fromText(R"(
+module blocked;
+    logic clk;
+    if (1) begin : active_assertions
+        property p(logic ready); @(posedge clk) ready; endproperty
+    end
+endmodule
+module closed;
+    if (0) begin : inactive_assertions
+        logic clk;
+        property p(logic ready); @(posedge clk) ready; endproperty
+    end
+endmodule
+module wrapper;
+    blocked bad_branch();
+    closed good_branch();
+    for (genvar i = 0; i < 1; i++) begin : generated
+        blocked branches[1:0]();
+    end
+endmodule
+module top;
+    wrapper dut();
+endmodule
+)", sources));
+    REQUIRE(fixed->getSemanticDiagnostics().empty());
+    ast::CompilationOptions options;
+    options.topModules.emplace("top");
+    auto compilation = std::make_shared<ast::Compilation>(Bag{options});
+    for (auto definition : {"blocked", "closed", "wrapper", "top"})
+        compilation->importDefinition(fixed, definition, sources);
+    compilation->enableScopedInstanceBodyReferenceTracking({"top"});
+    const auto& root = compilation->getRoot();
+    REQUIRE(root.topInstances.size() == 1);
+    const auto& top = root.topInstances.front()->body;
+    const auto& wrapper = top.find<ast::InstanceSymbol>("dut").body;
+    const auto& blocked = wrapper.find<ast::InstanceSymbol>("bad_branch").body;
+    const auto& closed = wrapper.find<ast::InstanceSymbol>("good_branch").body;
+    CHECK_FALSE(compilation->hasFatalErrors());
+    CHECK_FALSE(compilation->hasBoundAssertionPortRefusal(top));
+    (void)compilation->getSemanticDiagnostics();
+    CHECK(compilation->hasBoundAssertionPortRefusal(top));
+    CHECK(compilation->hasBoundAssertionPortRefusal(wrapper));
+    CHECK(compilation->hasBoundAssertionPortRefusal(blocked));
+    CHECK_FALSE(compilation->hasBoundAssertionPortRefusal(closed));
+    const auto& generated = wrapper.find<ast::GenerateBlockArraySymbol>("generated");
+    REQUIRE(generated.entries.size() == 1);
+    const auto& branches = generated.entries.front()->find<ast::InstanceArraySymbol>("branches");
+    REQUIRE(branches.elements.size() == 2);
+    for (const auto* entry : branches.elements)
+        CHECK(compilation->hasBoundAssertionPortRefusal(entry->as<ast::InstanceSymbol>().body));
+
+    std::string_view reason;
+    CHECK_FALSE(compilation->prepareInstanceBodyReuse(top, &reason));
+    CHECK(reason == "assertion-formal-ports");
+    CHECK(compilation->getBodyReuseIndexStats().assertionPortRefusalHits == 0);
+    CHECK_FALSE(compilation->prepareInstanceBodyReuse(wrapper, &reason));
+    CHECK(reason == "assertion-formal-ports");
+    CHECK_FALSE(compilation->prepareInstanceBodyReuse(blocked, &reason));
+    CHECK(reason == "assertion-formal-ports");
+    CHECK(compilation->getBodyReuseIndexStats().assertionPortRefusalHits == 2);
+    CHECK(compilation->prepareInstanceBodyReuse(closed, &reason));
+    CHECK(reason.empty());
+    CHECK(compilation->getBodyReuseIndexStats().assertionPortRefusalHits == 2);
+    compilation->releaseInstanceBodyAdmissionIndexes();
+    CHECK_FALSE(compilation->hasBoundAssertionPortRefusal(top));
+}
+
+TEST_CASE("First definition bind reuses unchanged children of a retained instance",
+          "[scope-semantic][scope-first-definition-bind]") {
+    LibraryWorkspace files;
+    files.write(files.root / "fixed.sv", R"(
+module leaf(input int a, output int y); assign y=a+1; endmodule
+module stable(input int a, output int y); leaf child(a,y); endmodule
+)");
+    const std::string initial = "module observer; endmodule\n"
+                                "module top; int a,y; stable dut(a,y); endmodule\n";
+    files.write(files.root / "consumer.sv", initial);
+    files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\n");
+    Config config;
+    config.experimentalScopeSemanticCache = true;
+    config.semanticCacheUnlimited = true;
+    config.frozenSources = Config::FrozenSourcesConfig{
+        .instances = std::vector<std::string>{"top.dut"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto* setting = driver->options.get<server::ScopeBodyImport>();
+    REQUIRE(setting);
+    auto cache = setting->cache.lock();
+    REQUIRE(cache);
+    CHECK(cache->status().owners == 1);
+    CHECK(cache->status().retainedRoots == std::vector<std::string>{"top.dut", "top.dut.child"});
+
+    const auto make = [&](std::string_view childBind, bool native) {
+        auto model = std::make_shared<ast::Compilation>(driver->options);
+        REQUIRE(server::importTrustedUvm(*model, driver->sm, driver->options));
+        if (native)
+            model->setInstanceBodyReuseHooks({}, {});
+        std::string text = initial + "bind stable observer parent_probe();\n";
+        text += childBind;
+        model->addSyntaxTree(syntax::SyntaxTree::fromText(
+            text, driver->sm, "first-bind.sv", "", driver->options));
+        (void)model->getSemanticDiagnostics();
+        return model;
+    };
+    for (std::string_view childBind : {"", "bind leaf observer child_probe();\n",
+                                      "bind top.dut.child observer child_probe();\n"}) {
+        CAPTURE(childBind);
+        const auto current = make(childBind, false);
+        const auto native = make(childBind, true);
+        const auto& dut = current->getRoot().topInstances.front()->body
+                              .find<ast::InstanceSymbol>("dut").body;
+        CHECK(dut.find("parent_probe"));
+        const auto& child = dut.find<ast::InstanceSymbol>("child").body;
+        CHECK((child.find("child_probe") == nullptr) == childBind.empty());
+        if (childBind.empty()) {
+            CHECK(current->getImportedInstanceBodyPaths() ==
+                  std::vector<std::string>{"top.dut.child"});
+        }
+        else {
+            CHECK(current->getImportedInstanceBodyPaths().empty());
+        }
+        CHECK(diagnosticMessages(driver->sm, current->getSemanticDiagnostics()) ==
+              diagnosticMessages(driver->sm, native->getSemanticDiagnostics()));
+    }
+    CHECK(cache->status().owners == 1);
+}
+
+TEST_CASE("Frozen bind fallback reuses routing for the exact original syntax",
+          "[scope-semantic][background][diagnostics]") {
+    LibraryWorkspace files;
+    files.write(files.root / "fixed.sv", R"(
+module leaf(input int a, output int y); assign y=a+1; endmodule
+module stable(input int a, output int y); leaf child(a,y); endmodule
+)");
+    const std::string top = "module top; int a,y; stable dut(a,y); endmodule\n";
+    const std::string sibling = "module observer; endmodule\n";
+    files.write(files.root / "consumer.sv", top);
+    files.write(files.root / "observer.sv", sibling);
+    files.write(files.root / "design.f", "fixed.sv\nconsumer.sv\nobserver.sv\n");
+    Config config;
+    config.experimentalScopeSemanticCache = true;
+    config.experimentalCooperativeAnalysis = true;
+    config.semanticCacheUnlimited = true;
+    config.frozenSources = Config::FrozenSourcesConfig{
+        .instances = std::vector<std::string>{"top.dut"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    REQUIRE(driver->comp);
+    const auto consumer = URI::fromFile(files.root / "consumer.sv");
+    const auto other = URI::fromFile(files.root / "observer.sv");
+    driver->openDocument(consumer, top, 1, true);
+    driver->openDocument(other, sibling, 1, true);
+    driver->runPendingDiagnostics();
+    const auto* scopeImport = driver->options.get<server::ScopeBodyImport>();
+    REQUIRE(scopeImport);
+    const auto scopeCache = scopeImport->cache.lock();
+    REQUIRE(scopeCache);
+    REQUIRE(scopeCache->status().owners > 0);
+    size_t coverageScans = 0, publicationScans = 0, rootBuilds = 0;
+    auto edit = [&](const URI& uri, const std::string& text) {
+        driver->onDocDidChange(
+            {.textDocument = {.version = 2, .uri = uri},
+             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{text}}});
+    };
+    edit(other, "module observer; missing_probe_type value; endmodule\n");
+    edit(consumer, top + "bind stable observer probe();\n");
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before full-design source coverage")
+            ++coverageScans;
+        else if (phase == "before scanning full-design diagnostic sources")
+            ++publicationScans;
+        else if (phase == "before full-model root binding")
+            ++rootBuilds;
+    });
+    driver->runPendingDiagnostics(ctx);
+    CHECK_FALSE(driver->hasPendingDiagnostics());
+    CHECK(driver->docs.at(consumer)->textMatches(top + "bind stable observer probe();\n"));
+    CHECK(client.diagnosticVersions.at(consumer) == 2);
+    CHECK(client.diagnosticVersions.at(other) == 2);
+    auto model = driver->comp->createActiveDesignContext({}).retainCompilation();
+    CHECK(model->getSourceManager() != &driver->sm);
+    CHECK(coverageScans == 0);
+    CHECK(publicationScans == 0);
+    CHECK(rootBuilds == 1);
+    CHECK(std::ranges::any_of(client.getDiagnostics(other), [](const auto& diagnostic) {
+        return diagnostic.message.find("missing_probe_type") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Frozen nominal port types retain their forest and diagnose changed callers",
           "[scope-semantic][scope-forest-type-closure]") {
     const bool namedSource = GENERATE(false, true);
     CAPTURE(namedSource);
@@ -11433,7 +13067,11 @@ endmodule
     REQUIRE(driver);
     auto cache=driver->options.get<server::ScopeBodyImport>()->cache.lock();
     REQUIRE(cache);
-    CHECK(cache->status().retainedRoots==std::vector<std::string>{"top.dut"});
+    auto expectedRoots = std::vector<std::string>{"top.dut"};
+    for (int i = 0; i < 12; ++i)
+        expectedRoots.push_back(fmt::format("top.dut.g[{}].u", i));
+    std::ranges::sort(expectedRoots);
+    CHECK(cache->status().retainedRoots == expectedRoots);
     CHECK(cache->status().compactPublications==0);
     CHECK(cache->status().ownerBuilds==0);
     auto make=[&](int width,bool native) {
@@ -11458,20 +13096,142 @@ endmodule
     };
     for(int width:{8,16,8}) {
         auto current=make(width,false),native=make(width,true);
-        const auto imported = current->getImportedInstanceBodyPaths();
-        if (namedSource && width == 8)
-            CHECK(imported==std::vector<std::string>{"top.dut"});
-        else
-            CHECK(std::ranges::find(imported, "top.dut") == imported.end());
+        const auto expectedImport = std::vector<std::string>{"top.dut"};
+        CHECK(current->getImportedInstanceBodyPaths() == expectedImport);
         current->offerInstanceBodies(current);
         auto reused=make(width,false);
-        // Anonymous origins cannot claim the named original's identity. Layout
-        // changes also reject that original while closed leaves stay reusable.
-        if (!namedSource)
-            CHECK(reused->getImportedInstanceBodyPaths().size()==12);
-        CHECK(diagnosticMessages(driver->sm,reused->getSemanticDiagnostics())==
-              diagnosticMessages(driver->sm,native->getSemanticDiagnostics()));
+        CHECK(reused->getImportedInstanceBodyPaths() == expectedImport);
+        const auto& body =
+            reused->getRoot().topInstances.front()->body.find("dut")->as<ast::InstanceSymbol>().body;
+        CHECK(body.find("T")->as<ast::TypeParameterSymbol>().targetType.getType().getBitWidth() == 8);
+        const auto diagnostics = diagnosticMessages(driver->sm, reused->getSemanticDiagnostics());
+        if (width == 8) {
+            CHECK(diagnostics == diagnosticMessages(driver->sm, native->getSemanticDiagnostics()));
+        }
+        else {
+            CHECK(std::ranges::any_of(diagnostics, [](const auto& diagnostic) {
+                return diagnostic.starts_with("consumer.sv:") &&
+                       diagnostic.find("connects to value of inequivalent type") != std::string::npos;
+            }));
+        }
     }
+}
+
+TEST_CASE("A fallback forest preserves a later separately closed type context",
+          "[scope-semantic][scope-fallback-forest]") {
+    const bool direct = GENERATE(false, true);
+    CAPTURE(direct);
+    LibraryWorkspace files;
+    files.write(files.root / "fixed.sv", R"(
+module leaf; int unused_value; endmodule
+module stable;
+  for (genvar i=0; i<12; i++) begin:g
+    leaf u();
+  end
+endmodule
+module typed #(parameter type T=logic)(input T a, output T y);
+  assign y=a;
+endmodule
+)");
+    // Change the selected type without changing the bytes that declare either
+    // nominal type. A compact owner can project those declaration locations.
+    const auto consumer = files.root / "consumer.sv";
+    files.write(consumer, R"(
+module top;
+  stable dut();
+  typedef enum bit {Off=0, On=1} first_t;
+  typedef enum bit {LOW=1, HIGH=0} second_t;
+  `SCOPE_WORD a,y;
+  typed #(.T(`SCOPE_WORD)) late(.*);
+endmodule
+module observer; endmodule
+)");
+    const auto edits = files.root / "edits.sv";
+    const std::string original = "`define SCOPE_WORD first_t\n";
+    const std::string changed = "`define SCOPE_WORD second_t\nbind stable observer bound();\n";
+    files.write(edits, original);
+    files.write(files.root / "design.f", "fixed.sv\nedits.sv\nconsumer.sv\n");
+    Config config;
+    config.experimentalScopeSemanticCache = true;
+    config.semanticCacheUnlimited = true;
+    config.frozenSources = Config::FrozenSourcesConfig{
+        .modules = std::vector<std::string>{"typed"},
+        .instances = std::vector<std::string>{"top.dut"}};
+    config.flagsByFile = std::vector<Config::FlagSource>{
+        {(files.root / "server.json").string(), "--single-unit --threads 1 --top top"}};
+    Indexer indexer;
+    ClientHarness client;
+    auto driver = server::ServerDriver::createFromFileLists(
+        indexer, client, config, {"design.f"}, files.root.string(), nullptr, true);
+    REQUIRE(driver);
+    const auto setting = driver->options.get<server::ScopeBodyImport>();
+    REQUIRE(setting);
+    auto cache = setting->cache.lock();
+    REQUIRE(cache);
+    const auto initial = cache->status();
+    REQUIRE(initial.retainedRoots == std::vector<std::string>{"top.dut", "top.late"});
+    auto makeTree = [&](bool edited) {
+        const auto& version = edited ? changed : original;
+        const auto source = driver->sm.readSource(edits);
+        REQUIRE(source);
+        const auto target = driver->sm.readSource(consumer);
+        REQUIRE(target);
+        SmallVector<char> bytes(version.begin(), version.end());
+        bytes.push_back('\0');
+        auto buffer = driver->sm.replaceBuffer(source->id, std::move(bytes));
+        return syntax::SyntaxTree::fromBuffers(
+            std::array{buffer, *target}, driver->sm, driver->options);
+    };
+    auto make = [&](bool edited, bool native) {
+        auto model = std::make_shared<ast::Compilation>(driver->options);
+        REQUIRE(server::importTrustedUvm(*model, driver->sm, driver->options));
+        if (native)
+            model->setInstanceBodyReuseHooks({}, {});
+        model->addSyntaxTree(makeTree(edited));
+        (void)model->getSemanticDiagnostics();
+        return model;
+    };
+
+    if (direct) {
+        auto tree = makeTree(true);
+        server::ServerCompilationAnalysis edited(driver->options, {tree}, driver->sm, {}, false,
+                                                  driver->driver.getSourceOwner());
+        auto diagnostics = edited.getAnalysisManager().getDiagnostics();
+        REQUIRE(edited.compilation.getImportedInstanceBodyPaths().empty());
+        const auto* sources = edited.compilation.getSourceManager();
+        REQUIRE(sources);
+        auto native = make(true, true);
+        CHECK(diagnosticMessages(*sources, edited.compilation.getSemanticDiagnostics()) ==
+              diagnosticMessages(driver->sm, native->getSemanticDiagnostics()));
+        analysis::AnalysisManager reference(
+            driver->options.getOrDefault<analysis::AnalysisOptions>());
+        native->freeze();
+        reference.analyze(*native);
+        native->unfreeze();
+        CHECK(diagnosticMessages(*sources, diagnostics) ==
+              diagnosticMessages(driver->sm, reference.getDiagnostics()));
+    }
+    else {
+        auto edited = make(true, false);
+        REQUIRE(edited->getImportedInstanceBodyPaths().empty());
+        edited->offerInstanceBodies(edited);
+    }
+    const auto published = cache->status();
+    // The typed module still admits variants when the newly bound instance falls back.
+    CHECK(published.owners == initial.owners + 2);
+    CHECK(published.ownerBuilds == initial.ownerBuilds + 10);
+    CHECK(published.compactPublications == initial.compactPublications + 1);
+
+    auto resumed = make(true, false);
+    auto native = make(true, true);
+    const auto borrowed = resumed->getImportedInstanceBodyPaths();
+    CHECK(borrowed.size() == 13);
+    CHECK(std::ranges::find(borrowed, "top.late") != borrowed.end());
+    CHECK(std::ranges::find(borrowed, "top.dut") == borrowed.end());
+    CHECK(diagnosticMessages(driver->sm, resumed->getSemanticDiagnostics()) ==
+          diagnosticMessages(driver->sm, native->getSemanticDiagnostics()));
+    auto restored = make(false, false);
+    CHECK(restored->getImportedInstanceBodyPaths() == initial.retainedRoots);
 }
 
 TEST_CASE("Initial top-level forests retain semantics without the editing wrapper",
@@ -11530,6 +13290,54 @@ endmodule
     CHECK(editingSources.expired());
     CHECK(cache->status().owners==1);
     CHECK(cache->status().retainedRoots.size()==size_t(leaves));
+}
+
+TEST_CASE("Scoped reference collection preserves unnamed generate certification",
+          "[scope-semantic][scope-selected-reference-index]") {
+    SourceManager sources;
+    auto definitions = std::make_shared<ast::Compilation>();
+    definitions->addSyntaxTree(syntax::SyntaxTree::fromText(R"(
+module stable(input logic a, output logic y);
+    logic internal_value;
+    assign internal_value = a;
+    assign y = internal_value;
+endmodule
+)", sources));
+    REQUIRE(definitions->getSemanticDiagnostics().empty());
+
+    ast::Compilation compilation;
+    compilation.importDefinition(definitions, "stable", sources);
+    compilation.enableScopedInstanceBodyReferenceTracking({"top.dut"}, true);
+    compilation.addSyntaxTree(syntax::SyntaxTree::fromText(R"(
+module top;
+    logic a, first_result;
+    stable dut(a, first_result);
+    if (1) begin
+        logic second_result;
+        stable peer(a, second_result);
+    end
+endmodule
+)", sources));
+    const auto& diagnostics = compilation.getSemanticDiagnostics();
+    INFO(DiagnosticEngine::reportAll(sources, diagnostics));
+    REQUIRE_FALSE(std::ranges::any_of(diagnostics, [](const auto& diagnostic) {
+        return diagnostic.isError();
+    }));
+    const auto& top = compilation.getRoot().topInstances.front()->body;
+    auto dut = top.find("dut");
+    REQUIRE(dut);
+    REQUIRE(compilation.prepareInstanceBodyReuse(dut->as<ast::InstanceSymbol>().body));
+    auto branches = top.membersOfType<ast::GenerateBlockSymbol>();
+    REQUIRE(branches.begin() != branches.end());
+    const auto& branch = *branches.begin();
+    CHECK(branch.isUnnamed);
+    auto peer = branch.find("peer");
+    REQUIRE(peer);
+    std::string_view refusal;
+    const bool prepared = compilation.prepareInstanceBodyReuse(peer->as<ast::InstanceSymbol>().body,
+                                                               &refusal);
+    INFO(refusal);
+    CHECK(prepared);
 }
 
 TEST_CASE("Diagnostic representatives agree with complete occurrence tracking",
@@ -11656,12 +13464,14 @@ TEST_CASE("Compact fallback releases the isolated initial source identity lease"
 
 TEST_CASE("Retained reference profiles include keys and usage added after the first proof",
           "[scope-semantic][scope-reference-index-growth]") {
+    const bool releaseIndex = GENERATE(false, true);
+    CAPTURE(releaseIndex);
     SourceManager sources;
     ast::CompilationOptions fixedOptions;
     fixedOptions.flags |= ast::CompilationFlags::PackageAnalysis;
     auto library = std::make_shared<ast::Compilation>(Bag(fixedOptions));
     library->addSyntaxTree(syntax::SyntaxTree::fromText(R"(
-module child; int late; endmodule
+module child; int late, local_late; endmodule
 module stable(input int a, output int y);
  int late, updated;
  child c();
@@ -11674,26 +13484,48 @@ endmodule
     for (auto name : {"child", "stable"})
         original->importDefinition(library, name, sources);
     original->addSyntaxTree(syntax::SyntaxTree::fromText(
-        "module owner_top; stable a(1,); stable b(2,); endmodule", sources));
+        "module owner_top; stable a(1,); stable b(2,); stable c(3,); endmodule", sources));
     (void)original->getSemanticDiagnostics();
     const auto& top = original->getRoot().topInstances.front()->body;
     const auto& first = top.find("a")->as<ast::InstanceSymbol>().body;
     const auto& second = top.find("b")->as<ast::InstanceSymbol>().body;
+    const auto& unprepared = top.find("c")->as<ast::InstanceSymbol>().body;
     REQUIRE(original->prepareInstanceBodyReuse(first));
-    const auto indexedBytes = original->getInstanceBodyReuseMemoryUsage();
-    original->releaseInstanceBodyAdmissionIndexes();
-    CHECK(original->getInstanceBodyReuseMemoryUsage() < indexedBytes);
-    REQUIRE(original->prepareInstanceBodyReuse(first));
+    if (releaseIndex) {
+        const auto indexedBytes = original->getInstanceBodyReuseMemoryUsage();
+        original->releaseInstanceBodyAdmissionIndexes();
+        CHECK(original->getInstanceBodyReuseMemoryUsage() < indexedBytes);
+        REQUIRE(original->prepareInstanceBodyReuse(first));
+    }
     const auto* late = second.find("late");
     const auto* updated = second.find("updated");
-    const auto* childLate = second.find("c")->as<ast::InstanceSymbol>().body.find("late");
+    const auto& child = second.find("c")->as<ast::InstanceSymbol>().body;
+    const auto* childLate = child.find("late");
+    const auto* childLocal = child.find("local_late");
     REQUIRE(late);
     REQUIRE(updated);
     REQUIRE(childLate);
+    REQUIRE(childLocal);
     original->noteReference(*late, false, &second);
     original->noteReference(*updated, true, &second);
     original->noteReference(*childLate, false, &second);
+    original->noteReference(*childLocal, false, &child);
     REQUIRE(original->prepareInstanceBodyReuse(second));
+    const auto admissionBytes = original->getInstanceBodyAdmissionWorkBytes();
+    REQUIRE(admissionBytes > 0);
+    const auto beforeFinish = original->getInstanceBodyReuseMemoryUsage();
+    original->finishInstanceBodyAdmission();
+    CHECK(original->getInstanceBodyAdmissionWorkBytes() == 0);
+    CHECK(original->getInstanceBodyReuseMemoryUsage() <= beforeFinish - admissionBytes);
+    std::string_view reason;
+    CHECK_FALSE(original->prepareInstanceBodyReuse(unprepared, &reason));
+    CHECK(reason == "body-admission-closed");
+    CHECK(original->prepareInstanceBodyReuse(second));
+    // Native usage still records additional facts. A published certificate
+    // keeps its original subtree profile and no admission buffers regrow.
+    original->noteReference(*late, true, &second);
+    CHECK(original->isReferenced(*late->getSyntax()).second);
+    CHECK(original->getInstanceBodyAdmissionWorkBytes() == 0);
     auto current = std::make_shared<ast::Compilation>();
     for (auto name : {"child", "stable"})
         current->importDefinition(library, name, sources);
@@ -11711,14 +13543,22 @@ endmodule
     REQUIRE(imported);
     const auto usage = current->getReferenceUsageExcludingBodies({});
     REQUIRE(usage);
-    for (auto symbol : {late, updated, childLate}) {
+    for (auto symbol : {late, updated, childLate, childLocal}) {
         REQUIRE(symbol->getSyntax());
         const auto found = usage->find(symbol->getSyntax());
         REQUIRE(found != usage->end());
         CHECK(found->second.first);
         if (symbol == updated)
             CHECK(found->second.second);
+        if (symbol == late)
+            CHECK_FALSE(found->second.second);
     }
+    auto* unscoped = original->emplace<ast::HierarchicalReference>();
+    unscoped->target = late;
+    original->noteHierarchicalAssignment(*unscoped, nullptr);
+    CHECK_FALSE(original->prepareInstanceBodyReuse(second, &reason));
+    CHECK(reason == "unscoped-hierarchical-effect");
+    CHECK(original->getInstanceBodyAdmissionWorkBytes() == 0);
 }
 
 TEST_CASE("Retained native location proofs survive append and pinned replacement only",
@@ -11785,26 +13625,44 @@ TEST_CASE("Detached body diagnostics require an exact retained native source pre
 TEST_CASE("Imported body procedure replay preserves fresh consumer driver checks",
           "[scope-semantic][imported-body-flow]") {
     const bool packageCall = GENERATE(false, true);
-    INFO(packageCall);
+    const bool generateArray = GENERATE(false, true);
+    const bool nested = GENERATE(false, true);
+    CAPTURE(packageCall, generateArray, nested);
+    const auto width = generateArray ? "[9:0]" : "";
+    const auto output = generateArray ? "y[i]" : "y";
     SourceManager sources;
     ast::CompilationOptions libraryOptions;
     libraryOptions.flags |= ast::CompilationFlags::PackageAnalysis;
     auto library = std::make_shared<ast::Compilation>(libraryOptions);
     library->addSyntaxTree(syntax::SyntaxTree::fromText(
-        std::string("package fixed; function automatic logic transform(input logic x); "
+        fmt::format("package fixed; function automatic logic transform(input logic x); "
                     "return x; endfunction endpackage "
-                    "module stable(input logic clk, input logic en, output logic y); "
-                    "always_ff @(posedge clk) if(en) y <= ") +
-            (packageCall ? "fixed::transform(en)" : "1'b1") + "; endmodule", sources));
+                    "module {}(input logic clk, input logic en, output logic {} y); "
+                    "{} always_ff @(posedge clk) if(en) {} <= {}; {} endmodule {}",
+                    nested ? "inner" : "stable", width,
+                    generateArray ? "for (genvar i=0; i<10; i++) begin:g" : "",
+                    output, packageCall ? "fixed::transform(en)" : "1'b1",
+                    generateArray ? "end" : "",
+                    nested ? fmt::format("module stable(input logic clk,en, output wire {} y); "
+                                         "inner u_inner(.*); endmodule", width)
+                           : std::string{}), sources));
     (void)library->getSemanticDiagnostics();
-    auto source = [](bool extra) {
-        return std::string("module top; logic clk,en,y; stable dut(.*); ") +
-               (extra ? "always_ff @(posedge clk) y <= 1'b0; " : "") + "endmodule";
+    auto source = [&](bool extra) {
+        const auto conflict = generateArray ? "y[0]" : "y";
+        return fmt::format("module top; logic clk,en; logic {} y; stable dut(.*); {} endmodule",
+                           width, extra ? fmt::format("always_ff @(posedge clk) {} <= 1'b0;",
+                                                      conflict)
+                                        : std::string{});
+    };
+    auto importFixed = [&](ast::Compilation& compilation) {
+        compilation.importPackage(library, "fixed", sources);
+        compilation.importDefinition(library, "stable", sources);
+        if (nested)
+            compilation.importDefinition(library, "inner", sources);
     };
     auto original = std::make_shared<ast::Compilation>();
     original->enableInstanceBodyReferenceTracking(true);
-    original->importPackage(library, "fixed", sources);
-    original->importDefinition(library, "stable", sources);
+    importFixed(*original);
     original->addSyntaxTree(syntax::SyntaxTree::fromText(source(false), sources));
     (void)original->getSemanticDiagnostics();
     const auto& retained = original->getRoot().topInstances.front()->body
@@ -11816,8 +13674,7 @@ TEST_CASE("Imported body procedure replay preserves fresh consumer driver checks
     for (bool extra : {false, true}) {
         INFO(extra);
         auto current = std::make_shared<ast::Compilation>();
-        current->importPackage(library, "fixed", sources);
-        current->importDefinition(library, "stable", sources);
+        importFixed(*current);
         bool imported = false;
         current->setInstanceBodyReuseHooks([&](ast::Compilation& target,
                                               ast::InstanceBodySymbol& body) {
@@ -11828,7 +13685,10 @@ TEST_CASE("Imported body procedure replay preserves fresh consumer driver checks
         (void)current->getSemanticDiagnostics();
         REQUIRE(imported);
         analysis::AnalysisManager replay(options), ordinary(options);
+        size_t setupCheckpoints = 0;
+        replay.setCheckpoint([&] { ++setupCheckpoints; });
         replay.setImportedBodyProcedureReuse(baseline);
+        CHECK(setupCheckpoints == 1);
         ordinary.setProcedureReuse(baseline);
         current->freeze();
         CHECK_THROWS_AS(ordinary.analyze(*current), std::invalid_argument);
@@ -11843,10 +13703,16 @@ TEST_CASE("Imported body procedure replay preserves fresh consumer driver checks
         if (packageCall)
             CHECK(replay.getProcedureReuseCounts().first == 0);
         else
-            CHECK(replay.getProcedureReuseCounts().first > 0);
+            CHECK(replay.getProcedureReuseCounts().first >= (generateArray ? 10u : 1u));
+        if (nested) {
+            const auto& scope = retained.find("u_inner")->as<ast::InstanceSymbol>().body;
+            const auto* priorScope = baseline->getAnalyzedScope(scope);
+            REQUIRE(priorScope);
+            REQUIRE(replay.getAnalyzedScope(scope));
+            CHECK((replay.getAnalyzedScope(scope) == priorScope) == !packageCall);
+        }
         auto native = std::make_shared<ast::Compilation>();
-        native->importPackage(library, "fixed", sources);
-        native->importDefinition(library, "stable", sources);
+        importFixed(*native);
         native->addSyntaxTree(syntax::SyntaxTree::fromText(source(extra), sources));
         (void)native->getSemanticDiagnostics();
         analysis::AnalysisManager expected(options);
@@ -11861,6 +13727,106 @@ TEST_CASE("Imported body procedure replay preserves fresh consumer driver checks
         CHECK_THROWS_AS(unproved.analyze(*native), std::invalid_argument);
         native->unfreeze();
     }
+}
+
+TEST_CASE("Scoped procedure snapshots outlive the original analysis manager",
+          "[scope-semantic][scope-procedure-snapshot]") {
+    SourceManager sources;
+    ast::CompilationOptions libraryOptions;
+    libraryOptions.flags |= ast::CompilationFlags::PackageAnalysis;
+    auto library = std::make_shared<ast::Compilation>(libraryOptions);
+    library->addSyntaxTree(syntax::SyntaxTree::fromText(R"(
+module stable(input logic clk, en, output logic [3:0] y);
+    always_ff @(posedge clk) if (en) y[1 +: 2] <= 2'b01;
+endmodule
+)", sources, "snapshot-provider.sv"));
+    (void)library->getSemanticDiagnostics();
+    const auto consumer = [](bool conflictingDriver) {
+        auto text = std::string(R"(
+module top;
+    logic clk, en;
+    logic [3:0] y;
+    stable dut(.*);
+    wire [255:0] unrelated;
+    for (genvar i = 0; i < 256; i++) begin : g
+        assign unrelated[i] = en;
+    end
+)");
+        if (conflictingDriver)
+            text += "    always_ff @(posedge clk) y[2] <= 1'b0;\n";
+        return text + "endmodule\n";
+    };
+    auto owner = std::make_shared<ast::Compilation>();
+    owner->enableScopedInstanceBodyReferenceTracking({"top.dut"});
+    owner->importDefinition(library, "stable", sources);
+    owner->addSyntaxTree(syntax::SyntaxTree::fromText(consumer(false), sources));
+    (void)owner->getSemanticDiagnostics();
+    const auto& ownerTop = owner->getRoot().topInstances.front()->body;
+    const auto& retained = ownerTop.find<ast::InstanceSymbol>("dut").body;
+    REQUIRE(owner->prepareInstanceBodyReuse(retained));
+
+    analysis::AnalysisOptions options{.flags = analysis::AnalysisFlags::RetainProcedureSummaries};
+    auto original = std::make_shared<analysis::AnalysisManager>(options);
+    owner->freeze();
+    original->analyze(*owner);
+    owner->unfreeze();
+    const auto fullBytes = original->getStats().memoryUsage;
+    const ast::InstanceBodySymbol* dense = &ownerTop;
+    CHECK_FALSE(original->makeImportedBodyProcedureSnapshot({&dense, 1}, fullBytes));
+    const auto* originalScope = original->getAnalyzedScope(retained);
+    REQUIRE(originalScope);
+    REQUIRE(originalScope->procedures.size() == 1);
+    const auto originalDrivers = originalScope->procedures.front().getDrivers();
+    REQUIRE(originalDrivers.size() == 1);
+    const auto* driver = originalDrivers.front();
+    const auto bounds = driver->getBounds();
+    const auto* selected = &retained;
+    CHECK_FALSE(original->makeImportedBodyProcedureSnapshot({&selected, 1}, fullBytes, fullBytes));
+    auto snapshot = original->makeImportedBodyProcedureSnapshot({&selected, 1}, fullBytes);
+    REQUIRE(snapshot);
+    CHECK(snapshot->getStats().memoryUsage < fullBytes);
+    CHECK_FALSE(snapshot->getAnalyzedScope(ownerTop));
+    std::weak_ptr discarded = original;
+    original.reset();
+    CHECK(discarded.expired());
+    const auto* keptScope = snapshot->getAnalyzedScope(retained);
+    REQUIRE(keptScope);
+    REQUIRE(keptScope->procedures.size() == 1);
+    REQUIRE(keptScope->procedures.front().getDrivers().size() == 1);
+    CHECK(keptScope->procedures.front().getDrivers().front() == driver);
+    CHECK(driver->getBounds() == bounds);
+
+    auto current = std::make_shared<ast::Compilation>();
+    current->importDefinition(library, "stable", sources);
+    bool imported = false;
+    current->setInstanceBodyReuseHooks([&](ast::Compilation& target,
+                                          ast::InstanceBodySymbol& body) {
+        if (body.getDefinition().name == "stable")
+            imported = target.tryImportInstanceBody(owner, retained, body);
+    }, {});
+    const auto edited = syntax::SyntaxTree::fromText(consumer(true), sources);
+    current->addSyntaxTree(edited);
+    (void)current->getSemanticDiagnostics();
+    REQUIRE(imported);
+    analysis::AnalysisManager replay(options);
+    CHECK_THROWS_AS(replay.setProcedureReuse(snapshot), std::invalid_argument);
+    replay.setImportedBodyProcedureReuse(snapshot);
+    current->freeze();
+    replay.analyze(*current);
+    current->unfreeze();
+    CHECK(replay.getProcedureReuseCounts().first == 1);
+
+    ast::Compilation native;
+    native.importDefinition(library, "stable", sources);
+    native.addSyntaxTree(edited);
+    (void)native.getSemanticDiagnostics();
+    analysis::AnalysisManager expected(options);
+    native.freeze();
+    expected.analyze(native);
+    native.unfreeze();
+    REQUIRE_FALSE(expected.getDiagnostics().empty());
+    CHECK(diagnosticMessages(sources, replay.getDiagnostics()) ==
+          diagnosticMessages(sources, expected.getDiagnostics()));
 }
 
 TEST_CASE("Native closed type provenance retains objects and rejects contextual types atomically",
@@ -11921,6 +13887,22 @@ TEST_CASE("Frozen flow snapshot release preserves active readers without retaini
     auto cache = driver->options.get<server::ScopeBodyImport>()->cache.lock();
     REQUIRE(cache);
     REQUIRE(cache->status().analysisBytes > 0);
+    {
+        const auto before = cache->status();
+        auto tree = syntax::SyntaxTree::fromText(
+            "module stable(input logic a, output logic y); assign y=~a; endmodule\n" + text,
+            driver->sm, "replacement.sv", "", driver->options);
+        server::ServerCompilationAnalysis fallback(
+            driver->options, {tree}, driver->sm, {}, false, driver->driver.getSourceOwner());
+        CHECK(fallback.libraryImportStatus().witnessFailure == "provider-path-conflict");
+        auto& diagnostics = fallback.getAnalysisManager();
+        CHECK(&fallback.getAnalysisManager() == &diagnostics);
+        CHECK_FALSE(fallback.compilation.hasImportedInstanceBodies());
+        const auto after = cache->status();
+        CHECK(after.analysisHits == before.analysisHits);
+        CHECK(after.analysisBytes == before.analysisBytes);
+        CHECK(after.publications == before.publications);
+    }
     auto current = std::make_shared<ast::Compilation>(driver->options);
     REQUIRE(server::importTrustedUvm(*current, driver->sm, driver->options));
     current->addSyntaxTree(syntax::SyntaxTree::fromText(text, driver->sm, "next.sv", "",

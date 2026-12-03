@@ -91,10 +91,14 @@ Add `.slang/cache/` to the project's ignored paths; these files are not source.
 
 Library contents and dependencies are trusted fixed. Updating them requires
 `slang.rebuildUvmLibrary`, which removes the current project's syntax cache and
-constructs a new semantic generation. Changing parse configuration selects another
-cache. Other configurations' reusable caches remain available; remove the project's
-`.slang/cache/uvm` directory when those configurations are no longer needed.
-Concurrent writers use distinct temporary files and publish by rename.
+constructs a new semantic generation. For project UVM, rebuild uses unsaved editor
+text when present. That generation stays in memory. Rebuild after saving to
+generate a project cache from the saved files. The shipped default archive stays
+immutable. Select a project UVM source directory to rebuild a modified library.
+Changing parse configuration selects another cache. Other configurations'
+reusable caches remain available. Remove the project's `.slang/cache/uvm`
+directory when those configurations are no longer needed. Concurrent writers
+use distinct temporary files and publish by rename.
 
 This data includes syntax, values, macros, guards, source/expansion locations,
 parser previews and parse warnings. Restored bundled paths and `__FILE__` values

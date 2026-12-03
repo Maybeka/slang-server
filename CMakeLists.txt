@@ -353,6 +353,7 @@ add_library(
   src/ast/ServerCompilation.cpp
   src/ast/FrozenInstanceCache.cpp
   src/ast/ServerCompilationAnalysis.cpp
+  src/ast/ProjectedInstanceHierarchy.cpp
   src/ast/ScopeBodyCache.cpp
   src/ast/ShallowCompilation.cpp
   src/ast/WcpClient.cpp

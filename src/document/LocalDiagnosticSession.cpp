@@ -17,6 +17,13 @@ void LocalDiagnosticSession::seed(std::shared_ptr<const BodyDiagnosticBaseline> 
     captured = std::move(baseline);
 }
 
+void LocalDiagnosticSession::rejectCapture(int version, std::string reason, bool coverageRefused) {
+    captureVersion = version;
+    failure = std::move(reason);
+    captureFailure = failure;
+    baselineCoverageRefused = coverageRefused;
+}
+
 void LocalDiagnosticSession::releasePrepared() {
     preparedCache.reset();
 }

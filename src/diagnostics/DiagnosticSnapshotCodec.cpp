@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "diagnostics/DiagnosticSnapshotCodec.h"
+#include "diagnostics/DiagnosticProcess.h"
+#include "diagnostics/DiagnosticWorker.h"
 #include "ast/ServerCompilationAnalysis.h"
 
 #include <algorithm>
@@ -8,7 +10,6 @@
 #include <istream>
 #include <limits>
 #include <memory>
-#include <ostream>
 #include <rfl/NoExtraFields.hpp>
 #include <rfl/json.hpp>
 #include <string_view>
@@ -21,6 +22,7 @@
 #include "slang/parsing/Lexer.h"
 #include "slang/parsing/Parser.h"
 #include "slang/parsing/Preprocessor.h"
+#include "slang/syntax/SyntaxTree.h"
 
 namespace server::diagnostic_snapshot {
 namespace {
@@ -384,7 +386,16 @@ void validateSources(const WireSources& source, const Limits& limits) {
     }
 }
 
-Metadata captureMetadata(const Input& input) {
+std::string_view sourceBytes(const Input& input, size_t index,
+                             const DiagnosticSourceReplacement* replacement) {
+    if (replacement && replacement->fileIndex == index)
+        return replacement->bytes;
+    if (!input.pinnedSourceBytes.empty())
+        return input.pinnedSourceBytes[index].view();
+    return input.sources.files[index].bytes;
+}
+
+Metadata captureMetadata(const Input& input, const DiagnosticSourceReplacement* replacement) {
     const auto& source = input.sources;
     WireSources wire{source.schemaVersion,
                      source.cwd,
@@ -398,9 +409,13 @@ Metadata captureMetadata(const Input& input) {
                      source.headerRequests,
                      source.graphFileIds};
     wire.files.reserve(source.files.size());
-    for (const auto& file : source.files) {
+    for (size_t i = 0; i < source.files.size(); ++i) {
+        const auto& file = source.files[i];
+        auto bytes = sourceBytes(input, i, replacement);
+        if (bytes.empty() || bytes.back() != '\0')
+            fail("source file is missing its terminating NUL");
         wire.files.push_back(
-            {file.fullPath, file.directory, file.displayName, file.generated, file.bytes.size()});
+            {file.fullPath, file.directory, file.displayName, file.generated, bytes.size()});
     }
     return {CodecVersion,  diagnosticSchema(), std::move(wire),
             input.options, input.treeOptions,  captureSettings(input.settings)};
@@ -423,17 +438,11 @@ void readExact(std::istream& stream, char* buffer, uint64_t size) {
     if (!stream.read(buffer, static_cast<std::streamsize>(size)))
         fail("truncated input");
 }
-void writeExact(std::ostream& stream, const char* buffer, uint64_t size) {
-    if (size > static_cast<uint64_t>(std::numeric_limits<std::streamsize>::max()))
-        fail("frame length cannot be represented on this platform");
-    if (!stream.write(buffer, static_cast<std::streamsize>(size)))
-        fail("output write failed");
-}
-void writeU64(std::ostream& stream, uint64_t value) {
+std::array<char, 8> encodeU64(uint64_t value) {
     std::array<char, 8> bytes{};
     for (unsigned n = 0; n < 8; ++n)
         bytes[n] = static_cast<char>(value >> (8 * n));
-    writeExact(stream, bytes.data(), bytes.size());
+    return bytes;
 }
 uint64_t readU64(std::istream& stream) {
     std::array<char, 8> bytes{};
@@ -539,7 +548,8 @@ Metadata parseMetadata(std::string_view text, const Limits& limits) {
 
 } // namespace
 
-OwnedOptions captureOptions(const slang::Bag& options, const Limits& limits) {
+static OwnedOptions captureOptionValues(const slang::Bag& options, const Limits& limits,
+                                        bool localArchive) {
     OwnedOptions result;
     size_t count = 0;
     if (auto* input = options.get<slang::parsing::LexerOptions>()) {
@@ -642,10 +652,20 @@ OwnedOptions captureOptions(const slang::Bag& options, const Limits& limits) {
     // inherit another pool. All unknown option types still fail closed.
     if (options.get<server::ParallelDiagnosticOptions>())
         ++count;
+    if (localArchive && options.get<slang::syntax::PrecompiledUvmSyntax>())
+        ++count;
     if (count != options.size())
         fail("unrecognized Bag option type");
     validateOptions(result, limits);
     return result;
+}
+
+OwnedOptions captureOptions(const slang::Bag& options, const Limits& limits) {
+    return captureOptionValues(options, limits, false);
+}
+
+OwnedOptions captureOptionsForLocalArchive(const slang::Bag& options) {
+    return captureOptionValues(options, {}, true);
 }
 
 ReconstructedOptions::ReconstructedOptions(OwnedOptions options, const Limits& limits) :
@@ -751,23 +771,28 @@ ReconstructedOptions::ReconstructedOptions(OwnedOptions options, const Limits& l
     }
 }
 
-void writeInput(std::ostream& stream, const Input& input, const Limits& limits) {
-    auto metadata = captureMetadata(input);
+void appendInput(isolated_diagnostics::RequestFrame& frame, const Input& input,
+                 const Limits& limits, const DiagnosticSourceReplacement* replacement) {
+    const auto& sources = input.sources;
+    if (replacement && replacement->fileIndex >= sources.files.size())
+        fail("replacement source file index out of bounds");
+    if (!input.pinnedSourceBytes.empty() && input.pinnedSourceBytes.size() != sources.files.size())
+        fail("pinned source file count does not match metadata");
+    auto metadata = captureMetadata(input, replacement);
     validateMetadata(metadata, limits);
     (void)reconstructSettings(metadata.settings, limits);
-    for (const auto& file : input.sources.files) {
-        if (file.bytes.empty() || file.bytes.back() != '\0')
-            fail("source file is missing its terminating NUL");
-    }
     auto json = rfl::json::write(metadata);
     bounded(json.size(), limits.maxMetadataBytes, "metadata byte limit exceeded");
     checkJsonDepth(json, limits);
-    writeExact(stream, Magic.data(), Magic.size());
-    writeU64(stream, json.size());
-    writeExact(stream, json.data(), json.size());
-    for (const auto& file : input.sources.files) {
-        writeU64(stream, file.bytes.size());
-        writeExact(stream, file.bytes.data(), file.bytes.size());
+    frame.prefix.reserve(frame.prefix.size() + Magic.size() + 8 + json.size());
+    frame.prefix.append(Magic);
+    const auto length = encodeU64(json.size());
+    frame.prefix.append(length.data(), length.size());
+    frame.prefix.append(json);
+    frame.sources.reserve(sources.files.size());
+    for (size_t i = 0; i < sources.files.size(); ++i) {
+        const auto bytes = sourceBytes(input, i, replacement);
+        frame.sources.push_back({encodeU64(bytes.size()), bytes});
     }
 }
 
@@ -800,17 +825,21 @@ Input readInput(std::istream& stream, const Limits& limits) {
     out.headerRequests = std::move(source.headerRequests);
     out.graphFileIds = std::move(source.graphFileIds);
     out.files.reserve(source.files.size());
+    result.pinnedSourceBytes.reserve(source.files.size());
     for (auto& file : source.files) {
         auto size = readU64(stream);
         if (size != file.byteLength)
             fail("source frame length does not match metadata");
         bounded(size, std::numeric_limits<size_t>::max(), "source byte length overflow");
-        std::string bytes(static_cast<size_t>(size), '\0');
-        readExact(stream, bytes.data(), size);
-        if (bytes.back() != '\0')
+        auto bytes = std::make_shared<std::string>(static_cast<size_t>(size), '\0');
+        readExact(stream, bytes->data(), size);
+        if (bytes->back() != '\0')
             fail("source file is missing its terminating NUL");
         out.files.push_back({std::move(file.fullPath), std::move(file.directory),
-                             std::move(file.displayName), std::move(bytes), file.generated});
+                             std::move(file.displayName), {}, file.generated});
+        result.pinnedSourceBytes.push_back(
+            {std::shared_ptr<const char>(bytes, bytes->data()), bytes->size(),
+             bytes->capacity() + 1});
     }
     return result;
 }

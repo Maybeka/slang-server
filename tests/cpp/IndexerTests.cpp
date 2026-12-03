@@ -415,6 +415,50 @@ TEST_CASE("Include lookup caches refresh after reindexing and file changes") {
     CHECK(indexer.getFilesIncluding(root / "second/types.svh") == std::vector<fs::path>{source});
 }
 
+TEST_CASE("Standalone index reuse still observes disk edits and leaves editor entries private") {
+    const auto root = fs::weakly_canonical(fs::temp_directory_path()) /
+                      fmt::format("slang_standalone_index_reuse_{}", slang::OS::getpid());
+    fs::create_directories(root);
+    slang::ScopeGuard cleanup([&] { fs::remove_all(root); });
+    const auto changed = root / "changed.sv";
+    const auto stable = root / "stable.sv";
+    const auto removed = root / "removed.sv";
+    const auto added = root / "added.sv";
+    std::ofstream(changed) << "module prior0; endmodule\n";
+    std::ofstream(stable) << "module stable; endmodule\n";
+    std::ofstream(removed) << "module removed; endmodule\n";
+    const auto timestamp = fs::last_write_time(changed);
+
+    Indexer indexer;
+    indexer.setReuseStandaloneSources(true);
+    const std::vector<Config::IndexConfig> config;
+    indexer.startIndexing(config, root.string());
+    REQUIRE(indexer.getFilesForSymbol("prior0") == std::vector<fs::path>{changed});
+
+    slang::SourceManager sm;
+    auto overlay = sm.assignText(stable.string(), "module unsaved; endmodule\n");
+    auto tree = slang::syntax::SyntaxTree::fromBuffer(overlay, sm);
+    indexer.updateDocument(stable, *tree);
+    REQUIRE(indexer.getFilesForSymbol("unsaved") == std::vector<fs::path>{stable});
+
+    std::ofstream(changed) << "module edited; endmodule\n";
+    fs::last_write_time(changed, timestamp);
+    fs::remove(removed);
+    std::ofstream(added) << "module added; endmodule\n";
+    indexer.startIndexing(config, root.string());
+    CHECK(indexer.getFilesForSymbol("prior0").empty());
+    CHECK(indexer.getFilesForSymbol("edited") == std::vector<fs::path>{changed});
+    CHECK(indexer.getFilesForSymbol("unsaved").empty());
+    CHECK(indexer.getFilesForSymbol("stable") == std::vector<fs::path>{stable});
+    CHECK(indexer.getFilesForSymbol("removed").empty());
+    CHECK(indexer.getFilesForSymbol("added") == std::vector<fs::path>{added});
+
+    indexer.setReuseStandaloneSources(false);
+    indexer.startIndexing(config, root.string());
+    CHECK(indexer.getFilesForSymbol("edited") == std::vector<fs::path>{changed});
+    CHECK(indexer.getFilesForSymbol("stable") == std::vector<fs::path>{stable});
+}
+
 TEST_CASE("File notifications update include relationships without inferring directories") {
     auto root = fs::weakly_canonical(fs::temp_directory_path()) /
                 fmt::format("slang_include_updates_{}", slang::OS::getpid());

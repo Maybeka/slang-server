@@ -21,10 +21,12 @@ void MethodScopeOverlay::captureLocalBaseline(const Config& config,
             bodyMacroProof->validateRaw(
                 std::string_view(text).substr(functionBegin, functionEnd - functionBegin));
         else
-            validateBodyPreprocessing(text.substr(functionBegin, functionEnd - functionBegin));
+            validateBodyPreprocessing(std::string_view(text).substr(functionBegin,
+                                                                  functionEnd - functionBegin));
         UvmPhaseTrace phases;
-        auto baseline = BodyDiagnosticCache::capture(*driver, uri, functionBegin, functionEnd, ctx,
-                                                     true);
+        auto baseline = BodyDiagnosticCache::capture(
+            *driver, uri, functionBegin, functionEnd, ctx,
+            BodyDiagnosticCache::CaptureMode::DeferredDiagnostics);
         phases.mark("body-diagnostic-capture");
         return baseline;
     });
@@ -45,8 +47,7 @@ void MethodScopeOverlay::prepareLocalDiagnostics(const Config& config,
             bodyMacroProof->validateRaw(
                 baselineText.substr(functionBegin, baselineEnd - functionBegin));
         else
-            validateBodyPreprocessing(
-                std::string(baselineText.substr(functionBegin, baselineEnd - functionBegin)));
+            validateBodyPreprocessing(baselineText.substr(functionBegin, baselineEnd - functionBegin));
         std::string padded(baselineText.substr(0, functionBegin));
         for (auto& c : padded)
             if (c != '\n' && c != '\r')
@@ -74,8 +75,7 @@ void MethodScopeOverlay::prepareLocalDiagnostics(const Config& config,
                                                   directive.name, directive.severity, true);
         auto tree = query.parse(treeOptions->bag(), bodyMacros, bool(bodyMacroProof));
         if (!bodyMacroProof)
-            for (const auto& reference : tree->getPreprocessorMetadata().macroRefs)
-                validateMacroPreprocessing(reference, bodyMacros, ctx);
+            validateMacroPreprocessing(tree->getPreprocessorMetadata().macroRefs, bodyMacros, ctx);
         auto cache = std::make_unique<BodyDiagnosticCache>(
             *driver, uri, functionBegin, baselineEnd, tree,
             bodyLineSensitiveDeclaration || !bodyLineDependents.empty(), ctx, baseline,
@@ -111,6 +111,7 @@ bool MethodScopeOverlay::publishLocalDiagnostics(const Config& config,
                                                  const lsp::RequestContext& ctx,
                                                  bool deferTransport) {
     if (!generalBody || !accepted || !config.experimentalMethodBodyDiagnostics.value() ||
+        !localDiagnostics.canPrepare() ||
         (!localDiagnostics.cache() && !optimizedCertification(config)) ||
         !validForWork(config, ctx))
         return false;
@@ -145,6 +146,7 @@ bool MethodScopeOverlay::publishLocalDiagnostics(const Config& config,
             });
             driver->publishCertifiedLocalInactiveRegions(uri, std::move(regions), deferTransport);
         }
+        publishedLocalVersion = version;
         return true;
     }
     catch (const lsp::RequestCancelled&) {
@@ -156,6 +158,22 @@ bool MethodScopeOverlay::publishLocalDiagnostics(const Config& config,
     }
 }
 
+std::optional<std::vector<hier::InstanceSet>> MethodScopeOverlay::getScopesByModule(
+    const Config& config, const lsp::RequestContext& ctx) {
+    const auto* cache = localDiagnostics.cache();
+    if (!generalBody || !cache || !miniAnalysis || !localDiagnostics.isPrepared() ||
+        publishedLocalVersion != version || !driver->comp || !validForWork(config, ctx))
+        return std::nullopt;
+
+    // The successful local pass proved that this version only replaces the
+    // certified body. Project declaration ranges from its exact native owner.
+    const auto& owner = cache->retainedAnalysis.compilation();
+    BodySourceProjection projection(driver->sm, driver->getDocument(uri)->getBuffer(),
+                                    miniAnalysis->getBuffer(), cache->end, functionEnd,
+                                    cache->bufferLimit);
+    return driver->comp->getRetainedScopesByModule(*owner, ctx);
+}
+
 std::optional<ServerDriver::DiagnosticSnapshot> MethodScopeOverlay::diagnostics(
     const Config& config, const lsp::RequestContext& ctx) const {
     if (bodyQueries || !accepted || !valid(config, ctx))
@@ -165,22 +183,26 @@ std::optional<ServerDriver::DiagnosticSnapshot> MethodScopeOverlay::diagnostics(
     out.revision = driver->m_snapshotRevision;
     out.indexRevision = driver->getDependencyIndexRevision();
     out.diagnosticGeneration = driver->m_diagnosticGeneration;
-    auto input = std::make_shared<diagnostic_snapshot::Input>(*frozen.input);
-    size_t changed = 0;
+    out.schedulingSourceEntries.reset(); // The edited target changes the captured buffer set.
     auto document = driver->getDocument(uri);
-    auto path = driver->sm.getFullPath(document->getBuffer()).string();
-    for (auto& file : input->sources.files)
-        if (file.fullPath == path) {
-            file.bytes = std::string(document->getText());
-            ++changed;
-        }
-    require(changed == 1, "diagnostic source identity");
+    const auto buffer = document->getBuffer();
+    const auto& path = driver->sm.getFullPath(buffer);
+    const auto spelling = path.string();
+    const auto& files = frozen.input->sources.files;
+    std::optional<size_t> replacement;
+    for (size_t i = 0; i < files.size(); ++i) {
+        if (files[i].fullPath != spelling)
+            continue;
+        require(!replacement, "diagnostic source identity");
+        replacement = i;
+    }
+    require(replacement.has_value(), "diagnostic source identity");
+    out.sourceReplacement.emplace(*replacement, std::string(document->getText()));
     for (auto& id : out.buffers)
-        if (driver->sm.getFullPath(id).string() == path)
-            id = document->getBuffer();
+        if (driver->sm.getFullPath(id).native() == path.native())
+            id = buffer;
     for (auto& target : out.metadata.targets)
         target.version = driver->docs.at(target.uri)->getVersion();
-    out.input = std::move(input);
     ctx.checkpoint("after method diagnostic freeze");
     return out;
 }

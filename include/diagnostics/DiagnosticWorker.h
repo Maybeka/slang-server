@@ -11,6 +11,10 @@
 #include <string_view>
 #include <vector>
 
+namespace isolated_diagnostics {
+struct RequestFrame;
+}
+
 namespace server {
 struct DiagnosticRootInput {
     uint32_t file;
@@ -19,11 +23,13 @@ struct DiagnosticRootInput {
 struct DiagnosticFrozenPrefix {
     uint32_t roots = 0;
     std::vector<std::string> packages;
-    uint64_t maxBytes = 0;
+    std::optional<uint64_t> maxBytes; // Absent when no retention limit is configured.
     // A current parent parse already declined this prefix. This only disables
     // reuse; false still requires the worker's independent positive proof.
     bool nativeOnly = false;
     std::vector<std::string> modules;
+    // Active suffix override in this snapshot. It does not certify future inputs.
+    bool suffixMacroDecline = false;
 };
 struct DiagnosticTreeInput {
     std::vector<DiagnosticRootInput> roots;
@@ -70,18 +76,41 @@ struct DiagnosticJobOutput {
 namespace diagnostic_snapshot {
 struct Input;
 }
-std::string encodeDiagnosticJob(const DiagnosticJobMetadata&, const diagnostic_snapshot::Input&);
+// A process-local edit to an immutable input snapshot. The worker receives
+// the ordinary wire format, with this file's bytes in its original position.
+struct DiagnosticSourceReplacement {
+    size_t fileIndex;
+    std::string bytes;
+};
+std::string encodeDiagnosticJob(const DiagnosticJobMetadata&, const diagnostic_snapshot::Input&,
+                                const DiagnosticSourceReplacement* replacement = nullptr);
+isolated_diagnostics::RequestFrame prepareDiagnosticJob(
+    const DiagnosticJobMetadata&, std::shared_ptr<const diagnostic_snapshot::Input>,
+    std::optional<DiagnosticSourceReplacement> replacement = {});
 struct DiagnosticJobStatistics {
+    size_t decodedJobs = 0;
+    size_t reconstructedOptionSets = 0;
     size_t parsedTrees = 0;
     size_t prefixCaptureParses = 0;
     size_t reusedPrefixes = 0;
     size_t genericPrefixCaptureParses = 0, genericSuffixParses = 0;
     size_t reusedGenericPrefixes = 0, genericDeclines = 0, genericContextResets = 0;
     size_t retainedGenericBytes = 0;
+    size_t generatedPreludeProofs = 0;
+    size_t retainedContextMeasurements = 0;
+    size_t genericPrefixSelectionChecks = 0;
+    size_t parseDiagnosticsVisited = 0;
+    size_t shallowCompilationBuilds = 0, shallowCompilationReuses = 0;
+    size_t fileIndexesSkipped = 0;
+    size_t semanticBufferValidations = 0;
+    size_t semanticDiagnosticReuses = 0;
+    size_t sharedNativeSourceBytes = 0;
+    size_t alreadyCertifiedNativeSourceBytes = 0;
 };
 DiagnosticJobOutput executeDiagnosticJob(std::string_view input,
                                          const std::function<void()>& beforeSemantic = {},
-                                         DiagnosticJobStatistics* statistics = nullptr);
+                                         DiagnosticJobStatistics* statistics = nullptr,
+                                         std::optional<int> expectedParent = {});
 
 // Serial worker-local ownership only. No SyntaxTree, SourceManager or physical ID
 // crosses the value-only job protocol. Destroy the session on parent epoch change.
@@ -93,7 +122,8 @@ public:
     DiagnosticJobSession& operator=(const DiagnosticJobSession&) = delete;
     DiagnosticJobOutput execute(std::string_view input,
                                 const std::function<void()>& beforeSemantic = {},
-                                DiagnosticJobStatistics* statistics = nullptr);
+                                DiagnosticJobStatistics* statistics = nullptr,
+                                std::optional<int> expectedParent = {});
 
 private:
     struct Impl;

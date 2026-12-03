@@ -3,13 +3,51 @@
 
 #include "util/SlangExtensions.h"
 #include <algorithm>
+#include <limits>
+#include <ranges>
 #include <set>
 
+#include "slang/parsing/LexerFacts.h"
 #include "slang/syntax/AllSyntax.h"
 
 namespace server {
 using namespace slang;
 namespace {
+// For ordinary instance paths, inspect the physical members without recording
+// synthetic references or method-body lookups in a prospective native model.
+// An engaged null means an absent instance; other name forms use slang Lookup.
+std::optional<const ast::InstanceSymbol*> directInstancePath(ast::Compilation& compilation,
+                                                              std::string_view path) {
+    auto parts = std::views::split(path, '.');
+    const auto simpleIdentifier = [](auto part) {
+        const std::string_view text(part.begin(), part.end());
+        const auto first = [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+        };
+        return !text.empty() && first(text.front()) &&
+               std::ranges::all_of(text.substr(1), [&](char c) {
+                   return first(c) || (c >= '0' && c <= '9') || c == '$';
+               }) && !parsing::LexerFacts::getKeywordVersion(text);
+    };
+    if (path.empty() || !std::ranges::all_of(parts, simpleIdentifier))
+        return std::nullopt;
+    const auto& root = compilation.getRoot();
+    const ast::Scope* scope = &root;
+    const ast::InstanceSymbol* instance = nullptr;
+    for (auto part : parts) {
+        const auto& members = scope->getNameMap();
+        auto member = members.find(std::string_view(part.begin(), part.end()));
+        if (member == members.end())
+            return nullptr;
+        instance = member->second->as_if<ast::InstanceSymbol>();
+        if (!instance || (scope == &root && std::ranges::find(root.topInstances, instance) ==
+                                               root.topInstances.end()))
+            return std::nullopt;
+        scope = &instance->body;
+    }
+    return instance;
+}
+
 void part(std::string& out, std::string_view value) {
     auto size = uint64_t(value.size());
     for (unsigned i = 0; i < 8; ++i)
@@ -122,11 +160,17 @@ FrozenInstanceCache::FrozenInstanceCache(std::vector<std::string> paths, size_t 
         m_selections.push_back({.instance = std::move(path)});
 }
 void FrozenInstanceCache::resolveSelections(ast::Compilation& compilation,
-                                            const lsp::RequestContext& ctx) {
-    commitSelections(prepareSelections(compilation, ctx));
+                                            const lsp::RequestContext& ctx,
+                                            SelectionVisitor visit, bool deferLeafElaboration) {
+    commitSelections(prepareSelections(compilation, ctx, visit, deferLeafElaboration));
 }
 std::vector<FrozenInstanceCache::Selection> FrozenInstanceCache::prepareSelections(
-    ast::Compilation& compilation, const lsp::RequestContext& ctx) const {
+    ast::Compilation& compilation, const lsp::RequestContext& ctx,
+    SelectionVisitor visitSelection, bool deferLeafElaboration, bool* onlyDirectPaths,
+    bool reuseCanonicalBodies) const {
+    SLANG_ASSERT(!reuseCanonicalBodies || onlyDirectPaths);
+    if (onlyDirectPaths)
+        *onlyDirectPaths = true;
     auto selections = m_selections;
     for (auto& selection : selections) {
         ctx.checkpoint("during full-model frozen selection");
@@ -135,24 +179,53 @@ std::vector<FrozenInstanceCache::Selection> FrozenInstanceCache::prepareSelectio
         selection.reason = "exact instance path was not found";
         if (selection.instance.empty())
             continue;
-        ast::LookupResult result;
-        ast::ASTContext context(compilation.getRoot(), ast::LookupLocation::max);
-        ast::Lookup::name(compilation.parseName(selection.instance), context,
-                          ast::LookupFlags::AllowUnnamedGenerate, result);
-        const auto* instance = result.found ? result.found->as_if<ast::InstanceSymbol>() : nullptr;
+        const auto direct = onlyDirectPaths ? directInstancePath(compilation, selection.instance)
+                                           : std::nullopt;
+        const ast::Symbol* found = direct.value_or(nullptr);
+        if (!direct) {
+            if (onlyDirectPaths)
+                *onlyDirectPaths = false;
+            // A completed native model is only used for direct lookups.
+            // Callers can resolve other paths on a disposable compilation.
+            if (reuseCanonicalBodies)
+                return {};
+            ast::LookupResult result;
+            ast::ASTContext context(compilation.getRoot(), ast::LookupLocation::max);
+            ast::Lookup::name(compilation.parseName(selection.instance), context,
+                              ast::LookupFlags::AllowUnnamedGenerate, result);
+            found = result.found;
+        }
+        const auto* instance = found ? found->as_if<ast::InstanceSymbol>() : nullptr;
         if (!instance || instance->getHierarchicalPath() != selection.instance) {
-            if (result.found)
+            if (found)
                 selection.reason = "selection must name one canonical module/interface instance";
             continue;
         }
         std::set<std::string> names;
+        flat_hash_set<const ast::InstanceBodySymbol*> visitedCanonical;
         auto visit = [&](auto&& self, const ast::Scope& scope) -> void {
+            // Temporary hierarchy planning only needs scopes that could contain child instances.
+            if (deferLeafElaboration && scope.isUnelaboratedHierarchyLeaf())
+                return;
             for (const auto& member : scope.members()) {
                 ctx.throwIfCancelled("during full-model frozen subtree");
                 if (auto* child = member.as_if<ast::InstanceSymbol>()) {
                     if (child->getDefinition().definitionKind == ast::DefinitionKind::Module)
                         names.emplace(child->getDefinition().name);
-                    self(self, child->body);
+                    const auto* body = &child->body;
+                    if (reuseCanonicalBodies) {
+                        const auto* canonical = compilation.getCanonicalInstanceBody(*child);
+                        if (canonical && canonical != body && canonical->parentInstance &&
+                            &canonical->getCompilation() == &compilation &&
+                            &canonical->getDefinition() == &child->getDefinition() &&
+                            canonical->flags == body->flags && !canonical->hierarchyOverrideNode &&
+                            !body->hierarchyOverrideNode) {
+                            body = canonical;
+                            if (!visitedCanonical.insert(body).second)
+                                continue;
+                        }
+                    }
+                    self(self, *body);
                 }
                 else if (auto* array = member.as_if<ast::InstanceArraySymbol>())
                     self(self, *array);
@@ -170,6 +243,8 @@ std::vector<FrozenInstanceCache::Selection> FrozenInstanceCache::prepareSelectio
         selection.resolved = true;
         selection.reason =
             "instance subtree selected; hierarchy values require an input certificate";
+        if (visitSelection)
+            visitSelection(*instance);
     }
     ctx.checkpoint("after full-model frozen selection");
     return selections;
@@ -210,25 +285,36 @@ size_t FrozenInstanceCache::baseBytes() const {
 }
 std::optional<FrozenInstanceCache::Certificate> FrozenInstanceCache::certify(
     std::span<const Tree> trees, const lsp::RequestContext& ctx, bool syntaxUnchanged) {
+    return certifyImpl(trees, ctx, syntaxUnchanged, false);
+}
+
+std::optional<FrozenInstanceCache::Certificate> FrozenInstanceCache::certifyImpl(
+    std::span<const Tree> trees, const lsp::RequestContext& ctx, bool syntaxUnchanged,
+    bool buffersValidated) {
     auto& sm = m_sourceManager;
     if (!m_budgetBytes || !m_witness) {
         decline("instance hierarchy retention disabled by budget or witness");
         return {};
     }
-    Certificate result;
-    std::string structure;
-    part(structure, std::to_string(trees.size()));
-    part(result.generation, std::to_string(trees.size()));
-    std::map<std::string, BufferID> buffers;
+    // A later library unit or parser error makes the entire request native.
+    // Check the batch before formatting paths or building source maps for it.
     for (const auto& tree : trees) {
         ctx.throwIfCancelled("while certifying instance hierarchy inputs");
         if (!tree || &tree->sourceManager() != &sm || tree->getSourceLibrary() ||
-            !hasValidBuffers(sm, tree) ||
+            (!buffersValidated && !hasValidBuffers(sm, tree)) ||
             std::ranges::any_of(tree->diagnostics(),
                                 [](const auto& diag) { return diag.isError(); })) {
             decline("instance certificate requires current, error-free ordinary syntax inputs");
             return {};
         }
+    }
+    ctx.checkpoint("before collecting instance hierarchy source proof");
+    Certificate result;
+    std::string structure;
+    part(structure, std::to_string(trees.size()));
+    part(result.generation, std::to_string(trees.size()));
+    for (const auto& tree : trees) {
+        ctx.throwIfCancelled("while collecting instance hierarchy source proof");
         part(result.generation, tree->isLibraryUnit ? "library" : "ordinary");
         part(structure, tree->isLibraryUnit ? "library" : "ordinary");
         part(structure, std::to_string(tree->getSourceBufferIds().size()));
@@ -242,29 +328,64 @@ std::optional<FrozenInstanceCache::Certificate> FrozenInstanceCache::certify(
             part(result.generation, path);
             part(structure, path);
             part(result.generation, std::to_string(buffer.getId()));
-            buffers.try_emplace(path, buffer);
+            const auto [first, newPath] =
+                result.sources.try_emplace(path, Certificate::Source{buffer, {}});
+            if (!newPath && first->second.buffer == buffer)
+                continue;
             const auto bytes = sm.getSourceText(buffer);
-            auto [it, inserted] = result.sources.try_emplace(path, bytes);
-            if (!inserted && it->second != bytes) {
+            if (newPath) {
+                first->second.bytes = bytes;
+            }
+            else if (first->second.bytes != bytes) {
                 decline("instance certificate found conflicting physical source occurrences");
                 return {};
             }
         }
     }
     const bool sameGeneration = result.generation == m_checkedGeneration;
-    if (!sameGeneration) {
-        std::set<std::string> changed, ancestors;
-        bool compatible = structure == m_certificate && buffers.size() == m_sourceProofs.size();
-        for (const auto& [path, buffer] : buffers) {
-            const auto found = m_sourceProofs.find(path);
-            if (found == m_sourceProofs.end() || !sm.isLatestData(found->second.buffer) ||
-                sm.getFullPath(found->second.buffer).string() != path ||
-                sm.getSourceText(found->second.buffer) != result.sources.at(path))
-                changed.insert(path);
+    const bool bounded = !sameGeneration && m_budgetBytes != std::numeric_limits<size_t>::max();
+    size_t remainingProofBytes = m_budgetBytes;
+    const auto canRetain = [&](size_t bytes) {
+        if (bytes > remainingProofBytes)
+            return false;
+        remainingProofBytes -= bytes;
+        return true;
+    };
+    if (bounded) {
+        constexpr size_t sourceOverhead = sizeof(decltype(m_sourceProofs)::value_type) + 64;
+        // Capacities and normalized text may cost more. These are the minimum
+        // costs even when every eligible class task body can be masked.
+        if (!canRetain(structure.size()) || !canRetain(result.generation.size()) ||
+            !std::ranges::all_of(result.sources, [&](const auto& source) {
+                return canRetain(sourceOverhead + source.first.size());
+            })) {
+            decline("instance input certificate exceeds its reserved budget");
+            return {};
         }
-        for (const auto& tree : trees)
-            for (auto buffer : tree->getSourceBufferIds())
-                if (changed.contains(sm.getFullPath(buffer).string())) {
+    }
+    if (!sameGeneration) {
+        std::set<std::string> changed;
+        bool compatible = structure == m_certificate &&
+                          result.sources.size() == m_sourceProofs.size();
+        size_t visited = 0;
+        if (compatible) {
+            for (const auto& [path, source] : result.sources) {
+                const auto found = m_sourceProofs.find(path);
+                if (found != m_sourceProofs.end() && found->second.buffer == source.buffer)
+                    continue; // The current buffer was validated above.
+                if (found == m_sourceProofs.end() || !sm.isLatestData(found->second.buffer) ||
+                    sm.getFullPath(found->second.buffer).string() != path ||
+                    sm.getSourceText(found->second.buffer) != source.bytes)
+                    changed.insert(path);
+            }
+        }
+        if (compatible && !changed.empty()) {
+            std::set<std::string> ancestors;
+            for (const auto& tree : trees) {
+                ctx.throwIfCancelled("before finding changed instance source ancestors");
+                for (auto buffer : tree->getSourceBufferIds()) {
+                    if (!changed.contains(sm.getFullPath(buffer).string()))
+                        continue;
                     auto location = SourceLocation(buffer, 0);
                     while (location.valid() && location != SourceLocation::NoLocation) {
                         location = sm.getFullyExpandedLoc(location);
@@ -272,16 +393,14 @@ std::optional<FrozenInstanceCache::Certificate> FrozenInstanceCache::certify(
                         location = sm.getIncludedFrom(location.buffer());
                     }
                 }
-        size_t visited = 0;
-        if (compatible) {
+            }
             TaskRanges candidate{sm, &ancestors};
-            if (!changed.empty())
-                for (const auto& tree : trees) {
-                    ctx.throwIfCancelled("before comparing changed instance source roots");
-                    candidate.walk(tree->root());
-                }
+            for (const auto& tree : trees) {
+                ctx.throwIfCancelled("before comparing changed instance source roots");
+                candidate.walk(tree->root());
+            }
             for (const auto& path : changed) {
-                auto normalized = candidate.normalize(path, result.sources.at(path));
+                auto normalized = candidate.normalize(path, result.sources.at(path).bytes);
                 if (!normalized || *normalized != m_sourceProofs.at(path).normalized) {
                     compatible = false;
                     break;
@@ -299,14 +418,18 @@ std::optional<FrozenInstanceCache::Certificate> FrozenInstanceCache::certify(
                 full.walk(tree->root());
             }
             std::map<std::string, SourceProof> proofs;
-            for (const auto& [path, bytes] : result.sources) {
+            for (const auto& [path, source] : result.sources) {
                 ctx.throwIfCancelled("while rebuilding instance source proofs");
-                auto normalized = full.normalize(path, bytes);
+                auto normalized = full.normalize(path, source.bytes);
                 if (!normalized) {
                     decline("overlapping instance certificate task ranges");
                     return {};
                 }
-                proofs.emplace(path, SourceProof{buffers.at(path), std::move(*normalized),
+                if (bounded && !canRetain(normalized->size())) {
+                    decline("instance input certificate exceeds its reserved budget");
+                    return {};
+                }
+                proofs.emplace(path, SourceProof{source.buffer, std::move(*normalized),
                                                  full.ranges.at(path).size()});
             }
             visited += full.visited;
@@ -318,10 +441,10 @@ std::optional<FrozenInstanceCache::Certificate> FrozenInstanceCache::certify(
             ++m_statistics.fullCertifications;
         }
         else {
-            for (const auto& [path, buffer] : buffers)
-                m_sourceProofs.at(path).buffer = buffer;
+            for (const auto& [path, source] : result.sources)
+                m_sourceProofs.at(path).buffer = source.buffer;
             ++m_statistics.incrementalCertifications;
-            m_statistics.reusedSourceFiles += buffers.size() - changed.size();
+            m_statistics.reusedSourceFiles += result.sources.size() - changed.size();
         }
         m_statistics.eligibleTaskBodies = 0;
         for (const auto& [_, proof] : m_sourceProofs)
@@ -343,7 +466,10 @@ std::optional<FrozenInstanceCache::Certificate> FrozenInstanceCache::certify(
         }
     }
     ctx.throwIfCancelled("before accepting instance input proof");
-    if (sameGeneration && syntaxUnchanged && m_requestWitness && m_requestWitness(ctx))
+    // If there are no entries, this proof can only lead to a native result.
+    // Its cache write will independently verify inputs after native analysis.
+    if (syntaxUnchanged && (sameGeneration || m_entries.empty()) &&
+        m_requestWitness && m_requestWitness(ctx))
         ++m_statistics.requestWitnessReuses;
     else if (!m_witness(ctx)) {
         decline("instance source witness unavailable");
@@ -356,17 +482,25 @@ std::optional<std::string> FrozenInstanceCache::find(std::string_view key,
     for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
         if (it->key != key)
             continue;
-        for (const auto& [path, bytes] : it->locations) {
-            const auto found = certificate.sources.find(path);
-            if (found == certificate.sources.end() || found->second != bytes) {
-                m_statistics.retainedBytes -= it->bytes;
-                m_entries.erase(it);
-                ++m_statistics.invalidations;
-                m_statistics.lastReason = "cached hierarchy source locations changed";
-                return {};
-            }
-        }
         if (it->generation != certificate.generation) {
+            // The generation includes the ordered physical paths and buffer IDs
+            // in this SourceManager. An unchanged generation uses the same bytes.
+            // After an edit, compare the owned bytes only for changed buffer IDs.
+            for (auto& [path, source] : it->locations) {
+                const auto found = certificate.sources.find(path);
+                if (found != certificate.sources.end() && found->second.buffer == source.buffer)
+                    continue;
+                if (found != certificate.sources.end())
+                    ++m_statistics.locationSourceComparisons;
+                if (found == certificate.sources.end() || found->second.bytes != source.bytes) {
+                    m_statistics.retainedBytes -= it->bytes;
+                    m_entries.erase(it);
+                    ++m_statistics.invalidations;
+                    m_statistics.lastReason = "cached hierarchy source locations changed";
+                    return {};
+                }
+                source.buffer = found->second.buffer;
+            }
             ++m_statistics.crossEditHits;
             m_statistics.retainedBytes -= it->generation.capacity();
             it->bytes -= it->generation.capacity();
@@ -388,49 +522,88 @@ std::optional<std::string> FrozenInstanceCache::find(std::string_view key,
     return {};
 }
 void FrozenInstanceCache::store(std::string key, std::string payload,
-                                const std::vector<hier::HierItem_t>& values,
-                                const Certificate& certificate, const lsp::RequestContext& ctx) {
-    if (!m_witness || !m_witness(ctx))
+                                std::span<const hier::HierItem_t> values,
+                                const Certificate& certificate, const lsp::RequestContext& ctx,
+                                std::span<const hier::ScopeStep> steps) {
+    if (!m_witness)
         return;
+    ctx.throwIfCancelled("before preparing a frozen hierarchy result");
+    const auto available = m_budgetBytes - baseBytes();
+    constexpr auto entryOverhead = sizeof(Entry) + 3 * sizeof(void*);
+    constexpr auto locationOverhead =
+        sizeof(std::pair<const std::string, Entry::LocationSource>) + 64;
+    size_t minimumBytes = entryOverhead + key.size() + payload.size() + certificate.generation.size();
+    const auto declineBudget = [&] {
+        m_statistics.lastReason = "hierarchy values exceed the reserved instance budget";
+        ++m_statistics.declines;
+    };
+    if (minimumBytes > available) {
+        declineBudget();
+        return;
+    }
+    std::map<std::string_view, const Certificate::Source*> locations;
+    auto location = [&](const lsp::Location& loc) {
+        const auto path = loc.uri.getPath();
+        auto [position, inserted] = locations.try_emplace(path, nullptr);
+        if (!inserted)
+            return true;
+        const auto found = certificate.sources.find(std::string(path));
+        if (found == certificate.sources.end()) {
+            m_statistics.lastReason = "hierarchy location is outside the certified source graph";
+            ++m_statistics.declines;
+            return false;
+        }
+        const auto bytes = locationOverhead + path.size() + found->second.bytes.size();
+        if (bytes > available - minimumBytes) {
+            declineBudget();
+            return false;
+        }
+        minimumBytes += bytes;
+        position->second = &found->second;
+        return true;
+    };
+    auto visit = [&](auto&& self, std::span<const hier::HierItem_t> items) -> bool {
+        for (const auto& item : items) {
+            ctx.throwIfCancelled("while locating a frozen hierarchy result");
+            const bool complete = rfl::visit(
+                [&](const auto& value) {
+                    if (!location(value.instLoc))
+                        return false;
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, hier::Instance>)
+                        if (!location(value.declLoc))
+                            return false;
+                    if constexpr (!std::is_same_v<T, hier::Var>)
+                        return self(self, value.children);
+                    else
+                        return true;
+                },
+                item);
+            if (!complete)
+                return false;
+        }
+        return true;
+    };
+    // Keep the independent final witness for results that can actually be stored.
+    if (!visit(visit, values) ||
+        !std::ranges::all_of(steps, [&](const auto& step) { return visit(visit, step.children); }) ||
+        !m_witness(ctx))
+        return;
+
     Entry entry{.key = std::move(key),
                 .payload = std::move(payload),
                 .generation = certificate.generation};
-    bool complete = true;
-    auto location = [&](const lsp::Location& loc) {
-        const std::string path(loc.uri.getPath());
-        auto found = certificate.sources.find(path);
-        if (found == certificate.sources.end())
-            complete = false;
-        else
-            entry.locations.try_emplace(path, found->second);
-    };
-    auto visit = [&](auto&& self, const std::vector<hier::HierItem_t>& items) -> void {
-        for (const auto& item : items)
-            rfl::visit(
-                [&](const auto& value) {
-                    location(value.instLoc);
-                    using T = std::decay_t<decltype(value)>;
-                    if constexpr (std::is_same_v<T, hier::Instance>)
-                        location(value.declLoc);
-                    if constexpr (!std::is_same_v<T, hier::Var>)
-                        self(self, value.children);
-                },
-                item);
-    };
-    visit(visit, values);
-    if (!complete) {
-        m_statistics.lastReason = "hierarchy location is outside the certified source graph";
-        ++m_statistics.declines;
-        return;
+    entry.bytes = entryOverhead + entry.key.capacity() + entry.payload.capacity() +
+                  entry.generation.capacity();
+    for (const auto& [path, source] : locations) {
+        const auto it = entry.locations.try_emplace(std::string(path)).first;
+        auto& owned = it->second;
+        owned.buffer = source->buffer;
+        owned.bytes = source->bytes;
+        entry.bytes += locationOverhead + it->first.capacity() + owned.bytes.capacity();
     }
-    entry.bytes = sizeof(Entry) + 3 * sizeof(void*) + entry.key.capacity() +
-                  entry.payload.capacity() + entry.generation.capacity();
-    for (const auto& [path, bytes] : entry.locations)
-        entry.bytes += sizeof(std::pair<const std::string, std::string>) + 64 + path.capacity() +
-                       bytes.capacity();
-    if (entry.bytes > m_budgetBytes - baseBytes()) {
-        m_statistics.lastReason = "hierarchy values exceed the reserved instance budget";
-        ++m_statistics.declines;
+    if (entry.bytes > available) {
+        declineBudget();
         return;
     }
     while (!m_entries.empty() &&

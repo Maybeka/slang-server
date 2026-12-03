@@ -17,6 +17,8 @@
 #include "slang/util/Bag.h"
 
 namespace server {
+struct ProjectedNamespaceProviderIndex;
+
 /// One explicitly trusted generation. The source lease owns location storage and
 /// library identities, independently of driver loaders and mutable consumer trees.
 struct TrustedUvmLibrary {
@@ -26,6 +28,7 @@ struct TrustedUvmLibrary {
         std::weak_ptr<const void> sourceOwner;
         const slang::SourceManager* sources;
         std::vector<std::weak_ptr<slang::syntax::SyntaxTree>> trees;
+        size_t completedTreeCount;
         bool compatible;
         std::string_view refusal;
     };
@@ -33,6 +36,7 @@ struct TrustedUvmLibrary {
     mutable std::vector<NamespaceWitness> namespaceWitnesses;
     mutable std::atomic<uint64_t> namespaceWitnessBuilds = 0;
     mutable std::atomic<uint64_t> namespaceWitnessHits = 0;
+    mutable std::atomic<uint64_t> projectedSyntaxReuseCount = 0;
     std::shared_ptr<const void> sourceOwner;
     std::shared_ptr<const struct ScopePreparationReport> preparationReport;
     std::shared_ptr<slang::ast::Compilation> compilation;
@@ -43,6 +47,7 @@ struct TrustedUvmLibrary {
     // A projected RTL owner borrows declarations across mutable source roots.
     // Recheck their expanded syntax and parser context in the current native unit.
     bool projectedDefinitions = false;
+    std::shared_ptr<const ProjectedNamespaceProviderIndex> projectedNamespaceIndex;
     // Syntax-only instance names may remain dormant for this parameter frame.
     // Every active descendant still needs the ordinary body certificate.
     std::vector<std::string_view> deferredDefinitionNames;
@@ -65,6 +70,7 @@ struct TrustedUvmLibrary {
     std::set<std::string> preparseDependencies;
     std::filesystem::path parseCachePath;
     std::string preparseKey;
+    bool editorSyntax = false;
     std::unordered_set<std::string> files;
     // Text is fixed in these files, but unimported declarations bind natively.
     // URI-only private provider views are incomplete for queries in such files.
@@ -96,13 +102,12 @@ bool cachedTrustedLibraryNamespaceMatches(
     std::span<const std::shared_ptr<slang::syntax::SyntaxTree>> trees,
     std::string_view* refusal = nullptr);
 
-inline bool importTrustedUvm(
-    slang::ast::Compilation& compilation, slang::SourceManager& sources, const slang::Bag& options,
-    std::span<const std::shared_ptr<slang::syntax::SyntaxTree>> trees = {},
-    TrustedImportStatus* result = nullptr) {
+inline bool certifyTrustedUvmImport(
+    const TrustedUvmImport* setting, const slang::SourceManager& sources,
+    std::span<const std::shared_ptr<slang::syntax::SyntaxTree>> trees,
+    TrustedImportStatus* result) {
     if (result)
         *result = {"not-configured", 0, {}, {}};
-    auto setting = options.get<TrustedUvmImport>();
     if (!setting)
         return false;
     if (result)
@@ -125,20 +130,43 @@ inline bool importTrustedUvm(
         }
         return false;
     }
-    if (auto owner = setting->sourceOwner.lock())
+    return true;
+}
+
+inline void installCertifiedTrustedUvm(slang::ast::Compilation& compilation,
+                                       slang::SourceManager& sources,
+                                       const TrustedUvmImport& setting,
+                                       const slang::Bag& options, TrustedImportStatus* result,
+                                       ScopeBodyImportMode mode = ScopeBodyImportMode::Publish) {
+    if (auto owner = setting.sourceOwner.lock())
         compilation.retainSourceOwner(std::move(owner));
-    for (const auto& name : setting->library->packages)
-        compilation.importPackage(setting->library->compilation, name, sources);
-    for (const auto& name : setting->library->definitions)
-        compilation.importDefinition(setting->library->compilation, name, sources);
-    if (setting->library->hasUnitDeclarations)
-        compilation.importCompilationUnitDeclarations(setting->library->compilation, sources);
-    if (auto bodies = options.get<ScopeBodyImport>())
-        if (auto cache = bodies->cache.lock())
-            cache->install(compilation, bodies->sourceLibraries, bodies->independentInitial);
-    ++setting->library->consumers;
+    for (const auto& name : setting.library->packages)
+        compilation.importPackage(setting.library->compilation, name, sources);
+    compilation.importDefinitions(setting.library->compilation, setting.library->definitions,
+                                  sources);
+    if (setting.library->hasUnitDeclarations)
+        compilation.importCompilationUnitDeclarations(setting.library->compilation, sources);
+    if (auto bodies = options.get<ScopeBodyImport>()) {
+        if (auto cache = bodies->cache.lock()) {
+            if (mode == ScopeBodyImportMode::LookupOnly)
+                cache->installQueryLookup(compilation);
+            else
+                cache->install(compilation, bodies->sourceLibraries, bodies->independentModel);
+        }
+    }
+    ++setting.library->consumers;
     if (result)
-        *result = {"imported", setting->library->generation, {}, {}};
+        *result = {"imported", setting.library->generation, {}, {}};
+}
+
+inline bool importTrustedUvm(
+    slang::ast::Compilation& compilation, slang::SourceManager& sources, const slang::Bag& options,
+    std::span<const std::shared_ptr<slang::syntax::SyntaxTree>> trees = {},
+    TrustedImportStatus* result = nullptr, ScopeBodyImportMode mode = ScopeBodyImportMode::Publish) {
+    const auto* setting = options.get<TrustedUvmImport>();
+    if (!certifyTrustedUvmImport(setting, sources, trees, result))
+        return false;
+    installCertifiedTrustedUvm(compilation, sources, *setting, options, result, mode);
     return true;
 }
 } // namespace server

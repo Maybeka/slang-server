@@ -10,9 +10,13 @@
 
 #include "ast/HierarchicalView.h"
 #include "ast/InstanceVisitor.h"
+#include "ast/ProjectedInstanceHierarchy.h"
+#include "ast/ScopeBodyCache.h"
+#include "ast/TrustedUvmLibrary.h"
 #include "lsp/LspClient.h"
 #include "util/Converters.h"
 #include "util/Logging.h"
+#include "util/SlangExtensions.h"
 #include "util/UvmPhaseTrace.h"
 #include <algorithm>
 #include <cctype>
@@ -24,6 +28,7 @@
 #include <utility>
 
 #include "slang/ast/Compilation.h"
+#include "slang/ast/RetiredScopeNameStorage.h"
 #include "slang/ast/symbols/PortSymbols.h"
 #include "slang/syntax/AllSyntax.h"
 #include "slang/text/SourceManager.h"
@@ -186,6 +191,75 @@ const slang::ast::Symbol* lookupHierSymbol(slang::ast::Compilation& compilation,
     slang::ast::Lookup::name(compilation.parseName(path), context,
                              ast::LookupFlags::AllowUnnamedGenerate, result);
     return result.found;
+}
+
+const ast::InstanceSymbol* lookupIndexedInstance(ast::Compilation& compilation,
+                                                 std::string_view module,
+                                                 std::string_view path) {
+    using namespace slang::ast;
+    const auto* symbol = lookupHierSymbol(compilation, path);
+    const auto* instance = symbol ? symbol->as_if<InstanceSymbol>() : nullptr;
+    if (!instance || instance->getDefinition().name != module ||
+        instance->getHierarchicalPath() != path ||
+        instance->body.flags.has(InstanceFlags::Uninstantiated))
+        return nullptr;
+    for (auto* scope = instance->getParentScope(); scope;) {
+        const auto& owner = scope->asSymbol();
+        switch (owner.kind) {
+            case SymbolKind::Root: return instance;
+            case SymbolKind::InstanceBody: {
+                const auto& body = owner.as<InstanceBodySymbol>();
+                if (!body.parentInstance || body.flags.has(InstanceFlags::Uninstantiated))
+                    return nullptr;
+                scope = body.parentInstance->getParentScope();
+                continue;
+            }
+            case SymbolKind::CheckerInstanceBody: {
+                const auto& body = owner.as<CheckerInstanceBodySymbol>();
+                scope = body.parentInstance ? body.parentInstance->getParentScope() : nullptr;
+                continue;
+            }
+            case SymbolKind::GenerateBlock:
+                if (!compilation.hasFlag(CompilationFlags::CheckUninstantiated) &&
+                    owner.as<GenerateBlockSymbol>().isUninstantiated)
+                    return nullptr;
+                break;
+            case SymbolKind::InstanceArray:
+            case SymbolKind::CompilationUnit:
+            case SymbolKind::GenerateBlockArray:
+            case SymbolKind::AnonymousProgram: break;
+            default: return nullptr;
+        }
+        scope = owner.getParentScope();
+    }
+    return nullptr;
+}
+
+using InstanceSelections = std::unordered_map<std::string, hier::QualifiedInstance>;
+
+std::optional<InstanceSelections> projectActiveInstances(
+    ast::Compilation& compilation, const ProjectedInstanceHierarchy& index,
+    const InstanceSelections& previous, const SourceManager& sources,
+    const lsp::RequestContext& ctx) {
+    InstanceSelections next;
+    for (const auto& [name, entry] : index.modules()) {
+        ctx.checkpoint("during projected active selection");
+        if (auto found = previous.find(std::string(name)); found != previous.end()) {
+            if (entry.count == 1 ? entry.preferredPath == found->second.instPath
+                                 : lookupIndexedInstance(compilation, name, found->second.instPath) !=
+                                       nullptr) {
+                next.emplace(found->first, found->second);
+                continue;
+            }
+        }
+        if (entry.count == 1) {
+            const auto* sole = lookupIndexedInstance(compilation, name, entry.preferredPath);
+            if (!sole)
+                return std::nullopt;
+            next.emplace(name, hier::toQualifiedInstance(*sole, sources));
+        }
+    }
+    return next;
 }
 
 bool prepareActiveInstanceSelection(
@@ -488,8 +562,9 @@ const slang::ast::Symbol* ServerCompilation::toShallowSymbol(const slang::ast::S
     // A bare module definition (callers pass inst->getDefinition()) has no place in the instance
     // hierarchy to climb; look it up directly by name.
     if (symbol.kind == SymbolKind::Definition) {
-        auto docIt = m_moduleToDoc.find(std::string(symbol.name));
-        if (docIt != m_moduleToDoc.end()) {
+        const auto& index = moduleDocIndex(ctx);
+        auto docIt = index.find(std::string(symbol.name));
+        if (docIt != index.end()) {
             auto& shallowComp = *docIt->second->getAnalysis(ctx)->getCompilation();
             if (auto* result = lookupHierSymbol(shallowComp, symbol.name)) {
                 return result;
@@ -511,8 +586,9 @@ const slang::ast::Symbol* ServerCompilation::toShallowSymbol(const slang::ast::S
          body = enclosingInstanceBody(*body->parentInstance)) {
         ctx.checkpoint("during shallow hierarchy owner lookup");
         auto moduleName = std::string(body->getDefinition().name);
-        auto docIt = m_moduleToDoc.find(moduleName);
-        if (docIt == m_moduleToDoc.end()) {
+        const auto& index = moduleDocIndex(ctx);
+        auto docIt = index.find(moduleName);
+        if (docIt == index.end()) {
             continue;
         }
 
@@ -541,8 +617,10 @@ ServerCompilation::ServerCompilation(std::vector<std::shared_ptr<SlangDoc>> docu
                                      std::optional<std::string> top,
                                      const ServerCompilation* previous,
                                      const lsp::RequestContext& ctx, bool disposableRoot,
-                                     std::shared_ptr<const void> sourceOwner, bool deferInitialModel) :
+                                     std::shared_ptr<const void> sourceOwner, bool deferInitialModel,
+                                     std::shared_ptr<ast::Compilation> initialNativePlan) :
     m_sourceOwner(std::move(sourceOwner)), m_options(std::move(options)),
+    m_initialNativePlan(std::move(initialNativePlan)),
     m_disposableRoot(disposableRoot), m_top(std::move(top)), m_sourceManager(sourceManager),
     m_client(client) {
 
@@ -576,20 +654,42 @@ ServerCompilation::ServerCompilation(std::vector<std::shared_ptr<SlangDoc>> docu
         refresh(ctx);
 }
 
-std::unordered_map<std::string, std::shared_ptr<SlangDoc>> ServerCompilation::indexModuleDocs(
-    const lsp::RequestContext& ctx) {
-    std::unordered_map<std::string, std::shared_ptr<SlangDoc>> modules;
-    for (const auto& [path, doc] : m_documents) {
+void ServerCompilation::collectModuleDocTrees(
+    const lsp::RequestContext& ctx, std::vector<std::shared_ptr<syntax::SyntaxTree>>& trees,
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> discovered) {
+    for (const auto& [_, doc] : m_documents) {
         ctx.checkpoint("during full-model module indexing");
-        auto tree = doc->getSyntaxTree(ctx);
-        if (!tree) {
-            continue;
-        }
-        for (auto name : tree->getMetadata().getDeclaredSymbols()) {
-            modules.emplace(std::string(name), doc);
-        }
+        ctx.checkpoint("during full-model syntax discovery");
+        trees.push_back(discovered.empty() ? doc->getSyntaxTree(ctx) : discovered[trees.size()]);
+    }
+}
+
+ServerCompilation::ModuleDocIndex ServerCompilation::buildModuleDocIndex(
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees, const lsp::RequestContext& ctx) const {
+    SLANG_ASSERT(trees.size() >= m_documents.size());
+    ModuleDocIndex modules;
+    auto tree = trees.begin();
+    for (const auto& [_, doc] : m_documents) {
+        ctx.throwIfCancelled("during shallow hierarchy owner indexing");
+        const auto& input = *tree++;
+        if (input)
+            input->getMetadata().visitDeclaredSymbols(
+                [&](std::string_view name) { modules.try_emplace(std::string(name), doc); });
     }
     return modules;
+}
+
+const ServerCompilation::ModuleDocIndex& ServerCompilation::moduleDocIndex(
+    const lsp::RequestContext& ctx) const {
+    if (!m_moduleToDoc) {
+        ctx.checkpoint("before shallow hierarchy owner indexing");
+        if (m_dirty)
+            throw lsp::RequestFailed("Design changed while indexing module documents");
+        auto index = buildModuleDocIndex(m_analysis->compilation.getSyntaxTrees(), ctx);
+        ctx.throwIfCancelled("before shallow hierarchy owner index publication");
+        m_moduleToDoc.emplace(std::move(index));
+    }
+    return *m_moduleToDoc;
 }
 
 void ServerCompilation::refresh(const lsp::RequestContext& ctx) {
@@ -641,10 +741,17 @@ bool ServerCompilation::releaseUnsharedModel() {
     m_hierarchySearchItems.clear();
     m_hierarchySearchIndexed = false;
     m_analysis.reset();
+    m_localDiagnosticsSinceFullModel = false;
     return true;
 }
 
-void ServerCompilation::prepareUnpublishedDiagnostics(const lsp::RequestContext& ctx) {
+void ServerCompilation::prepareUnpublishedDiagnostics(const lsp::RequestContext& ctx,
+                                                      bool projectInitialHierarchy) {
+    if (projectInitialHierarchy) {
+        SLANG_ASSERT(m_dirty && !m_analysis && m_disposableRoot);
+        refreshImpl(ctx, true, {}, false, true);
+        return;
+    }
     ensureCurrent(ctx);
     m_analysis->prepareDisposableDiagnostics(ctx);
     auto roots = m_analysis->compilation.getImportedInstanceBodyPaths();
@@ -652,12 +759,19 @@ void ServerCompilation::prepareUnpublishedDiagnostics(const lsp::RequestContext&
     m_lastModelSharedRoots.swap(roots);
 }
 
-void ServerCompilation::prepareDiagnostics(const lsp::RequestContext& ctx) {
+void ServerCompilation::prepareDiagnostics(
+    const lsp::RequestContext& ctx,
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> discovered,
+    bool inheritedSyntaxSynchronized) {
     ctx.throwIfCancelled("before current full-design diagnostics");
+    // Discovery may read replacement inputs before a document notification
+    // marks the root dirty. Compare before reusing either stage of analysis.
+    if (!m_dirty && !discovered.empty() && !m_analysis->matchesInputSyntax(discovered))
+        invalidate();
     if (!m_dirty && m_analysis->diagnosticsReady())
         return;
     if (m_dirty || m_analysis.use_count() != 1) {
-        refreshImpl(ctx, true);
+        refreshImpl(ctx, true, discovered, inheritedSyntaxSynchronized);
         return;
     }
     // A fresh model with no retained view can itself be the disposable candidate.
@@ -684,50 +798,192 @@ void ServerCompilation::prepareDiagnostics(const lsp::RequestContext& ctx) {
     // never resume a partially interrupted semantic traversal.
 }
 
-std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerCompilation::getCurrentSyntaxTrees(
-    const lsp::RequestContext& ctx) {
+ServerCompilation::CurrentSyntaxInputs ServerCompilation::getCurrentSyntaxTrees(
+    const lsp::RequestContext& ctx,
+    std::span<const std::shared_ptr<SlangDoc>> refreshedUnits) {
     const auto refreshing = std::exchange(m_refreshing, true);
     auto restore = ScopeGuard([&] { m_refreshing = refreshing; });
-    synchronizeNativeCompilationUnits(ctx);
+    // Either the caller just refreshed these exact units, or synchronization
+    // checked the full inherited preprocessing graph. Validate the cached
+    // buffers without repeating SourceLoader admission for every unit.
+    if (!refreshedUnits.empty() && matchesDocuments(refreshedUnits))
+        if (auto trees = collectCurrentNativeSyntax(ctx); !trees.empty())
+            return {std::move(trees), true};
+    if (auto synchronized = synchronizeNativeCompilationUnits(ctx))
+        if (auto trees = collectCurrentNativeSyntax(ctx, *synchronized); !trees.empty())
+            return {std::move(trees), true};
     std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+    trees.reserve(m_documents.size());
     for (const auto& [_, doc] : m_documents) {
         ctx.checkpoint("during full-design syntax discovery");
         trees.push_back(doc->getSyntaxTree(ctx));
     }
-    return trees;
+    return {std::move(trees)};
 }
 
-void ServerCompilation::refreshImpl(const lsp::RequestContext& ctx, bool completeDiagnostics) {
+void ServerCompilation::refreshImpl(
+    const lsp::RequestContext& ctx, bool completeDiagnostics,
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> discovered,
+    bool inheritedSyntaxSynchronized, bool projectInitialHierarchy, InstanceIndexMode indexMode) {
     // A dirty model with no borrowers cannot answer current queries. Preserve
     // its value-only source hints, then retire it before allocating a replacement.
     // Retained query / diagnostic contexts keep the transactional overlap path.
+    std::optional<slang::BumpAllocator::SegmentReuse> retiredStorage;
+    std::optional<slang::ast::RetiredScopeNameStorage> retiredScopeNames;
+    bool retiredAfterLocalDiagnostics = false;
+    bool retiredForFollowup = false;
+    auto reportReuse = ScopeGuard([&] {
+        if (retiredScopeNames && retiredScopeNames->reusedStorage())
+            UvmPhaseTrace().mark("retired-scope-name-storage-reused");
+        if (retiredStorage && retiredStorage->reusedStorage())
+            UvmPhaseTrace().mark(retiredForFollowup ? "retired-model-followup-segments-reused"
+                                                  : "retired-model-segments-reused");
+    });
     if (m_dirty && m_disposableRoot) {
         ctx.throwIfCancelled("before obsolete full-model retirement");
+        // A complete model after local publication can leave the next rebuild
+        // with cold pages as well. Transfer vacant segments to that immediate
+        // successor once, and release any unused segments when the rebuild ends.
+        const auto hadLocalDiagnostics = std::exchange(m_localDiagnosticsSinceFullModel, false);
+        if (completeDiagnostics && ctx.method() == "background/diagnostics" &&
+            m_analysis && m_analysis.use_count() == 1) {
+            retiredAfterLocalDiagnostics = hadLocalDiagnostics;
+            retiredForFollowup = !hadLocalDiagnostics && m_analysis->m_canReuseRetiredSegmentsOnce;
+            if (retiredAfterLocalDiagnostics || retiredForFollowup)
+                retiredStorage.emplace();
+            if (retiredAfterLocalDiagnostics)
+                retiredScopeNames.emplace(m_analysis->compilation);
+        }
         releaseUnsharedModel();
+        if (retiredStorage)
+            retiredStorage->beginReplacement();
+        if (retiredScopeNames)
+            retiredScopeNames->beginReplacement();
     }
     m_dirty = true;
     m_refreshing = true;
     auto guard = ScopeGuard([&] { m_refreshing = false; });
-    synchronizeNativeCompilationUnits(ctx);
     // Every compiler pointer and index is private until the model is complete.
     // Existing ActiveDesignContext consumers continue owning the old analysis.
-    auto modules = indexModuleDocs(ctx);
-    auto analysis = std::make_shared<ServerCompilationAnalysis>(m_documents, m_options,
-                                                                m_sourceManager, ctx,
-                                                                m_disposableRoot, m_sourceOwner);
+    // Configured native units cannot adopt a legacy exploration owner during
+    // syntax lookup. Index and bind the same completed unit trees.
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> indexedTrees;
+    const auto currentTrees = [&](std::span<const std::shared_ptr<syntax::SyntaxTree>> trees,
+                                  bool requireNativeUnits = false) {
+        if (trees.size() != m_documents.size())
+            return false;
+        auto tree = trees.begin();
+        return std::ranges::all_of(m_documents, [&](const auto& entry) {
+            const auto& input = *tree++;
+            return (!requireNativeUnits || entry.second->isNativeCompilationUnit()) &&
+                   entry.second->getCachedSyntaxTree() == input &&
+                   hasValidBuffers(m_sourceManager, input);
+        });
+    };
+    // Hierarchy and diagnostic routing can hand off the graph they already
+    // synchronized. If any unit or buffer changed, authenticate it anew.
+    const bool reusedSynchronization =
+        inheritedSyntaxSynchronized && !discovered.empty() && currentTrees(discovered, true);
+    const auto synchronized = reusedSynchronization ? std::optional{true}
+                                                     : synchronizeNativeCompilationUnits(ctx);
+    const bool nativeInputs = !m_documents.empty() &&
+                              std::ranges::all_of(m_documents, [](const auto& entry) {
+                                  return entry.second->isNativeCompilationUnit();
+                              });
+    indexedTrees.reserve(m_documents.size());
+    if (!nativeInputs ||
+        (!discovered.empty() && !reusedSynchronization && !currentTrees(discovered)))
+        discovered = {};
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> synchronizedTrees;
+    if (discovered.empty() && synchronized && nativeInputs) {
+        // Synchronization already checked the full inherited preprocessing
+        // graph. Going through each document would repeat that admission check.
+        synchronizedTrees = collectCurrentNativeSyntax(ctx, *synchronized);
+        discovered = synchronizedTrees;
+    }
+    // Indexing supplied trees only reads syntax. Without a checkpoint callback
+    // it cannot change the documents or invalidate the preceding input check.
+    const bool validatedThroughIndexing = !discovered.empty() && !ctx.hasCheckpointObserver();
+    UvmPhaseTrace syntaxPhases;
+    collectModuleDocTrees(ctx, indexedTrees, discovered);
+    bool currentIndexedTrees = validatedThroughIndexing || currentTrees(indexedTrees);
+    if (!currentIndexedTrees && !discovered.empty()) {
+        // A checkpoint changed the supplied input. Rebuild the module index
+        // from the same refreshed syntax that will be bound.
+        indexedTrees.clear();
+        collectModuleDocTrees(ctx, indexedTrees, {});
+        currentIndexedTrees = currentTrees(indexedTrees);
+        if (!currentIndexedTrees)
+            throw lsp::RequestFailed("Configured syntax changed during full-model indexing");
+    }
+    if (currentIndexedTrees)
+        syntaxPhases.mark("model-syntax-discovery");
+    std::optional<ModuleDocIndex> modules;
+    // Legacy include discovery can return a different final input on another
+    // lookup. Preserve ownership from the original discovery pass in that case.
+    if (!currentIndexedTrees)
+        modules.emplace(buildModuleDocIndex(indexedTrees, ctx));
+    const bool deferIndex = indexMode == InstanceIndexMode::OnDemand && !completeDiagnostics &&
+        m_disposableRoot && !m_activeInstancesByModule.empty() && m_initialSelectionPaths.empty() &&
+        m_options.getOrDefault<ast::CompilationOptions>().errorLimit == 0;
+    const bool postponeInstanceIndex = completeDiagnostics && m_disposableRoot &&
+        (projectInitialHierarchy || ctx.method() == "background/diagnostics") &&
+        m_options.getOrDefault<ast::CompilationOptions>().errorLimit == 0;
+    auto nativePlan = std::exchange(m_initialNativePlan, {});
+    if (nativePlan && (!nativeInputs || !currentIndexedTrees ||
+                       nativePlan->getSourceManager() != &m_sourceManager ||
+                       nativePlan->getSourceOwnerLease() != m_sourceOwner ||
+                       nativePlan->getOptions() != m_options.getOrDefault<ast::CompilationOptions>() ||
+                       m_options.get<TrustedUvmImport>() || m_options.get<ScopeBodyImport>() ||
+                       !std::ranges::equal(indexedTrees, nativePlan->getSyntaxTrees()))) {
+        nativePlan.reset();
+    }
+    auto analysis =
+        currentIndexedTrees
+            ? std::make_shared<ServerCompilationAnalysis>(m_options, std::move(indexedTrees),
+                                                          m_sourceManager, ctx, m_disposableRoot,
+                                                          m_sourceOwner, postponeInstanceIndex || deferIndex,
+                                                          std::move(nativePlan))
+            : std::make_shared<ServerCompilationAnalysis>(m_documents, m_options, m_sourceManager,
+                                                          ctx, m_disposableRoot, m_sourceOwner,
+                                                          postponeInstanceIndex || deferIndex);
+    analysis->m_instanceIndexDeferred = deferIndex;
     if (completeDiagnostics)
         analysis->prepareDisposableDiagnostics(ctx);
-    auto activeInstances = syncActiveInstances(*analysis, ctx);
+    std::optional<InstanceSelections> projectedSelection;
+    if (postponeInstanceIndex) {
+        if (!analysis->compilation.hasFatalErrors()) {
+            auto projected = std::make_unique<ProjectedInstanceHierarchy>(analysis->compilation);
+            if (projected->build(ctx)) {
+                projectedSelection = projectActiveInstances(
+                    analysis->compilation, *projected, m_activeInstancesByModule, m_sourceManager,
+                    ctx);
+                if (projectedSelection) {
+                    analysis->m_projectedInstances = std::move(projected);
+                    UvmPhaseTrace().mark("model-projected-instance-index");
+                }
+            }
+        }
+        if (!projectedSelection)
+            analysis->buildInstanceIndex(ctx, true);
+    }
+    auto activeInstances = deferIndex ? m_activeInstancesByModule
+                         : projectedSelection ? std::move(*projectedSelection)
+                                              : syncActiveInstances(analysis->instances, ctx);
     auto activeGenerate = m_activeGenerateScopesByArray;
     for (const auto& path : m_initialSelectionPaths) {
         ctx.checkpoint("during full-model selection restoration");
-        auto nextGenerate = activeGenerate;
-        auto nextInstances = activeInstances;
+        // Selection writes only affected keys. Keep those writes private
+        // until the path resolves instead of cloning all accumulated selections.
+        decltype(activeGenerate) nextGenerate;
+        decltype(activeInstances) nextInstances;
         if (prepareActiveInstanceSelection(analysis->compilation, m_sourceManager, path,
                                            nextGenerate, nextInstances, ctx)) {
             ctx.checkpoint("before active instance selection commit");
-            activeGenerate.swap(nextGenerate);
-            activeInstances.swap(nextInstances);
+            for (auto& [array, selected] : nextGenerate)
+                activeGenerate.insert_or_assign(array, std::move(selected));
+            for (auto& [module, selected] : nextInstances)
+                activeInstances.insert_or_assign(module, std::move(selected));
         }
     }
     std::vector<FrozenInstanceCache::Selection> frozenSelections;
@@ -736,8 +992,12 @@ void ServerCompilation::refreshImpl(const lsp::RequestContext& ctx, bool complet
     auto sharedRoots = analysis->compilation.getImportedInstanceBodyPaths();
     auto libraryImport = analysis->libraryImportStatus();
     ctx.checkpoint("before full-model publication");
+    analysis->m_canReuseRetiredSegmentsOnce =
+        retiredAfterLocalDiagnostics && retiredStorage->reusedStorage();
     m_moduleToDoc.swap(modules);
     m_analysis.swap(analysis);
+    if (deferIndex)
+        UvmPhaseTrace().mark("query-instance-index-deferred");
     m_lastModelSharedRoots.swap(sharedRoots);
     std::swap(m_lastModelLibraryImport, libraryImport);
     m_releasedSymbolPaths.clear();
@@ -779,42 +1039,97 @@ void ServerCompilation::clearFrozenInstances(std::string reason) {
 }
 
 std::optional<FrozenInstanceCache::Certificate> ServerCompilation::certifyFrozenInstance(
-    const std::string& path, const lsp::RequestContext& ctx) {
+    const std::string& path, const lsp::RequestContext& ctx,
+    std::vector<std::shared_ptr<syntax::SyntaxTree>>& discovered,
+    bool& inheritedSyntaxSynchronized) {
     if (!m_frozenInstances || !m_frozenInstances->selected(path))
         return {};
-    synchronizeNativeCompilationUnits(ctx);
-    std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+    if (auto synchronized = synchronizeNativeCompilationUnits(ctx)) {
+        discovered = collectCurrentNativeSyntax(ctx, *synchronized);
+        if (!discovered.empty()) {
+            inheritedSyntaxSynchronized = true;
+            // A validated graph is collected without callbacks. Otherwise a
+            // discovery callback could invalidate an earlier unit's buffers.
+            const bool buffersValidated = *synchronized || !ctx.hasCheckpointObserver();
+            return m_frozenInstances->certifyImpl(discovered, ctx, true, buffersValidated);
+        }
+    }
+    // Keep the same ordered trees available to the native model if admission
+    // declines. The model verifies the identities and buffers before binding.
+    discovered.reserve(m_documents.size());
     bool syntaxUnchanged = true;
     for (const auto& [_, document] : m_documents) {
         const auto previous = document->getCachedSyntaxTree();
         auto tree = document->getSyntaxTree(ctx);
         syntaxUnchanged &= document->isNativeCompilationUnit() && previous == tree;
+        discovered.push_back(std::move(tree));
+    }
+    return m_frozenInstances->certify(discovered, ctx, syntaxUnchanged);
+}
+
+bool ServerCompilation::matchesCurrentInputSyntax(
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees) const {
+    return hasCurrentModel() && m_analysis->matchesInputSyntax(trees);
+}
+
+bool ServerCompilation::matchesDocuments(
+    std::span<const std::shared_ptr<SlangDoc>> documents) const {
+    return documents.size() == m_documents.size() &&
+           std::ranges::all_of(documents, [&](const auto& document) {
+               const auto found = m_documents.find(std::string(document->getPath()));
+               return found != m_documents.end() && found->second == document;
+           });
+}
+
+std::optional<bool> ServerCompilation::synchronizeNativeCompilationUnits(
+    const lsp::RequestContext& ctx) {
+    if (m_documents.empty())
+        return std::nullopt;
+    bool cachedTreesValidated = false;
+    auto units =
+        m_documents.begin()->second->getNativeDesignCompilationUnits(ctx, cachedTreesValidated);
+    if (!units)
+        return std::nullopt;
+    if (!matchesDocuments(*units))
+        invalidateDocuments(*units);
+    return cachedTreesValidated;
+}
+
+std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerCompilation::collectCurrentNativeSyntax(
+    const lsp::RequestContext& ctx, bool cachedTreesValidated) const {
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+    trees.reserve(m_documents.size());
+    for (const auto& [_, doc] : m_documents) {
+        // Do not run a callback between admission and collecting its exact trees.
+        if (cachedTreesValidated)
+            ctx.throwIfCancelled("during validated full-design syntax collection");
+        else
+            ctx.checkpoint("during full-design syntax discovery");
+        auto tree = doc->getCachedSyntaxTree();
+        if (!doc->isNativeCompilationUnit() || !tree ||
+            (!cachedTreesValidated && !hasValidBuffers(m_sourceManager, tree)))
+            return {};
         trees.push_back(std::move(tree));
     }
-    return m_frozenInstances->certify(trees, ctx, syntaxUnchanged);
+    return trees;
 }
 
-void ServerCompilation::synchronizeNativeCompilationUnits(const lsp::RequestContext& ctx) {
-    if (m_documents.empty())
-        return;
-    auto units = m_documents.begin()->second->getNativeDesignCompilationUnits(ctx);
-    if (!units)
-        return;
-    const bool same = units->size() == m_documents.size() &&
-        std::ranges::all_of(*units, [&](const auto& unit) {
-            const auto found = m_documents.find(std::string(unit->getPath()));
-            return found != m_documents.end() && found->second == unit;
-        });
-    if (!same)
-        invalidateDocuments(*units);
-}
-
-void ServerCompilation::ensureCurrent(const lsp::RequestContext& ctx) const {
+void ServerCompilation::ensureCurrent(
+    const lsp::RequestContext& ctx,
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> discovered,
+    bool inheritedSyntaxSynchronized, InstanceIndexMode indexMode) const {
     ctx.throwIfCancelled("before current full-model lookup");
     // Syntax discovery during a rebuild can consult the previous symbol paths;
     // it must not recursively rebuild the same compilation.
-    if (m_dirty && !m_refreshing)
-        const_cast<ServerCompilation*>(this)->refresh(ctx);
+    if (m_refreshing)
+        return;
+    auto& self = *const_cast<ServerCompilation*>(this);
+    // A hierarchy request can discover a source replacement before an editor
+    // notification marks the old model dirty.
+    if (!m_dirty && !discovered.empty() && !m_analysis->matchesInputSyntax(discovered))
+        self.invalidate();
+    if (m_dirty)
+        self.refreshImpl(ctx, false, discovered, inheritedSyntaxSynchronized, false, indexMode);
 }
 
 void ServerCompilation::refreshDocuments(const std::vector<std::shared_ptr<SlangDoc>>& documents,
@@ -834,24 +1149,87 @@ void ServerCompilation::invalidateDocuments(
 bool ServerCompilation::containsCurrentSource(const std::filesystem::path& path) const {
     if (m_dirty)
         return false;
+    const auto buffers = m_analysis->inputSourceBuffers();
+    // A changed sibling can invalidate diagnostics for an unchanged target.
+    if (!m_sourceManager.areLatestSourceBuffers(buffers))
+        return false;
     bool found = false;
-    for (const auto& tree : m_analysis->compilation.getSyntaxTrees()) {
-        for (auto buffer : tree->getSourceBufferIds()) {
-            // A matching file alone is insufficient: a changed sibling or dependency
-            // can invalidate the full diagnostic snapshot for an unchanged target.
-            if (!m_sourceManager.isLatestData(buffer))
-                return false;
-            found |= m_sourceManager.getFullPath(buffer) == path;
-        }
+    for (auto buffer : buffers) {
+        if (!buffer.valid())
+            return false;
+        if (!found)
+            found = m_sourceManager.getFullPath(buffer) == path;
     }
     return found;
+}
+
+bool ServerCompilation::containsCurrentSource(const std::filesystem::path& path,
+                                              DiagnosticSourceCoverage& coverage,
+                                              const lsp::RequestContext& ctx) const {
+    if (!hasCurrentModel()) {
+        coverage.owner.reset();
+        return false;
+    }
+    auto sourceEntries = m_sourceManager.getSourceLocationEntryCount();
+    if (coverage.owner.lock() != m_analysis || coverage.sourceEntries != sourceEntries) {
+        coverage.owner.reset();
+        coverage.paths.clear();
+        ctx.checkpoint("before full-design source coverage");
+        if (!hasCurrentModel())
+            return false;
+        sourceEntries = m_sourceManager.getSourceLocationEntryCount();
+        // The model pins its file data. Replacing or reloading editor input
+        // appends a new source entry in the serialized source manager. A
+        // different model or an appended entry requires a fresh complete scan.
+        const auto buffers = m_analysis->inputSourceBuffers();
+        const bool complete = m_sourceManager.areLatestSourceBuffers(buffers) &&
+                              std::ranges::all_of(buffers, &BufferID::valid);
+        // An outdated model covers no document. Reuse that result for the
+        // remaining targets in this pass rather than rescanning stale inputs.
+        if (complete) {
+            for (auto buffer : buffers)
+                coverage.paths.insert(m_sourceManager.getFullPath(buffer));
+        }
+        coverage.owner = m_analysis;
+        coverage.sourceEntries = sourceEntries;
+    }
+    return coverage.paths.contains(path);
 }
 
 std::vector<hier::InstanceSet> ServerCompilation::getScopesByModule(
     const lsp::RequestContext& ctx) {
     ensureCurrent(ctx);
+    return renderScopesByModule(ctx);
+}
+
+std::optional<std::vector<hier::InstanceSet>> ServerCompilation::getRetainedScopesByModule(
+    const ast::Compilation& owner, const lsp::RequestContext& ctx) const {
+    if (m_refreshing || !m_analysis || &m_analysis->compilation != &owner ||
+        (m_dirty && m_analysis->m_instanceIndexDeferred))
+        return std::nullopt;
+    return renderScopesByModule(ctx);
+}
+
+std::vector<hier::InstanceSet> ServerCompilation::renderScopesByModule(
+    const lsp::RequestContext& ctx) const {
+    if (m_analysis->m_instanceIndexDeferred)
+        ensurePhysicalInstanceIndex(ctx);
     std::vector<hier::InstanceSet> result;
-    for (auto& [_name, instances] : m_analysis->instances.moduleToInstances) {
+    if (const auto& projected = m_analysis->m_projectedInstances; projected &&
+        m_analysis->instances.empty()) {
+        result.reserve(projected->modules().size());
+        for (const auto& [name, entry] : projected->modules()) {
+            ctx.checkpoint("during hierarchy module listing");
+            result.push_back({
+                .declName = std::string(name),
+                .declLoc = toLocation(entry.definition->getSyntax()->sourceRange(), m_sourceManager),
+                .instCount = entry.count,
+                .inst = getActiveInstanceSelection(name),
+            });
+        }
+        return result;
+    }
+    for (const auto& [_name, instances] : m_analysis->instances.moduleToInstances) {
         ctx.checkpoint("during hierarchy module listing");
         if (instances.size() == 0) {
             continue;
@@ -874,12 +1252,72 @@ std::vector<hier::InstanceSet> ServerCompilation::getScopesByModule(
 const std::vector<const slang::ast::InstanceSymbol*>& ServerCompilation::getInstancesOfModule(
     const std::string& moduleName, const lsp::RequestContext& ctx) const {
     ensureCurrent(ctx);
+    ensurePhysicalInstanceIndex(ctx);
     static const std::vector<const slang::ast::InstanceSymbol*> empty;
     auto it = m_analysis->instances.moduleToInstances.find(moduleName);
     if (it == m_analysis->instances.moduleToInstances.end()) {
         return empty;
     }
     return it->second;
+}
+
+void ServerCompilation::ensurePhysicalInstanceIndex(const lsp::RequestContext& ctx) const {
+    if (m_analysis->m_instanceIndexDeferred) {
+        const auto owner = m_analysis;
+        InstanceIndexer index;
+        index.reset(&owner->compilation.getRoot(), [&] {
+            ctx.checkpoint("during full-model instance indexing");
+        }, true);
+        auto selections = syncActiveInstances(index, ctx);
+        ctx.checkpoint("before publishing deferred instance index");
+        if (m_dirty || m_analysis != owner)
+            throw lsp::RequestCancelled("instance index no longer belongs to the current design");
+        owner->instances = std::move(index);
+        m_activeInstancesByModule.swap(selections);
+        owner->m_instanceIndexDeferred = false;
+        UvmPhaseTrace().mark("query-instance-index-materialized");
+    }
+    if (m_analysis->m_projectedInstances && m_analysis->instances.empty()) {
+        m_analysis->buildInstanceIndex(ctx, true);
+        m_analysis->m_projectedInstances.reset();
+    }
+}
+
+std::optional<std::vector<hier::QualifiedInstance>> ServerCompilation::getProjectedModuleInstances(
+    std::string_view moduleName, const lsp::RequestContext& ctx) const {
+    // An engaged empty result means the module is absent from this index.
+    if (!m_disposableRoot)
+        return std::nullopt;
+    ensureCurrent(ctx);
+    const auto& projected = m_analysis->m_projectedInstances;
+    if (!projected || !m_analysis->instances.empty())
+        return std::nullopt;
+    auto entry = projected->modules().find(moduleName);
+    if (entry == projected->modules().end())
+        return std::vector<hier::QualifiedInstance>{};
+    if (entry->second.count == 1) {
+        if (const auto* instance =
+                lookupIndexedInstance(m_analysis->compilation, moduleName,
+                                      entry->second.preferredPath))
+            return std::vector{hier::toQualifiedInstance(*instance, m_sourceManager)};
+    }
+    auto occurrences = projected->collect(moduleName, ctx);
+    if (!occurrences)
+        return std::nullopt;
+    std::vector<hier::QualifiedInstance> result;
+    result.reserve(occurrences->size());
+    for (auto& occurrence : *occurrences) {
+        ctx.checkpoint("during projected module instance listing");
+        const auto& representative = *occurrence.representative;
+        const auto* syntax = representative.getSyntax();
+        result.push_back({
+            .instPath = std::move(occurrence.path),
+            .instLoc = toLocation(syntax ? syntax->sourceRange()
+                                         : representative.getDefinition().getSyntax()->sourceRange(),
+                                  m_sourceManager),
+        });
+    }
+    return result;
 }
 
 std::optional<hier::QualifiedInstance> ServerCompilation::getActiveInstanceSelection(
@@ -891,10 +1329,75 @@ std::optional<hier::QualifiedInstance> ServerCompilation::getActiveInstanceSelec
     return activeIt->second;
 }
 
+ServerCompilation::ModuleInstancePaths ServerCompilation::getModuleInstancePaths(
+    const std::string& moduleName, const lsp::RequestContext& ctx) const {
+    ensureCurrent(ctx);
+    ModuleInstancePaths view;
+    if (const auto& projected = m_analysis->m_projectedInstances; projected &&
+        m_analysis->instances.empty()) {
+        auto entry = projected->modules().find(moduleName);
+        if (entry == projected->modules().end())
+            return view;
+        auto& compilation = m_analysis->compilation;
+        if (entry->second.count == 1) {
+            const auto& path = entry->second.preferredPath;
+            if (auto* active = lookupIndexedInstance(compilation, moduleName, path))
+                return {{path}, active};
+        }
+        if (auto occurrences = projected->collect(moduleName, ctx)) {
+            if (auto selection = getActiveInstanceSelection(moduleName))
+                view.active = lookupIndexedInstance(compilation, moduleName, selection->instPath);
+            if (!view.active)
+                view.active =
+                    lookupIndexedInstance(compilation, moduleName, entry->second.preferredPath);
+            if (view.active) {
+                view.paths.reserve(occurrences->size());
+                for (auto& occurrence : *occurrences)
+                    view.paths.push_back(std::move(occurrence.path));
+                return view;
+            }
+        }
+    }
+    const auto& instances = getInstancesOfModule(moduleName, ctx);
+    if (instances.empty())
+        return view;
+    view.active = getActiveInstanceSymbol(moduleName, ctx);
+    view.paths.reserve(instances.size());
+    for (const auto* instance : instances) {
+        ctx.checkpoint("during module instance path listing");
+        view.paths.push_back(instance->getHierarchicalPath());
+    }
+    return view;
+}
+
 const slang::ast::InstanceSymbol* ServerCompilation::getActiveInstanceSymbol(
     std::string_view moduleName, const lsp::RequestContext& ctx) const {
     ensureCurrent(ctx);
-    auto it = m_analysis->instances.moduleToInstances.find(std::string(moduleName));
+    if (m_analysis->m_instanceIndexDeferred) {
+        if (auto selection = getActiveInstanceSelection(moduleName)) {
+            if (auto* instance = lookupIndexedInstance(m_analysis->compilation, moduleName,
+                                                       selection->instPath);
+                instance && instance->getHierarchicalPath() == selection->instPath)
+                return instance;
+        }
+        ensurePhysicalInstanceIndex(ctx);
+    }
+    if (const auto& projected = m_analysis->m_projectedInstances; projected &&
+        m_analysis->instances.empty()) {
+        auto entry = projected->modules().find(moduleName);
+        if (entry == projected->modules().end())
+            return nullptr;
+        if (auto selection = getActiveInstanceSelection(moduleName)) {
+            if (const auto* instance =
+                    lookupIndexedInstance(m_analysis->compilation, moduleName, selection->instPath))
+                return instance;
+        }
+        if (const auto* instance = lookupIndexedInstance(m_analysis->compilation, moduleName,
+                                                         entry->second.preferredPath))
+            return instance;
+        ensurePhysicalInstanceIndex(ctx);
+    }
+    auto it = m_analysis->instances.moduleToInstances.find(moduleName);
     if (it == m_analysis->instances.moduleToInstances.end()) {
         return nullptr;
     }
@@ -914,9 +1417,10 @@ const slang::ast::InstanceSymbol* ServerCompilation::getActiveInstanceSymbol(
 }
 
 ActiveDesignContext ServerCompilation::createActiveDesignContext(
-    std::span<const std::string_view> definitionNames, const lsp::RequestContext& ctx) const {
+    std::span<const std::string_view> definitionNames, const lsp::RequestContext& ctx,
+    InstanceIndexMode indexMode) const {
     UvmPhaseTrace phases;
-    ensureCurrent(ctx);
+    ensureCurrent(ctx, {}, false, indexMode);
     phases.mark("active-design-current");
     ActiveDesignContext result(m_analysis);
     for (auto name : definitionNames) {
@@ -995,6 +1499,8 @@ std::optional<std::string> ServerCompilation::getPreferredSymbolPath(
 bool ServerCompilation::setActiveInstance(const std::string& hierPath,
                                           const lsp::RequestContext& ctx) {
     ensureCurrent(ctx);
+    if (m_analysis->m_instanceIndexDeferred)
+        ensurePhysicalInstanceIndex(ctx);
     auto preparedGenerate = m_activeGenerateScopesByArray;
     auto preparedInstances = m_activeInstancesByModule;
     auto commit = [&] {
@@ -1012,6 +1518,17 @@ bool ServerCompilation::setActiveInstance(const std::string& hierPath,
 std::optional<hier::QualifiedInstance> ServerCompilation::getActiveInstance(
     const std::string& moduleName, const lsp::RequestContext& ctx) {
     ensureCurrent(ctx);
+    if (m_analysis->m_instanceIndexDeferred)
+        ensurePhysicalInstanceIndex(ctx);
+    if (m_analysis->m_projectedInstances && m_analysis->instances.empty()) {
+        if (!m_analysis->m_projectedInstances->modules().contains(moduleName))
+            return std::nullopt;
+        if (auto selected = getActiveInstanceSelection(moduleName))
+            return selected;
+        if (const auto* instance = getActiveInstanceSymbol(moduleName, ctx))
+            return hier::toQualifiedInstance(*instance, m_sourceManager);
+        return std::nullopt;
+    }
     auto& byModule = m_analysis->instances.moduleToInstances;
     if (byModule.find(moduleName) == byModule.end()) {
         return std::nullopt;
@@ -1028,27 +1545,28 @@ std::optional<hier::QualifiedInstance> ServerCompilation::getActiveInstance(
 }
 
 std::unordered_map<std::string, hier::QualifiedInstance> ServerCompilation::syncActiveInstances(
-    const ServerCompilationAnalysis& analysis, const lsp::RequestContext& ctx) const {
+    const InstanceIndexer& index, const lsp::RequestContext& ctx) const {
     std::unordered_map<std::string, hier::QualifiedInstance> nextActiveInstances;
-    for (const auto& [moduleName, instances] : analysis.instances.moduleToInstances) {
+    for (const auto& [moduleName, instances] : index.moduleToInstances) {
         ctx.checkpoint("during full-model active selection");
         if (instances.empty()) {
             continue;
         }
 
-        if (auto activeInstance = getActiveInstanceSelection(moduleName)) {
+        if (auto active = m_activeInstancesByModule.find(moduleName);
+            active != m_activeInstancesByModule.end()) {
             auto stillExists = std::ranges::any_of(instances, [&](const auto* instance) {
-                return instance->getHierarchicalPath() == activeInstance->instPath;
+                return instance->getHierarchicalPath() == active->second.instPath;
             });
             if (stillExists) {
-                nextActiveInstances[moduleName] = std::move(*activeInstance);
+                nextActiveInstances.emplace(moduleName, active->second);
                 continue;
             }
         }
 
         if (instances.size() == 1) {
-            nextActiveInstances[moduleName] = hier::toQualifiedInstance(*instances[0],
-                                                                        m_sourceManager);
+            nextActiveInstances.emplace(moduleName,
+                                        hier::toQualifiedInstance(*instances[0], m_sourceManager));
         }
     }
 
@@ -1057,8 +1575,10 @@ std::unordered_map<std::string, hier::QualifiedInstance> ServerCompilation::sync
 
 std::vector<hier::HierItem_t> ServerCompilation::getScope(const std::string& hierPath,
                                                           const lsp::RequestContext& ctx) {
-    auto certificate = certifyFrozenInstance(hierPath, ctx);
-    const auto key = "scope:" + hierPath;
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> discovered;
+    bool inheritedSyntaxSynchronized = false;
+    auto certificate = certifyFrozenInstance(hierPath, ctx, discovered, inheritedSyntaxSynchronized);
+    auto key = "scope:" + hierPath;
     if (certificate) {
         if (auto payload = m_frozenInstances->find(key, *certificate)) {
             auto values = rfl::json::read<std::vector<hier::HierItem_t>, rfl::NoExtraFields>(
@@ -1069,23 +1589,26 @@ std::vector<hier::HierItem_t> ServerCompilation::getScope(const std::string& hie
             certificate.reset();
         }
     }
-    ensureCurrent(ctx);
+    ensureCurrent(ctx, discovered, inheritedSyntaxSynchronized);
     auto scopeChildren = tryGetScopeChildren(m_analysis->compilation, m_sourceManager, hierPath,
                                              ctx);
     auto result = scopeChildren.value_or(std::vector<hier::HierItem_t>{});
-    if (certificate && m_frozenInstances->selected(hierPath)) {
-        const auto payload = rfl::json::write(result);
+    if (certificate && m_frozenInstances->selected(hierPath) &&
+        m_analysis->matchesInputSyntax(discovered)) {
+        auto payload = rfl::json::write(result);
         const auto decoded = rfl::json::read<decltype(result), rfl::NoExtraFields>(payload);
         if (decoded && rfl::json::write(*decoded) == payload)
-            m_frozenInstances->store(key, payload, result, *certificate, ctx);
+            m_frozenInstances->store(std::move(key), std::move(payload), result, *certificate, ctx);
     }
     return result;
 }
 
 std::vector<hier::ScopeStep> ServerCompilation::getScopes(const std::string& hierPath,
                                                           const lsp::RequestContext& ctx) {
-    auto certificate = certifyFrozenInstance(hierPath, ctx);
-    const auto key = "scopes:" + hierPath;
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> discovered;
+    bool inheritedSyntaxSynchronized = false;
+    auto certificate = certifyFrozenInstance(hierPath, ctx, discovered, inheritedSyntaxSynchronized);
+    auto key = "scopes:" + hierPath;
     if (certificate) {
         if (auto payload = m_frozenInstances->find(key, *certificate)) {
             auto values = rfl::json::read<std::vector<hier::ScopeStep>, rfl::NoExtraFields>(
@@ -1096,7 +1619,7 @@ std::vector<hier::ScopeStep> ServerCompilation::getScopes(const std::string& hie
             certificate.reset();
         }
     }
-    ensureCurrent(ctx);
+    ensureCurrent(ctx, discovered, inheritedSyntaxSynchronized);
     std::vector<hier::ScopeStep> result;
     auto& compilation = m_analysis->compilation;
 
@@ -1119,15 +1642,13 @@ std::vector<hier::ScopeStep> ServerCompilation::getScopes(const std::string& hie
         });
     }
 
-    if (certificate && m_frozenInstances->selected(hierPath)) {
-        const auto payload = rfl::json::write(result);
+    if (certificate && m_frozenInstances->selected(hierPath) &&
+        m_analysis->matchesInputSyntax(discovered)) {
+        auto payload = rfl::json::write(result);
         const auto decoded = rfl::json::read<decltype(result), rfl::NoExtraFields>(payload);
-        if (decoded && rfl::json::write(*decoded) == payload) {
-            std::vector<hier::HierItem_t> locations;
-            for (const auto& step : result)
-                locations.insert(locations.end(), step.children.begin(), step.children.end());
-            m_frozenInstances->store(key, payload, locations, *certificate, ctx);
-        }
+        if (decoded && rfl::json::write(*decoded) == payload)
+            m_frozenInstances->store(std::move(key), std::move(payload), {}, *certificate, ctx,
+                                     result);
     }
     return result;
 }
@@ -1505,11 +2026,11 @@ std::optional<lsp::ShowDocumentParams> ServerCompilation::getHierDocParams(
     return params;
 }
 
-void ServerCompilation::issueDiagnosticsTo(
+slang::Diagnostics ServerCompilation::issueDiagnosticsTo(
     slang::DiagnosticEngine& diagEngine, const lsp::RequestContext& ctx,
     const std::function<void(size_t, const slang::Diagnostic&)>& issue) {
     ensureCurrent(ctx);
-    m_analysis->issueDiagnosticsTo(diagEngine, ctx, issue);
+    return m_analysis->issueDiagnosticsTo(diagEngine, ctx, issue);
 }
 
 ConeResult ServerCompilation::getDriverCone(const std::string& path,

@@ -43,12 +43,24 @@
 #        include <sys/event.h>
 #    endif
 #    include <sys/socket.h>
+#    include <sys/uio.h>
 #    include <sys/wait.h>
 #    include <unistd.h>
 extern char** environ;
 #endif
 
 namespace isolated_diagnostics {
+size_t RequestFrame::size() const {
+    auto size = prefix.size();
+    for (const auto& source : sources) {
+        const auto available = std::numeric_limits<size_t>::max() - size;
+        if (available < source.length.size() || source.bytes.size() > available - source.length.size())
+            throw std::runtime_error("Diagnostic frame length overflow");
+        size += source.length.size() + source.bytes.size();
+    }
+    return size;
+}
+
 namespace {
 [[maybe_unused, noreturn]] void unsupported() {
     throw std::runtime_error(
@@ -399,10 +411,13 @@ struct DiagnosticProcess::Impl {
             Result completed{job->generation, job->jobId, {}, {}};
             try {
                 if (!obsolete(token)) {
-                    if (job->encode)
-                        job->input = job->encode();
+                    RequestFrame frame;
+                    if (auto encode = std::exchange(job->encode, {}))
+                        frame = encode();
+                    else
+                        frame.prefix = std::move(job->input);
                     if (!obsolete(token))
-                        completed.output = exchange(*job, token);
+                        completed.output = exchange(job->sessionKey, frame, token);
                 }
             }
             catch (const std::exception& error) {
@@ -430,8 +445,9 @@ struct DiagnosticProcess::Impl {
             }
         }
     }
-    std::string exchange(const Job& job, uint64_t token) {
-        if (job.input.size() > limits.maxInputBytes)
+    std::string exchange(uint64_t requestedSession, RequestFrame& frame, uint64_t token) {
+        const auto inputSize = frame.size();
+        if (inputSize > limits.maxInputBytes || inputSize > std::numeric_limits<size_t>::max() - 8)
             throw std::runtime_error("Diagnostic input exceeds limit");
         if (obsolete(token))
             return {};
@@ -443,10 +459,10 @@ struct DiagnosticProcess::Impl {
         if (obsolete(token))
             return {};
 #    endif
-        const bool persistent = job.sessionKey != 0;
+        const bool persistent = requestedSession != 0;
         Fd localSocket;
         Child localChild;
-        if (!persistent || !sessionChild || sessionKey != job.sessionKey) {
+        if (!persistent || !sessionChild || sessionKey != requestedSession) {
             resetSession();
             int pair[2];
             socketPair(pair);
@@ -529,7 +545,7 @@ struct DiagnosticProcess::Impl {
                 sessionChild = std::make_unique<Child>();
                 sessionChild->pid = child.pid;
                 sessionSocket.value = parent.value;
-                sessionKey = job.sessionKey;
+                sessionKey = requestedSession;
             }
             else {
                 localChild.pid = child.pid;
@@ -542,8 +558,20 @@ struct DiagnosticProcess::Impl {
         Fd& parent = persistent ? sessionSocket : localSocket;
         int rc = 0;
         const auto deadline = std::chrono::steady_clock::now() + limits.timeout;
-        auto inputHeader = header(job.input.size());
-        size_t sentHeader = 0, sentInput = 0, gotHeader = 0;
+        const auto inputHeader = header(inputSize);
+        const auto wireSize = inputHeader.size() + inputSize;
+        const auto partCount = 2 + 2 * frame.sources.size();
+        auto partBytes = [&](size_t part) -> std::string_view {
+            if (part == 0)
+                return {inputHeader.data(), inputHeader.size()};
+            if (part == 1)
+                return frame.prefix;
+            const auto& source = frame.sources[(part - 2) / 2];
+            if (part % 2 == 0)
+                return {source.length.data(), source.length.size()};
+            return source.bytes;
+        };
+        size_t sendPart = 0, sendOffset = 0, sent = 0, gotHeader = 0;
         std::array<char, 8> outputHeader{};
         std::string output;
         uint64_t expected = 0;
@@ -556,7 +584,7 @@ struct DiagnosticProcess::Impl {
             bool exited = child.reap();
             if (persistent && exited)
                 throw std::runtime_error("Diagnostic session worker exited");
-            if (persistent && sentHeader == 8 && sentInput == job.input.size() && gotHeader == 8 &&
+            if (persistent && sent == wireSize && gotHeader == 8 &&
                 output.size() == expected) {
                 sessionToken = token;
                 return output;
@@ -565,7 +593,7 @@ struct DiagnosticProcess::Impl {
                 throw std::runtime_error("Diagnostic worker exited unsuccessfully (wait status " +
                                          std::to_string(child.status) + ")");
             if (exited && eof) {
-                if (sentHeader != 8 || sentInput != job.input.size())
+                if (sent != wireSize)
                     throw std::runtime_error("Worker exited before receiving request");
                 if (gotHeader != 8 || output.size() != expected)
                     throw std::runtime_error("Truncated diagnostic response");
@@ -574,9 +602,10 @@ struct DiagnosticProcess::Impl {
             auto now = std::chrono::steady_clock::now();
             if (now >= deadline)
                 throw std::runtime_error("Diagnostic worker timed out");
-            if (!inputClosed && sentHeader == 8 && sentInput == job.input.size()) {
+            if (!inputClosed && sent == wireSize) {
                 if (!persistent)
                     ::shutdown(parent.value, SHUT_WR);
+                frame = {};
                 inputClosed = true;
             }
             pollfd fds[2] = {{notification.value, POLLIN, 0},
@@ -622,20 +651,42 @@ struct DiagnosticProcess::Impl {
                 }
             }
             if (!inputClosed && (fds[1].revents & POLLOUT)) {
-                const char* bytes = sentHeader < 8 ? inputHeader.data() + sentHeader
-                                                   : job.input.data() + sentInput;
-                size_t remaining = sentHeader < 8 ? 8 - sentHeader : job.input.size() - sentInput;
-                if (remaining) {
-                    ssize_t count = ::send(parent.value, bytes, std::min<size_t>(remaining, 65536),
-                                           sendFlags());
-                    if (count < 0) {
-                        if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
-                            throw sysError("send");
+                // Keep the same bounded send size and cancellation checkpoints.
+                // Gather lengths and neighbouring small files into one socket write.
+                std::array<iovec, 32> buffers;
+                size_t entries = 0, remaining = 65536;
+                for (size_t part = sendPart; part < partCount && entries < buffers.size() &&
+                                             remaining; ++part) {
+                    auto bytes = partBytes(part);
+                    if (part == sendPart)
+                        bytes.remove_prefix(sendOffset);
+                    if (bytes.empty())
+                        continue;
+                    const auto size = std::min(bytes.size(), remaining);
+                    buffers[entries++] = {const_cast<char*>(bytes.data()), size};
+                    remaining -= size;
+                }
+                msghdr message{};
+                message.msg_iov = buffers.data();
+                message.msg_iovlen = decltype(message.msg_iovlen)(entries);
+                const auto count = ::sendmsg(parent.value, &message, sendFlags());
+                if (count < 0) {
+                    if (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)
+                        throw sysError("sendmsg");
+                }
+                else {
+                    sent += size_t(count);
+                    size_t acknowledged = size_t(count);
+                    while (acknowledged) {
+                        const auto partRemaining = partBytes(sendPart).size() - sendOffset;
+                        if (acknowledged < partRemaining) {
+                            sendOffset += acknowledged;
+                            break;
+                        }
+                        acknowledged -= partRemaining;
+                        ++sendPart;
+                        sendOffset = 0;
                     }
-                    else if (sentHeader < 8)
-                        sentHeader += size_t(count);
-                    else
-                        sentInput += size_t(count);
                 }
             }
         }
@@ -829,21 +880,64 @@ std::string currentDiagnosticExecutable() {
 #endif
 }
 
-std::string readDiagnosticRequest(uint64_t maxBytes) {
+DiagnosticRequestBuffer::DiagnosticRequestBuffer(uint64_t maxBytes) {
 #ifdef DIAGNOSTIC_PROCESS_SUPPORTED
     std::array<char, 8> bytes;
     transfer(STDIN_FILENO, bytes.data(), bytes.size(), false);
     uint64_t length = lengthOf(bytes);
     if (length > maxBytes || length > std::string().max_size())
         throw std::runtime_error("Diagnostic request exceeds limit");
-    std::string input(size_t(length), '\0');
-    transfer(STDIN_FILENO, input.data(), input.size(), false);
-    return input;
+    unread = size_t(length);
+    setg(buffer.data(), buffer.data(), buffer.data());
 #else
     (void)maxBytes;
     unsupported();
 #endif
 }
+
+size_t DiagnosticRequestBuffer::bytesRemaining() const {
+    return unread + size_t(egptr() - gptr());
+}
+
+DiagnosticRequestBuffer::int_type DiagnosticRequestBuffer::underflow() {
+#ifdef DIAGNOSTIC_PROCESS_SUPPORTED
+    if (gptr() != egptr())
+        return traits_type::to_int_type(*gptr());
+    if (!unread)
+        return traits_type::eof();
+    const size_t size = std::min(unread, buffer.size());
+    transfer(STDIN_FILENO, buffer.data(), size, false);
+    unread -= size;
+    setg(buffer.data(), buffer.data(), buffer.data() + size);
+    return traits_type::to_int_type(*gptr());
+#else
+    unsupported();
+#endif
+}
+
+std::streamsize DiagnosticRequestBuffer::xsgetn(char* destination, std::streamsize count) {
+#ifdef DIAGNOSTIC_PROCESS_SUPPORTED
+    if (count <= 0 || uint64_t(count) > bytesRemaining())
+        return 0;
+    const auto buffered = std::min(count, std::streamsize(egptr() - gptr()));
+    if (buffered) {
+        std::memcpy(destination, gptr(), size_t(buffered));
+        gbump(int(buffered));
+    }
+    const auto rest = count - buffered;
+    if (rest < std::streamsize(buffer.size()))
+        return buffered + std::streambuf::xsgetn(destination + buffered, rest);
+    // Large file payloads go straight into their decoder-owned storage.
+    transfer(STDIN_FILENO, destination + buffered, size_t(rest), false);
+    unread -= size_t(rest);
+    return count;
+#else
+    (void)destination;
+    (void)count;
+    unsupported();
+#endif
+}
+
 void writeDiagnosticResponse(const std::string& bytes, uint64_t maxBytes) {
 #ifdef DIAGNOSTIC_PROCESS_SUPPORTED
     if (bytes.size() > maxBytes)

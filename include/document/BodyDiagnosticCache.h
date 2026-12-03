@@ -6,6 +6,8 @@
 #include "document/NativeDiagnosticSnapshot.h"
 #include <array>
 #include <map>
+#include <span>
+#include <stdexcept>
 #include <unordered_set>
 
 #include "slang/ast/Compilation.h"
@@ -13,8 +15,8 @@
 namespace server {
 using NativeReferenceUsage = slang::ast::Compilation::ReferenceUsageMap;
 
-// A completed native pass captured before synchronizing any edited text. Values
-// are copied while current; the one original compilation owns all referenced symbols.
+// A completed native pass captured before synchronizing any edited text.
+// The original compilation owns the semantic diagnostics and all referenced symbols.
 struct BodyDiagnosticBaseline {
     explicit BodyDiagnosticBaseline(const URI& target) : uri(target) {}
     // Captured before text synchronization; completed only by cancellable background work.
@@ -34,7 +36,10 @@ struct BodyDiagnosticBaseline {
     std::vector<const slang::ast::SubroutineSymbol*> originals;
     std::unordered_set<const slang::syntax::SyntaxNode*> independentReceiverReads;
     std::unordered_set<const slang::syntax::SyntaxNode*> independentCalleeReads;
-    std::array<slang::Diagnostics, 3> diagnostics;
+    slang::Diagnostics parseDiagnostics;
+    // The finalized semantic list is held by retainedAnalysis.compilation().
+    std::span<const slang::Diagnostic> semanticDiagnostics;
+    slang::Diagnostics driverDiagnostics;
     std::shared_ptr<const struct NativeDiagnosticSnapshot> publication;
     // Analysis views are available only through retainedAnalysis above.
     std::vector<const slang::analysis::AnalyzedProcedure*> timingCallers;
@@ -45,13 +50,18 @@ struct BodyDiagnosticBaseline {
 /// One complete native diagnostic baseline, never a chain of edited owners.
 class BodyDiagnosticCache {
 public:
+    struct UncoveredOpenDocument : std::runtime_error {
+        UncoveredOpenDocument()
+            : std::runtime_error("open document outside full-design diagnostic coverage") {}
+    };
+    enum class CaptureMode { Diagnostics, DeferredDiagnostics, QueryContext };
     static std::shared_ptr<const BodyDiagnosticBaseline> capture(ServerDriver&, const URI&,
                                                                  size_t begin, size_t end,
                                                                  const lsp::RequestContext&,
-                                                                 bool deferPreparation = false);
+                                                                 CaptureMode = CaptureMode::Diagnostics);
     static std::shared_ptr<const BodyDiagnosticBaseline> completeCapture(
         ServerDriver&, std::shared_ptr<const BodyDiagnosticBaseline>,
-        const lsp::RequestContext&);
+        const lsp::RequestContext&, CaptureMode = CaptureMode::Diagnostics);
     BodyDiagnosticCache(ServerDriver&, const URI&, size_t begin, size_t end,
                         const std::shared_ptr<slang::syntax::SyntaxTree>&, bool lineSensitive,
                         const lsp::RequestContext&,

@@ -195,6 +195,37 @@ module top;
     CHECK(context->kind == syntax::SyntaxKind::ContinuousAssign);
 }
 
+TEST_CASE("SyntaxIndexer retains editor trivia across unrelated design declarations",
+          "[syntax-indexer][macro-hover]") {
+    using namespace slang;
+    SourceManager sm;
+    const auto target = sm.assignText("editor.sv", R"(
+`define ITEM logic source_value;
+package editor_pkg;
+    `ITEM
+endpackage
+`ifdef NEVER_SET
+    logic disabled_tail;
+`endif
+)");
+    const auto next = sm.assignText("unrelated.sv", "module unrelated; int other; endmodule\n");
+    auto tree = syntax::SyntaxTree::fromBuffers(std::vector{target, next}, sm);
+    REQUIRE(tree->diagnostics().empty());
+
+    server::SyntaxIndexer indexer(*tree, target.id);
+    REQUIRE(indexer.disabledRegions.size() == 1);
+    CHECK(sm.getSourceText(indexer.disabledRegions.front()).find("disabled_tail") !=
+          std::string_view::npos);
+    CHECK(server::SyntaxIndexer::collectInactiveRegions(*tree, target.id) ==
+          indexer.disabledRegions);
+    CHECK(std::ranges::any_of(indexer.macroExpansions, [](const auto& item) {
+        return item.second.getText().find("source_value") != std::string::npos;
+    }));
+    CHECK(std::ranges::none_of(indexer.collected, [](const auto* token) {
+        return token->valueText() == "other";
+    }));
+}
+
 TEST_CASE("InactiveRegions_MacroInDisabledBranch") {
     using namespace slang;
 
@@ -242,6 +273,13 @@ TEST_CASE("InactiveRegions_CommentsAndWhitespace") {
                 "// preceding comment\n" + std::string(prefix) + std::string(body) + "`endif\n",
                 sm);
             server::SyntaxIndexer indexer(*tree, tree->getSourceBufferIds().front());
+            const auto regionsOnly = server::SyntaxIndexer::collectInactiveRegions(
+                *tree, tree->getSourceBufferIds().front());
+            REQUIRE(regionsOnly.size() == indexer.disabledRegions.size());
+            if (!regionsOnly.empty()) {
+                CHECK(regionsOnly.front().start() == indexer.disabledRegions.front().start());
+                CHECK(regionsOnly.front().end() == indexer.disabledRegions.front().end());
+            }
 
             if (body.empty()) {
                 CHECK(indexer.disabledRegions.empty());
@@ -341,4 +379,80 @@ endmodule
     }
 
     golden.record(regions);
+}
+
+TEST_CASE("Sequential diagnostic fallback resolves inactive regions with the same analysis",
+          "[background][lifecycle]") {
+    struct Harness : ServerHarness {
+        using SlangServer::runBackgroundWork;
+    } server;
+    server.client.capabilities.inactiveRegionsSupported = true;
+    const std::string branches =
+        "module top;\n`ifdef SELECT\n    int selected;\n`else\n    int other;\n`endif\n"
+        "    missing_type value;\nendmodule\n";
+    auto doc = server.openFile("inactive_fallback.sv", branches);
+    const auto initial = server.client.getInactiveRegions(doc.m_uri);
+    REQUIRE_FALSE(initial.empty());
+    // Direct design targets decline isolated diagnostics before using the worker.
+    server.enableIsolatedDiagnostics("/unused-diagnostic-worker");
+    const std::string edited = "`define SELECT\n" + branches;
+    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+        .textDocument = {.version = 2, .uri = doc.m_uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = edited}}});
+    size_t resolutions = 0;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        resolutions += phase == "before owner resolution" ||
+                       phase == "before cached owner resolution";
+    });
+    server.runBackgroundWork(ctx);
+    CHECK(resolutions == 1);
+    CHECK(server.client.diagnosticVersions.at(doc.m_uri) == 2);
+    CHECK(doc.doc->textMatches(edited));
+    REQUIRE(std::ranges::any_of(doc.getDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.message.find("missing_type") != std::string::npos;
+    }));
+    const auto regions = server.client.getInactiveRegions(doc.m_uri);
+    REQUIRE_FALSE(regions.empty());
+    CHECK(regions != initial);
+    CHECK(regions == doc.getInactiveRegions());
+}
+
+TEST_CASE("Configured full diagnostics publish inactive regions without building query indexes",
+          "[background][lifecycle]") {
+    ServerHarness server("background_build");
+    server.client.capabilities.inactiveRegionsSupported = true;
+    auto child = server.openFile("submodule.sv");
+    REQUIRE(server.m_driver->comp);
+    auto previous = child.doc->getText();
+    previous.remove_suffix(1);
+    std::string edited(previous);
+    edited.insert(edited.find("endmodule"), "`ifdef DEFAULT_WIDTH\n    logic active_branch;\n"
+                                          "`else\n    logic inactive_branch;\n`endif\n");
+    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+        .textDocument = {.version = 2, .uri = child.m_uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{.text = edited}}});
+    size_t queryIndexes = 0, syntaxPasses = 0;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        queryIndexes += phase == "before analysis construction";
+        syntaxPasses += phase == "after collecting syntax-only inactive regions";
+    });
+    server.m_driver->runPendingDiagnostics(ctx);
+    CHECK(queryIndexes == 0);
+    CHECK(syntaxPasses == 1);
+    CHECK_FALSE(child.doc->hasAnalysis());
+    CHECK(child.doc->textMatches(edited));
+    CHECK(server.client.diagnosticVersions.at(child.m_uri) == 2);
+    CHECK(std::ranges::any_of(child.getDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.message.find("instance width differs") != std::string::npos;
+    }));
+
+    const auto actual = server.client.getInactiveRegions(child.m_uri);
+    REQUIRE_FALSE(actual.empty());
+    std::vector<lsp::Range> expected;
+    auto analysis = child.doc->getAnalysis();
+    for (const auto& range : analysis->syntaxes.disabledRegions)
+        expected.push_back(toRange(range, server.sourceManager()));
+    CHECK(actual == expected);
 }

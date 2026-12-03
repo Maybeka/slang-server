@@ -3,6 +3,7 @@
 
 #include "utils/GoldenTest.h"
 #include "utils/ServerHarness.h"
+#include "document/ShallowAnalysis.h"
 #include <catch2/generators/catch_generators.hpp>
 #include <cstdlib>
 #include <fstream>
@@ -13,8 +14,10 @@
 #include "slang/ast/symbols/InstanceSymbols.h"
 #include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/ast/types/TypePrinter.h"
+#include "slang/diagnostics/AnalysisDiags.h"
 #include "slang/diagnostics/CompilationDiags.h"
 #include "slang/diagnostics/ExpressionsDiags.h"
+#include "slang/diagnostics/GeneralDiags.h"
 #include "slang/diagnostics/LookupDiags.h"
 #include "slang/diagnostics/SysFuncsDiags.h"
 
@@ -50,6 +53,92 @@ endmodule
     golden.record(doc.getDiagnostics());
 }
 
+TEST_CASE("Diagnostic code details survive repeated reports and severity changes",
+          "[diagnostic-delta]") {
+    slang::SourceManager sources;
+    ClientHarness client;
+    auto diagnostics = std::make_shared<server::ServerDiagClient>(sources, client);
+    diagnostics->disableDestructorPublication();
+    const auto buffer = sources.assignText("/tmp/slang-warning-details.sv", "first second\n");
+    const auto uri = URI::fromFile(sources.getFullPath(buffer.id));
+    slang::DiagnosticEngine engine(sources);
+    engine.addClient(diagnostics);
+    const auto code = slang::diag::UnusedVariable;
+    auto update = diagnostics->beginUpdate();
+    {
+        engine.setSeverity(code, slang::DiagnosticSeverity::Warning);
+        slang::Diagnostic first(code, {buffer.id, 0});
+        first << std::string_view("first");
+        engine.issue(first);
+    }
+    {
+        engine.setSeverity(code, slang::DiagnosticSeverity::Error);
+        slang::Diagnostic second(code, {buffer.id, 6});
+        second << std::string_view("second");
+        engine.issue(second);
+    }
+    update.commit();
+    const auto& values = diagnostics->renderedDiagnostics().at(uri);
+    REQUIRE(values.size() == 2);
+    CHECK(values[0].severity == lsp::DiagnosticSeverity::Warning);
+    CHECK(values[1].severity == lsp::DiagnosticSeverity::Error);
+    CHECK(values[0].range.start != values[1].range.start);
+    for (const auto& value : values) {
+        REQUIRE(value.code);
+        CHECK(rfl::json::write(*value.code) == "\"unused-variable\"");
+        REQUIRE(value.codeDescription);
+        CHECK(value.codeDescription->href ==
+              URI::fromWeb("sv-lang.com/warning-ref.html#unused-variable"));
+        REQUIRE(value.tags);
+        CHECK(*value.tags == std::vector{lsp::DiagnosticTag::Unnecessary});
+    }
+}
+
+TEST_CASE("Private diagnostic macro notes use the reporting source manager",
+          "[diagnostic-source-manager]") {
+    slang::SourceManager editorSources;
+    ClientHarness client;
+    auto diagnostics = std::make_shared<server::ServerDiagClient>(editorSources, client);
+    diagnostics->disableDestructorPublication();
+    slang::DiagnosticEngine editorEngine(editorSources);
+    editorEngine.addClient(diagnostics);
+
+    const auto editorFile = editorSources.assignText("/tmp/editor-macro-use.sv", "`MACRO\n");
+    const auto editorHeader = editorSources.assignText("/tmp/editor-macro-header.svh", "missing\n");
+    const slang::SourceLocation editorUse(editorFile.id, 0);
+    const auto editorExpansion = editorSources.createExpansionLoc(
+        {editorHeader.id, 0}, {editorUse, editorUse + 6}, "MACRO");
+
+    slang::SourceManager modelSources;
+    const auto modelHeader = modelSources.assignText("/tmp/model-macro-header.svh", "missing\n");
+    const auto modelFile = modelSources.assignText("/tmp/model-macro-use.sv", "`MACRO\n");
+    const slang::SourceLocation modelUse(modelFile.id, 0);
+    const auto modelExpansion = modelSources.createExpansionLoc(
+        {modelHeader.id, 0}, {modelUse, modelUse + 6}, "MACRO");
+    REQUIRE(modelExpansion == editorExpansion);
+
+    struct Forwarder : slang::DiagnosticClient {
+        explicit Forwarder(server::ServerDiagClient& diagnostics) : diagnostics(diagnostics) {}
+        void report(const slang::ReportedDiagnostic& diagnostic) override {
+            diagnostics.reportWithEngine(diagnostic, *engine);
+        }
+        server::ServerDiagClient& diagnostics;
+    };
+    slang::DiagnosticEngine modelEngine(modelSources);
+    modelEngine.addClient(std::make_shared<Forwarder>(*diagnostics));
+    slang::Diagnostic diagnostic(slang::diag::UndeclaredIdentifier, modelExpansion);
+    diagnostic << std::string_view("missing");
+    modelEngine.issue(diagnostic);
+
+    const auto modelUri = URI::fromFile(modelSources.getFullPath(modelFile.id));
+    const auto& published = diagnostics->renderedDiagnostics().at(modelUri).values();
+    REQUIRE(published.size() == 1);
+    REQUIRE(published.front().relatedInformation);
+    const auto& notes = *published.front().relatedInformation;
+    REQUIRE(notes.size() == 1);
+    CHECK(notes.front().location.uri == URI::fromFile(modelSources.getFullPath(modelHeader.id)));
+}
+
 TEST_CASE("MacroNoteSourceLocations") {
     ServerHarness server;
 
@@ -72,10 +161,29 @@ TEST_CASE("Macro diagnostic notes link physical definitions but not generated co
     // predefinition need not keep its generated buffer's internal path.
     const bool generated = GENERATE(false, true);
     const bool replayed = GENERATE(false, true);
+    const bool captureAliased = GENERATE(false, true);
+    const bool ranged = GENERATE(false, true);
     slang::SourceManager sources;
     ClientHarness client;
     auto diagnostics = std::make_shared<server::ServerDiagClient>(sources, client);
     diagnostics->disableDestructorPublication();
+    const auto userUri = URI::fromFile("/tmp/slang-macro-user.sv");
+    const auto definitionUri = URI::fromFile("/tmp/slang-macro-definition.svh");
+    const auto userAlias = URI::fromFile("/tmp/slang-macro-user-alias.sv");
+    const auto definitionAlias = URI::fromFile("/tmp/slang-macro-definition-alias.svh");
+    std::optional<lsp::Diagnostic> physical;
+    if (captureAliased) {
+        diagnostics->setUriResolver([&](const URI& uri) {
+            if (uri == userUri)
+                return userAlias;
+            return uri == definitionUri ? definitionAlias : uri;
+        });
+        diagnostics->exchangePhysicalReportObserver([&](const URI& uri, lsp::Diagnostic value) {
+            CHECK(uri == userUri);
+            CHECK(diagnostics->renderedDiagnostics().contains(userAlias));
+            physical = std::move(value);
+        });
+    }
     slang::DiagnosticEngine engine(sources);
     engine.addClient(diagnostics);
     auto user = sources.assignText("/tmp/slang-macro-user.sv", "`PATH\n");
@@ -87,9 +195,11 @@ TEST_CASE("Macro diagnostic notes link physical definitions but not generated co
         {definition.id, 0}, {{user.id, 0}, {user.id, 5}}, "PATH");
     slang::Diagnostic raw(slang::diag::UndeclaredIdentifier, expansion);
     raw << std::string_view("missing");
+    if (ranged)
+        raw << slang::SourceRange(expansion, expansion + 3);
     engine.issue(raw);
     diagnostics->pushDiags();
-    auto values = client.getDiagnostics(URI::fromFile("/tmp/slang-macro-user.sv"));
+    auto values = client.getDiagnostics(captureAliased ? userAlias : userUri);
     REQUIRE(values.size() == 1);
     CHECK(values.front().severity == lsp::DiagnosticSeverity::Error);
     CHECK(values.front().message.find("missing") != std::string::npos);
@@ -99,7 +209,20 @@ TEST_CASE("Macro diagnostic notes link physical definitions but not generated co
         REQUIRE(values.front().relatedInformation);
         REQUIRE(values.front().relatedInformation->size() == 1);
         CHECK(values.front().relatedInformation->front().location.uri ==
-              URI::fromFile("/tmp/slang-macro-definition.svh"));
+              (captureAliased ? definitionAlias : definitionUri));
+    }
+    if (captureAliased) {
+        REQUIRE(physical);
+        CHECK(physical->message == values.front().message);
+        if (generated)
+            CHECK_FALSE(physical->relatedInformation);
+        else {
+            REQUIRE(physical->relatedInformation);
+            REQUIRE(physical->relatedInformation->size() == 1);
+            CHECK(physical->relatedInformation->front().location.uri == definitionUri);
+            CHECK(physical->relatedInformation->front().location.range ==
+                  values.front().relatedInformation->front().location.range);
+        }
     }
 }
 
@@ -500,6 +623,9 @@ endmodule
     auto diags = doc.getDiagnostics();
     // Should have some diagnostics from the shallow compilation
     CHECK(!diags.empty());
+    auto analysis = doc.doc->getAnalysis();
+    const auto& driverDiags = analysis->getAnalysisDiags();
+    CHECK(&analysis->getAnalysisDiags() == &driverDiags);
 }
 
 TEST_CASE("ShallowIncludesIfacePackages") {
@@ -740,41 +866,272 @@ endmodule
 
 TEST_CASE("Full design save retires deferred shallow diagnostics", "[background][lifecycle]") {
     ServerHarness server("background_build");
+    server.client.capabilities.inactiveRegionsSupported = false;
     auto child = server.openFile("submodule.sv");
+    auto sibling = server.openFile("submodule_two.sv");
     auto hasInstanceDiag = [&] {
         return std::ranges::any_of(child.getDiagnostics(), [](const auto& diagnostic) {
             return diagnostic.message.find("instance width differs") != std::string::npos;
         });
     };
     REQUIRE(hasInstanceDiag());
-    auto text = child.doc->getText();
-    std::string changed(text.data(), text.size() - 1);
-    changed += "\n";
-    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
-        .textDocument = {.version = 2, .uri = child.doc->getURI()},
-        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{changed}}});
+    for (const auto& document : {child.doc, sibling.doc}) {
+        auto text = document->getText();
+        std::string changed(text.data(), text.size() - 1);
+        changed += "\n";
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = 2, .uri = document->getURI()},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{changed}}});
+    }
     REQUIRE(server.m_driver->hasPendingDiagnostics());
     server.onDocDidSave(lsp::DidSaveTextDocumentParams{.textDocument = {child.doc->getURI()}});
     REQUIRE(hasInstanceDiag());
-    server.m_driver->runPendingDiagnostics();
+    size_t sourceScans = 0;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before full-design source coverage")
+            ++sourceScans;
+    });
+    const auto publications = server.client.diagnosticPublications.size();
+    server.m_driver->runPendingDiagnostics(ctx);
+    // The batch index is used only when multiple document jobs are pending.
+    CHECK(sourceScans == 1);
+    CHECK(server.client.diagnosticPublications.size() == publications);
     CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
     CHECK(hasInstanceDiag());
+    CHECK(server.client.diagnosticVersions.at(child.doc->getURI()) == 2);
+    CHECK(server.client.diagnosticVersions.at(sibling.doc->getURI()) == 2);
+    CHECK(std::ranges::any_of(sibling.getDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.message.find("instance width differs") != std::string::npos;
+    }));
+
+    auto& compilation = *server.m_driver->comp;
+    auto savedModel = compilation.createActiveDesignContext({}).retainCompilation();
+    const auto beforeUnchangedSave = server.client.diagnosticPublications.size();
+    server.onDocDidSave(lsp::DidSaveTextDocumentParams{.textDocument = {child.doc->getURI()}});
+    CHECK(compilation.createActiveDesignContext({}).retainCompilation() == savedModel);
+    REQUIRE(server.client.diagnosticPublications.size() == beforeUnchangedSave + 1);
+    CHECK(server.client.diagnosticPublications.back() == child.doc->getURI());
+    CHECK(hasInstanceDiag());
+    CHECK(server.client.diagnosticVersions.at(child.doc->getURI()) == 2);
+    CHECK(server.client.diagnosticVersions.at(sibling.doc->getURI()) == 2);
+
+    auto& sources = server.m_driver->sm;
+    const auto childPath = sources.getFullPath(child.doc->getBuffer());
+    server::ServerCompilation::DiagnosticSourceCoverage coverage;
+    REQUIRE(compilation.containsCurrentSource(childPath, coverage, {}));
+    REQUIRE(compilation.containsCurrentSource(childPath));
+    auto oldText = sibling.doc->getText();
+    slang::SmallVector<char> replacement(oldText.begin(), oldText.end());
+    REQUIRE(replacement.back() == '\0');
+    replacement.insert(replacement.end() - 1, '\n');
+    sources.replaceBuffer(sibling.doc->getBuffer(), std::move(replacement));
+    // A lower-level source replacement can precede model invalidation.
+    REQUIRE(compilation.hasCurrentModel());
+    const auto scansBeforeStale = sourceScans;
+    CHECK_FALSE(compilation.containsCurrentSource(childPath, coverage, ctx));
+    CHECK_FALSE(compilation.containsCurrentSource(
+        sources.getFullPath(sibling.doc->getBuffer()), coverage, ctx));
+    CHECK(sourceScans == scansBeforeStale + 1);
+    CHECK_FALSE(compilation.containsCurrentSource(childPath));
+
+    server.onDocDidSave(lsp::DidSaveTextDocumentParams{.textDocument = {child.doc->getURI()}});
+    CHECK(compilation.createActiveDesignContext({}).retainCompilation() != savedModel);
+    CHECK(compilation.containsCurrentSource(childPath, coverage, ctx));
+    CHECK(sourceScans == scansBeforeStale + 2);
 }
 
 TEST_CASE("Full save coverage excludes pending non-build documents", "[background][lifecycle]") {
-    ServerHarness server("background_build");
+    struct Harness : ServerHarness {
+        using ServerHarness::ServerHarness;
+        using SlangServer::m_diagnosticProcess;
+        using SlangServer::runBackgroundWork;
+    };
+    Harness server("background_build");
+    REQUIRE(server.m_driver->comp);
+    server.enableIsolatedDiagnostics("/unused-diagnostic-worker");
     auto child = server.openFile("submodule.sv");
     auto extra = server.openFile("not_in_build.sv", "module extra; int value; endmodule\n");
+    auto second = server.openFile("also_not_in_build.sv", "module another; int value; endmodule\n");
+    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+        .textDocument = {.version = 2, .uri = second.doc->getURI()},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+            "module another; another_missing_type value; endmodule\n"}}});
     server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
         .textDocument = {.version = 2, .uri = extra.doc->getURI()},
         .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
             "module extra; latest_missing_type value; endmodule\n"}}});
     server.onDocDidSave(lsp::DidSaveTextDocumentParams{.textDocument = {child.doc->getURI()}});
-    server.m_driver->runPendingDiagnostics();
+    size_t syntaxScans = 0;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before indexing full-design syntax sources")
+            ++syntaxScans;
+    });
+    server.runBackgroundWork(ctx);
+    CHECK_FALSE(server.m_diagnosticProcess);
+    CHECK(syntaxScans == 1);
     CHECK(std::ranges::any_of(extra.getDiagnostics(), [](const auto& diagnostic) {
         return diagnostic.message.find("latest_missing_type") != std::string::npos;
     }));
     CHECK(server.client.diagnosticVersions.at(extra.doc->getURI()) == 2);
+    CHECK(std::ranges::any_of(second.getDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.message.find("another_missing_type") != std::string::npos;
+    }));
+    CHECK(server.client.diagnosticVersions.at(second.doc->getURI()) == 2);
+}
+
+TEST_CASE("Direct design diagnostic fallback resolves the edited graph once",
+          "[background][lifecycle]") {
+    struct Harness : ServerHarness {
+        using ServerHarness::ServerHarness;
+        using SlangServer::m_diagnosticProcess;
+        using SlangServer::runBackgroundWork;
+    };
+    Harness server;
+    REQUIRE_FALSE(server.m_driver->comp);
+    server.client.capabilities.inactiveRegionsSupported = false;
+    const std::string_view route = GENERATE("native", "fallback", "discard-graph");
+    CAPTURE(route);
+    if (route == "fallback")
+        server.enableIsolatedDiagnostics("/unused-diagnostic-worker");
+    auto module = server.openFile("snapshot_fallback_module.sv",
+                                  "module direct; int value; endmodule\n");
+    const auto& uri = module.doc->getURI();
+    auto edit = [&](int version, const std::string& text) {
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = version, .uri = uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{text}}});
+    };
+    int version = 2;
+    std::string text = "module direct; missing_type value; endmodule\n";
+    edit(version, text);
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+    if (GENERATE(false, true)) {
+        lsp::RequestContext cancelled("background/diagnostics", std::nullopt);
+        cancelled.setCheckpointObserverForTesting([&](std::string_view phase) {
+            if (phase == "before analysis construction")
+                cancelled.cancel();
+        });
+        const auto publications = server.client.diagnosticPublications.size();
+        CHECK_THROWS_AS(server.runBackgroundWork(cancelled), lsp::RequestCancelled);
+        CHECK(server.client.diagnosticPublications.size() == publications);
+        text = "module direct; latest_missing_type value; endmodule\n";
+        edit(++version, text);
+    }
+    size_t resolutions = 0;
+    size_t copiedOptions = 0;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view checkpoint) {
+        if (checkpoint == "before owner resolution")
+            ++resolutions;
+        else if (checkpoint == "before copying isolated diagnostic options")
+            ++copiedOptions;
+    });
+    if (route == "discard-graph") {
+        // Replay the old handoff: snapshot capture rejects the target and
+        // sequential diagnostics independently resolves the same editor text.
+        CHECK_THROWS_WITH(server.m_driver->captureDiagnosticSnapshot(ctx),
+                          "isolated diagnostics do not support direct design targets");
+        server.m_driver->runPendingDiagnostics(ctx);
+    }
+    else
+        server.runBackgroundWork(ctx);
+    CHECK(resolutions == (route == "discard-graph" ? 2 : 1));
+    CHECK(copiedOptions == 0);
+    CHECK_FALSE(server.m_diagnosticProcess);
+    CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
+    CHECK(module.doc->textMatches(text));
+    REQUIRE(server.client.diagnosticVersions.contains(uri));
+    CHECK(server.client.diagnosticVersions.at(uri) == version);
+    REQUIRE(module.getDiagnostics().size() == 1);
+    CHECK(module.getDiagnostics().front().message.find(
+              version == 2 ? "'missing_type'" : "'latest_missing_type'") != std::string::npos);
+}
+
+TEST_CASE("Late isolated diagnostic rejection hands off the first pending graph",
+          "[background][lifecycle]") {
+    struct Harness : ServerHarness {
+        using ServerHarness::m_diagnosticProcess;
+        using ServerHarness::runBackgroundWork;
+    };
+    const bool superseded = GENERATE(false, true);
+    Harness server;
+    server.client.capabilities.inactiveRegionsSupported = false;
+    server.enableIsolatedDiagnostics("/unused-diagnostic-worker");
+    auto document = server.openFile("snapshot_late_refusal.sv",
+                                    "class item; int value; endclass\n");
+    const auto uri = document.m_uri;
+    const auto edit = [&](int version, std::string text) {
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = version, .uri = uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{std::move(text)}}});
+    };
+    edit(2, "class item; first_snapshot_type value; endclass\n");
+
+    size_t resolutions = 0;
+    bool refused = false;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before owner resolution")
+            ++resolutions;
+        if (phase == "after capturing diagnostic snapshot") {
+            refused = true;
+            if (superseded)
+                edit(3, "class item; latest_snapshot_type value; endclass\n");
+            throw std::runtime_error("synthetic rejection after snapshot capture");
+        }
+    });
+    server.runBackgroundWork(ctx);
+    REQUIRE(refused);
+    CHECK_FALSE(server.m_diagnosticProcess);
+    CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
+    CHECK(resolutions == (superseded ? 2 : 1));
+    CHECK(server.client.diagnosticVersions.at(uri) == (superseded ? 3 : 2));
+    REQUIRE(document.getDiagnostics().size() == 1);
+    CHECK(document.getDiagnostics().front().message.find(
+              superseded ? "latest_snapshot_type" : "first_snapshot_type") != std::string::npos);
+}
+
+TEST_CASE("Diagnostic fallback checks the newest pending direct-design target first",
+          "[background][lifecycle]") {
+    const bool closeNewest = GENERATE(false, true);
+    struct Harness : ServerHarness {
+        using ServerHarness::ServerHarness;
+        using SlangServer::runBackgroundWork;
+    };
+    Harness server;
+    server.client.capabilities.inactiveRegionsSupported = false;
+    server.enableIsolatedDiagnostics("/unused-diagnostic-worker");
+    auto older = server.openFile("a_pending_direct.sv", "module first; endmodule\n");
+    auto newest = server.openFile("z_pending_direct.sv", "module second; endmodule\n");
+    server.SlangServer::onDocDidChange({.textDocument = {.version = 2, .uri = older.m_uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+            "module first; first_missing signal; endmodule\n"}}});
+    server.SlangServer::onDocDidChange({.textDocument = {.version = 3, .uri = newest.m_uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+            "module second; second_missing signal; endmodule\n"}}});
+    if (closeNewest) {
+        auto closed = server.openFile("closed_pending_direct.sv", "module closed; endmodule\n");
+        server.SlangServer::onDocDidChange({.textDocument = {.version = 4, .uri = closed.m_uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+                "module closed; closed_missing signal; endmodule\n"}}});
+        server.m_driver->closeDocument(closed.m_uri);
+    }
+    size_t resolutions = 0;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        resolutions += phase == "before owner resolution";
+    });
+    server.runBackgroundWork(ctx);
+    CHECK(resolutions == 2);
+    CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
+    CHECK(server.client.diagnosticVersions.at(older.m_uri) == 2);
+    CHECK(server.client.diagnosticVersions.at(newest.m_uri) == 3);
+    REQUIRE(older.getDiagnostics().size() == 1);
+    REQUIRE(newest.getDiagnostics().size() == 1);
+    CHECK(older.getDiagnostics().front().message.find("first_missing") != std::string::npos);
+    CHECK(newest.getDiagnostics().front().message.find("second_missing") != std::string::npos);
 }
 
 TEST_CASE("Saved full diagnostics lose coverage when a sibling buffer changes",
@@ -805,6 +1162,175 @@ TEST_CASE("Saved full diagnostics lose coverage when a sibling buffer changes",
     CHECK(std::ranges::any_of(child.getDiagnostics(), [](const auto& diagnostic) {
         return diagnostic.message.find("invalid_width_token") != std::string::npos;
     }));
+}
+
+TEST_CASE("Full diagnostic fallback binds the configured syntax used for routing",
+          "[background][lifecycle][native-unit]") {
+    ServerHarness server("background_build");
+    server.client.capabilities.inactiveRegionsSupported = false;
+    const bool invalidateAfterRefresh = GENERATE(false, true);
+    const bool multipleTargets = GENERATE(false, true);
+    auto child = server.openFile("submodule.sv");
+    auto sibling = server.openFile("submodule_two.sv");
+    auto& sources = server.m_driver->sm;
+    auto header = sources.readSource(sources.getFullPath(child.doc->getBuffer()).parent_path() /
+                                     "defs.svh");
+    REQUIRE(header);
+    auto text = std::string(child.doc->getText());
+    text.insert(text.find("endmodule"), "fallback_missing_type added;\n");
+    text.pop_back(); // The LSP change omits the source buffer terminator.
+    std::optional<URI> parentUri;
+    if (multipleTargets) {
+        auto parent = server.openFile("parent.sv");
+        parentUri = parent.m_uri;
+        auto parentText = std::string(parent.doc->getText());
+        parentText.back() = '\n';
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = 4, .uri = parent.m_uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{parentText}}});
+        auto siblingText = std::string(sibling.doc->getText());
+        siblingText.back() = '\n';
+        server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+            .textDocument = {.version = 3, .uri = sibling.m_uri},
+            .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{siblingText}}});
+    }
+    server.SlangServer::onDocDidChange(lsp::DidChangeTextDocumentParams{
+        .textDocument = {.version = 2, .uri = child.m_uri},
+        .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{text}}});
+    REQUIRE_FALSE(server.m_driver->comp->hasCurrentModel());
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+
+    size_t routed = 0;
+    size_t repeatedReads = 0;
+    size_t indexed = 0;
+    size_t publicationSourceScans = 0;
+    size_t coverageScans = 0;
+    bool refreshed = false;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "after configured syntax parsing" && !refreshed) {
+            refreshed = true;
+            if (invalidateAfterRefresh) {
+                constexpr char latest[] = "`define DEFAULT_WIDTH fallback_latest_width\n";
+                slang::SmallVector<char> replacement(std::begin(latest), std::end(latest));
+                sources.replaceBuffer(header->id, std::move(replacement));
+            }
+        }
+        else if (phase == "during full-model module indexing")
+            ++indexed;
+        else if (phase == "during full-design syntax discovery" && !indexed)
+            ++routed;
+        else if (phase == "before native compilation-unit syntax lookup" && refreshed)
+            ++repeatedReads;
+        else if (phase == "before scanning full-design diagnostic sources")
+            ++publicationSourceScans;
+        else if (phase == "before full-design source coverage")
+            ++coverageScans;
+    });
+    server.m_driver->runPendingDiagnostics(ctx);
+    CHECK(refreshed);
+    CHECK(indexed > 1);
+    CHECK(publicationSourceScans == (multipleTargets ? 0 : 1));
+    CHECK(coverageScans == 0);
+    if (invalidateAfterRefresh) {
+        CHECK(repeatedReads == indexed);
+        CHECK(std::ranges::any_of(child.getDiagnostics(), [](const auto& diagnostic) {
+            return diagnostic.message.find("fallback_latest_width") != std::string::npos;
+        }));
+    }
+    else {
+        CHECK(routed == indexed);
+        CHECK(repeatedReads == 0);
+        CHECK(std::ranges::any_of(sibling.getDiagnostics(), [](const auto& diagnostic) {
+            return diagnostic.message.find("instance width differs") != std::string::npos;
+        }));
+    }
+    CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
+    CHECK(child.doc->textMatches(text));
+    CHECK(server.client.diagnosticVersions.at(child.m_uri) == 2);
+    if (multipleTargets) {
+        CHECK(server.client.diagnosticVersions.at(sibling.m_uri) == 3);
+        CHECK(server.client.diagnosticVersions.at(*parentUri) == 4);
+    }
+    CHECK(std::ranges::any_of(child.getDiagnostics(), [](const auto& diagnostic) {
+        return diagnostic.message.find("fallback_missing_type") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Full diagnostics cannot publish a newer editor version from an older model",
+          "[background][lifecycle][native-unit]") {
+    ServerHarness server("background_build");
+    auto child = server.openFile("submodule.sv");
+    auto& driver = *server.m_driver;
+    const auto original = std::string(child.doc->getText().data(), child.doc->getText().size() - 1);
+    auto edit = [&](int version, std::string_view type) {
+        auto text = original;
+        text.insert(text.find("endmodule"), std::string(type) + " added;\n");
+        driver.onDocDidChange({.textDocument = {.version = version, .uri = child.m_uri},
+                               .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{
+                                   std::move(text)}}});
+    };
+    edit(2, "stale_full_diagnostic_type");
+    server.client.diagnosticPublications.clear();
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    bool changed = false;
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before scanning full-design diagnostic sources" && !changed) {
+            changed = true;
+            edit(3, "latest_full_diagnostic_type");
+        }
+    });
+    CHECK_THROWS_AS(driver.runPendingDiagnostics(ctx), lsp::RequestCancelled);
+    REQUIRE(changed);
+    CHECK(server.client.diagnosticPublications.empty());
+    REQUIRE(driver.hasPendingDiagnostics());
+
+    driver.runPendingDiagnostics();
+    CHECK_FALSE(driver.hasPendingDiagnostics());
+    CHECK(server.client.diagnosticVersions.at(child.m_uri) == 3);
+    const auto diagnostics = child.getDiagnostics();
+    CHECK(std::ranges::any_of(diagnostics, [](const auto& diagnostic) {
+        return diagnostic.message.find("latest_full_diagnostic_type") != std::string::npos;
+    }));
+    CHECK(std::ranges::none_of(diagnostics, [](const auto& diagnostic) {
+        return diagnostic.message.find("stale_full_diagnostic_type") != std::string::npos;
+    }));
+}
+
+TEST_CASE("Pending diagnostics keep newest first across cancellation", "[background][lifecycle]") {
+    ServerHarness server;
+    auto first = server.openFile("first_pending.sv", "module first_pending; endmodule\n");
+    auto second = server.openFile("second_pending.sv", "module second_pending; endmodule\n");
+    auto third = server.openFile("third_pending.sv", "module third_pending; endmodule\n");
+    auto edit = [&](const auto& document, int version, std::string text) {
+        server.SlangServer::onDocDidChange(
+            {.textDocument = {.version = version, .uri = document.m_uri},
+             .contentChanges = {lsp::TextDocumentContentChangeWholeDocument{std::move(text)}}});
+    };
+    edit(first, 2, "module first_pending; stale_type value; endmodule\n");
+    edit(second, 2, "module second_pending; second_missing value; endmodule\n");
+    edit(third, 2, "module third_pending; third_missing value; endmodule\n");
+    edit(first, 3, "module first_pending; first_latest value; endmodule\n");
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+    server.client.diagnosticPublications.clear();
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    unsigned starts = 0;
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before analysis" && ++starts == 2)
+            ctx.cancel();
+    });
+    CHECK_THROWS_AS(server.m_driver->runPendingDiagnostics(ctx), lsp::RequestCancelled);
+    CHECK(server.client.diagnosticPublications == std::vector<URI>{first.m_uri});
+    REQUIRE(server.m_driver->hasPendingDiagnostics());
+    server.m_driver->runPendingDiagnostics();
+    CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
+    CHECK(server.client.diagnosticPublications ==
+          std::vector<URI>{first.m_uri, third.m_uri, second.m_uri});
+    CHECK(server.client.diagnosticVersions.at(first.m_uri) == 3);
+    CHECK(server.client.diagnosticVersions.at(second.m_uri) == 2);
+    CHECK(server.client.diagnosticVersions.at(third.m_uri) == 2);
+    REQUIRE(first.getDiagnostics().size() == 1);
+    CHECK(first.getDiagnostics().front().message.find("first_latest") != std::string::npos);
 }
 
 TEST_CASE("Generic class diagnostics have stable specialization order", "[diagnostic-order]") {
@@ -1005,11 +1531,14 @@ TEST_CASE("Diagnostic deltas preserve repair cancellation and alias retirement",
     lsp::Diagnostic error{.range = {{0, 0}, {0, 1}}, .message = "error"};
     diagnostics.replaceRendered(physical, {error});
     diagnostics.pushDiags();
+    const auto* previous = diagnostics.renderedDiagnostics().at(physical).data();
     {
         auto cancelled = diagnostics.beginUpdate();
         diagnostics.clear(physical);
+        diagnostics.clear(physical);
         diagnostics.replaceRendered(physical, {});
     }
+    CHECK(diagnostics.renderedDiagnostics().at(physical).data() == previous);
     diagnostics.pushDiags();
     CHECK(client.diagnosticPublications.size() == 1);
     REQUIRE(client.getDiagnostics(physical).size() == 1);
@@ -1032,6 +1561,49 @@ TEST_CASE("Diagnostic deltas preserve repair cancellation and alias retirement",
     diagnostics.replaceRendered(opened, {error});
     diagnostics.pushDiags();
     CHECK(client.diagnosticPublications.size() == 5);
+}
+
+TEST_CASE("Full-design clearing skips new empty closed buckets but retires published errors",
+          "[diagnostic-delta]") {
+    const bool delta = GENERATE(false, true);
+    slang::SourceManager sources;
+    ClientHarness client;
+    server::ServerDiagClient diagnostics(sources, client, delta);
+    diagnostics.disableDestructorPublication();
+    const auto closed = URI::fromFile("/tmp/slang-full-design-closed.sv");
+    const auto open = URI::fromFile("/tmp/slang-full-design-open.sv");
+    diagnostics.clear(closed, false);
+    diagnostics.clear(open);
+    diagnostics.setVersion(open, 3);
+    diagnostics.pushDiags(open);
+    REQUIRE(client.diagnosticPublications == std::vector{open});
+    CHECK(client.diagnosticVersions.at(open) == 3);
+
+    lsp::Diagnostic error{.range = {{0, 0}, {0, 1}}, .message = "error"};
+    diagnostics.replaceRendered(closed, {error});
+    diagnostics.pushDiags();
+    {
+        auto cancelled = diagnostics.beginUpdate();
+        diagnostics.clear(closed, false);
+    }
+    REQUIRE(client.getDiagnostics(closed).size() == 1);
+    if (delta) {
+        // A replacement can retain the editor's ledger before rebuilding its buckets.
+        server::ServerDiagClient replacement(sources, client, true);
+        REQUIRE(replacement.inheritPublications(diagnostics));
+        CHECK(replacement.renderedDiagnostics().empty());
+        replacement.clear(closed, false);
+        replacement.pushDiags();
+    }
+    else {
+        diagnostics.clear(closed, false);
+        diagnostics.pushDiags();
+    }
+    CHECK(client.getDiagnostics(closed).empty());
+    CHECK(client.diagnosticPublications == std::vector{open, closed, closed});
+    diagnostics.clear(closed, false);
+    diagnostics.pushDiags();
+    CHECK(client.diagnosticPublications.size() == 3);
 }
 
 TEST_CASE("Diagnostic delta publication stays off by default", "[diagnostic-delta]") {
@@ -1215,7 +1787,8 @@ TEST_CASE("Certified bucket replacement compares complete payload and preserves 
 TEST_CASE("Cancelled certified bucket changes preserve pending siblings and alias clears",
           "[diagnostic-delta][certified-bucket-dirty]") {
     const bool borrowed = GENERATE(false, true);
-    CAPTURE(borrowed);
+    const bool appendBeforeReplace = GENERATE(false, true);
+    CAPTURE(borrowed, appendBeforeReplace);
     slang::SourceManager sources;
     ClientHarness client;
     server::ServerDiagClient diagnostics(sources, client);
@@ -1237,11 +1810,29 @@ TEST_CASE("Cancelled certified bucket changes preserve pending siblings and alia
     diagnostics.pushDiags(); // The original pending update was not discarded.
     CHECK(client.diagnosticPublications.size() == 1);
     CHECK(client.diagnosticPublications.back() == opened);
+    const auto incidental = URI::fromFile("/tmp/slang-certified-incidental.svh");
+    const lsp::Diagnostic* rollbackStorage = nullptr;
     {
         auto update = diagnostics.beginUpdate();
+        diagnostics.appendPhysicalRendered(physical, original);
+        diagnostics.appendPhysicalRendered(incidental, original);
+        const auto& live = diagnostics.renderedDiagnostics().at(opened);
+        REQUIRE(live.size() == 2);
+        rollbackStorage = live.data();
+    }
+    REQUIRE(diagnostics.renderedDiagnostics().at(opened).size() == 1);
+    CHECK(diagnostics.renderedDiagnostics().at(opened).data() == rollbackStorage);
+    CHECK_FALSE(diagnostics.renderedDiagnostics().contains(incidental));
+    {
+        auto update = diagnostics.beginUpdate();
+        if (appendBeforeReplace)
+            diagnostics.appendPhysicalRendered(physical, original);
+        rollbackStorage = diagnostics.renderedDiagnostics().at(opened).data();
         CHECK(replace(physical, {}));
         // Roll back both the candidate payload and its dirty bit.
     }
+    REQUIRE(diagnostics.renderedDiagnostics().at(opened).size() == 1);
+    CHECK(diagnostics.renderedDiagnostics().at(opened).data() == rollbackStorage);
     diagnostics.pushDiags();
     CHECK(client.diagnosticPublications.size() == 1);
     CHECK_FALSE(replace(physical, {original}));
@@ -1249,6 +1840,81 @@ TEST_CASE("Cancelled certified bucket changes preserve pending siblings and alia
     diagnostics.pushDiags();
     CHECK(client.diagnosticPublications.size() == 2);
     CHECK(client.getDiagnostics(opened).empty());
+}
+
+TEST_CASE("Native diagnostic routes preserve notes and restore cancelled bucket drafts",
+          "[diagnostic-delta][formatted-diagnostic-reuse]") {
+    const bool sealedPrefix = GENERATE(false, true);
+    slang::SourceManager sources;
+    ClientHarness client;
+    auto diagnostics = std::make_shared<server::ServerDiagClient>(sources, client);
+    diagnostics->disableDestructorPublication();
+    auto main = sources.assignText("/tmp/slang-native-route.sv", "value\n");
+    auto note = sources.assignText("/tmp/slang-native-note.svh", "value\n");
+    const auto physical = URI::fromFile(sources.getFullPath(main.id));
+    const auto noteUri = URI::fromFile(sources.getFullPath(note.id));
+    const auto editor = URI::fromFile("/tmp/slang-native-route-alias.sv");
+    const auto editorNote = URI::fromFile("/tmp/slang-native-note-alias.svh");
+    bool aliasNotes = false;
+    diagnostics->setUriResolver([&](const URI& uri) {
+        if (uri == physical)
+            return editor;
+        return aliasNotes && uri == noteUri ? editorNote : uri;
+    });
+    size_t slot = 0;
+    std::optional<lsp::Diagnostic> detached;
+    diagnostics->exchangeNativeRouteObserver(
+        [&](const URI& input, const URI& routed, size_t index,
+            std::optional<lsp::Diagnostic> original) {
+            CHECK(input == physical);
+            CHECK(routed == editor);
+            slot = index;
+            detached = std::move(original);
+        });
+    slang::DiagnosticEngine engine(sources);
+    engine.addClient(diagnostics);
+    slang::Diagnostic raw(slang::diag::UndeclaredIdentifier, {main.id, 0});
+    raw << std::string_view("value");
+    raw.addNote(slang::diag::NoteDeclarationHere, {note.id, 0});
+    engine.issue(raw);
+    CHECK(slot == 0);
+    CHECK_FALSE(detached);
+    const auto* previous = diagnostics->renderedDiagnostics().at(editor).data();
+    server::DiagnosticBucket::Lease prefix;
+    if (sealedPrefix) {
+        prefix = diagnostics->sealRendered(editor);
+        CHECK(prefix->data() == previous);
+    }
+    diagnostics->setVersion(editor, 1);
+    diagnostics->pushDiags(editor);
+    REQUIRE(client.diagnosticPublications.size() == 1);
+    server::DiagnosticBucket::Lease draft;
+    aliasNotes = true;
+    {
+        auto cancelled = diagnostics->beginUpdate();
+        engine.issue(raw);
+        CHECK(slot == 1);
+        REQUIRE(detached);
+        REQUIRE(detached->relatedInformation);
+        CHECK(detached->relatedInformation->front().location.uri == noteUri);
+        draft = diagnostics->sealRendered(editor);
+        REQUIRE(draft->size() == 2);
+        REQUIRE(draft->back().relatedInformation);
+        CHECK(draft->back().relatedInformation->front().location.uri == editorNote);
+        diagnostics->setVersion(editor, 2);
+    }
+    diagnostics->pushDiags();
+    CHECK(client.diagnosticPublications.size() == 1);
+    CHECK(client.diagnosticVersions.at(editor) == 1);
+    const auto& restored = diagnostics->renderedDiagnostics().at(editor);
+    REQUIRE(restored.size() == 1);
+    REQUIRE(restored[0].relatedInformation);
+    CHECK(restored[0].relatedInformation->front().location.uri == noteUri);
+    if (sealedPrefix)
+        CHECK(restored.data() == previous);
+    diagnostics->replaceRendered(editor, {lsp::Diagnostic{.message = "replacement"}});
+    CHECK(draft->size() == 2);
+    CHECK(draft->back().relatedInformation->front().location.uri == editorNote);
 }
 
 TEST_CASE("Physical rendered diagnostics reapply current aliases without mutating the cache",

@@ -23,9 +23,9 @@
 #include "slang/util/Bag.h"
 
 namespace server {
-/// Derived from the default-off cooperative setting, only for package query views.
-struct PackageQueryViewOptions {
-    bool independent = false;
+/// Derived from the default-off cooperative setting for shallow query views.
+struct ShallowQueryViewOptions {
+    bool cooperative = false;
 };
 
 class ServerCompilation;
@@ -39,7 +39,8 @@ public:
                        std::shared_ptr<slang::syntax::SyntaxTree> tree, const slang::Bag& options,
                        const std::vector<std::shared_ptr<slang::syntax::SyntaxTree>>& dependencies,
                        const ServerCompilation* design, const lsp::RequestContext& ctx = {},
-                       bool packageOnly = false, slang::BufferID sourceBuffer = {});
+                       bool packageOnly = false, slang::BufferID sourceBuffer = {},
+                       std::optional<slang::SourceLocation> queryLocation = {});
 
     /// Index only detached subroutines while retaining their original lexical owner.
     ShallowCompilation(slang::SourceManager&, std::shared_ptr<slang::syntax::SyntaxTree>,
@@ -70,10 +71,10 @@ public:
     const slang::Diagnostics& getSemanticDiagnostics();
 
     /// Run driver analysis once, returning null when there are no top instances.
-    const slang::analysis::AnalysisManager* getAnalysisManager();
+    slang::analysis::AnalysisManager* getAnalysisManager();
 
     /// Return cached driver-analysis diagnostics, computing them on first use.
-    slang::Diagnostics getAnalysisDiags();
+    const slang::Diagnostics& getAnalysisDiags();
 
     /// Return drivers from the active design, falling back to shallow analysis.
     std::vector<const slang::analysis::ValueDriver*> getDrivers(
@@ -81,6 +82,10 @@ public:
 
     /// Whether this compilation has bindings to a selected full-design instance.
     bool hasActiveDesign() const { return m_activeDesign.has_value(); }
+    bool usesActiveDesign(const slang::ast::Compilation&) const;
+
+    bool canPruneUnindexedInstances() const { return m_pruneUnindexedInstances; }
+    bool isRequestScoped() const { return m_requestScoped; }
 
     /// Selected fixed-module bodies indexed without creating library default instances.
     const std::vector<const slang::ast::InstanceSymbol*>& getSourceInstances() const {
@@ -117,6 +122,8 @@ private:
     /// Selected full-design instances and overrides used by every file view.
     std::optional<ActiveDesignContext> m_activeDesign;
     bool m_fullDesignView = false;
+    bool m_pruneUnindexedInstances = false;
+    bool m_requestScoped = false;
     std::vector<const slang::ast::InstanceSymbol*> m_sourceInstances;
 
     /// Options used when lazily running driver analysis.

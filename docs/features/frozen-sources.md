@@ -20,12 +20,19 @@ and eligible elaborated instance subtrees. Both experiments are disabled by defa
 ```
 
 Set `experimentalFrozenSources` to `true` to evaluate reuse. A selection alone
-never enables caching. `maxMiB` defaults to 256 MiB and ranges from 0 to 512; zero disables retention,
-and an out-of-range budget declines retention. This budget is shared between
+never enables caching. Omit `maxMiB` for unlimited byte retention. Explicit limits range from
+0 to 512 MiB. Zero disables retention, and an out-of-range budget declines retention.
+A finite parent budget is shared between
 compilation-input groups and independent completion-detail parses of their source
 dependencies. It charges retained syntax/source bytes and cache keys, not total
 process RSS. Existing compilations can continue owning valid syntax after eviction.
 The older UVM-prefix experiment remains a separate opt-in setting.
+
+For a single ordered compilation unit with named package or module selections,
+cooperative analysis and unlimited retention, this experiment can preserve
+startup syntax for native replay. A macro override still refuses the frozen
+group. Native replay resumes before the edit when the checkpoint and current
+inputs pass validation. An earlier edit can invalidate that checkpoint.
 
 UVM does not need to use generic package freezing. For a UVM-only experiment,
 configure the library and enable `experimentalUvmPrefixCache`, leaving
@@ -107,7 +114,8 @@ filesystem freshness proof is added to the fixed-dependency contract.
 
 An unchanged parser-state directive from a different physical input can move when
 that editable input gains lines. Its text, source paths and effective declaration
-metadata must still agree; only its byte offset may differ. This applies to
+metadata must still agree. Its byte offset and the number of immediately preceding
+blank lines may differ if both versions still start on a new line. This applies to
 `resetall`, `default_nettype`, `timescale`, `unconnected_drive`,
 `nounconnected_drive`, `celldefine` and `endcelldefine` trivia. Macro, conditional,
 line-map and recovery witnesses retain strict location checks. Fixed declaration
@@ -227,16 +235,17 @@ current native semantic state. Reused hierarchy values never suppress task-body
 errors: changed code still receives matching-version diagnostics. No compiler
 symbol pointers are transplanted into another compilation.
 
-With instance selectors, one quarter of `maxMiB` is reserved for hierarchy values
-and certificates; the remaining three quarters bound parent syntax retention.
-For the default 256 MiB these limits are 64 and 192 MiB. Worker retention remains independently
-bounded. Inspect both `sources.statistics.retainedBytes` and
+With instance selectors and a finite `maxMiB`, one quarter is reserved for hierarchy values
+and certificates. The remaining three quarters bound parent syntax retention.
+For an explicit 256 MiB limit these limits are 64 and 192 MiB. Without a byte limit,
+both can retain any number of bytes. The hierarchy query cache keeps at most 128 results.
+Worker retention uses the full configured limit independently. Inspect both `sources.statistics.retainedBytes` and
 `sources.instances.statistics.retainedBytes`; their sum remains within the parent
 budget. These counters are not process RSS. Refresh and driver replacement release
 the value cache too.
 
 `sources.instances` reports resolved selectors, derived module names, its reserved
-budget and preparation/hit/`crossEditHits`/invalidation/eviction/decline counters.
+budget when configured and preparation/hit/`crossEditHits`/invalidation/eviction/decline counters.
 `fullCertifications`, `incrementalCertifications`, `lastVisitedSyntaxNodes`,
 `reusedSourceFiles` and `requestWitnessReuses` expose proof costs separately.
 A same-generation hit does not prove incremental reuse; `crossEditHits` identifies
@@ -302,16 +311,21 @@ Unsupported multi-unit worker jobs retain native parsing. Idle workers, context
 replacement and refresh also release worker state.
 
 If the current parent analysis has already declined a group's reuse, the worker
-receives a negative-only hint and parses that job natively instead of repeating
-the failed preparation. It cannot enable caching. A repaired group can prepare
-again after a successful parent composition; the decline is not permanent.
+skips new prefix preparation for that job. For a suffix macro change, an existing
+checkpoint can still supply the unchanged prefix after the worker independently
+proves its options, sources and lookup graph. The worker parses the suffix with
+native macro rules and checks the complete source graph before binding. If that
+proof fails, the worker parses the complete unit natively. A repaired group can
+prepare a new checkpoint after a successful parent composition.
 
 A literal `define` or `undef` of a retained macro in a suffix root, or an
 `undefineall`, can also trigger an early native decline before prefix preparation.
 This avoids attempting a composition that would be rejected afterward. The check
 can conservatively match comments or inactive directives; it never authorizes
-reuse. Indirect header changes still undergo complete macro-environment validation,
-and every successful reuse still requires its exact current-input witness.
+reuse. If an indirect header change overrides a retained macro, the main process
+can finish parsing the suffix with native macro rules. It declines freezing and
+uses that completed tree only after witnessing the entire current input,
+including the newly read header.
 
 ## Status and refresh
 
@@ -384,6 +398,10 @@ canonical identity. This supplements exact content reads and negative lookups.
 
 ## Fixed-dependency semantic experiment (under development)
 
+The [semantic freezing principle](../development/versioning.md#semantic-freezing-principle)
+defines the target behavior for semantic retention, explicit rebuilds, and
+diagnostics at the boundary with editable code.
+
 `experimentalScopeSemanticCache` is a separate, default-off experiment using the
 same `frozenSources.packages` selectors. The semantic cache is unlimited by
 default once enabled. Set `frozenSources.maxMiB` for a finite budget. An entry
@@ -451,10 +469,12 @@ Package-only UVM reuse has its separate package namespace boundary.
 **Put fixed providers
 and editable consumers in separate physical files.** Selecting a scope also freezes
 other declarations in its provider file; this experiment does not independently
-update a sibling scope in that file. Any editor change to the fixed file, including
-comments or whitespace, requires `slang.rebuildScopeLibrary`. A rebuild preserves
-unsaved editor text. External provider changes are intentionally picked up on
-explicit rebuild rather than authenticated on every edit.
+update a sibling scope in that file. Ordinary edits and saves retain the frozen
+source for analysis of editable consumers. The editor text is retained separately
+until `slang.rebuildScopeLibrary`, which can use unsaved changes. Requests against
+positions in a modified fixed document require a rebuild or a return to the
+frozen text. Diagnostics for a version using different source positions are held
+until then. Closing a document discards its unsaved text.
 
 Place stable libraries / RTL before editable consumers in the filelist. A
 conservative prefix can also freeze preceding inputs and dependency definitions;
@@ -513,6 +533,11 @@ and sources rather than the mutable consumer syntax. Multiple disjoint subtrees
 can use separate compact owners.
 The hierarchy path, definition identity, flags, complete parameter signature and
 independence certificate are checked again against the native body before publication.
+After publication, an explicitly selected instance hierarchy uses its retained
+parameter values and types. The current consumer owns the port connections and
+diagnostics caused by mismatched connections. An explicit library rebuild
+captures updated arguments.
+Selecting only a module definition still permits separate consumer parameterizations.
 Unrelated unreferenced definitions are not provisionally instantiated in this
 cache-only context; the current native design still receives complete diagnostics.
 `bodies.compactPublications` counts actual owner publications through this route.
@@ -525,8 +550,8 @@ oversized parent does not prevent eligible descendants from being considered.
 Repeated oversized compact variants can use bounded admission advice (at most
 32 exact context keys and 64 KiB of charged storage, with a 16 KiB per-key cap).
 This advice can only leave an analysis on the native path; it never authorizes
-semantic sharing. New parameter contexts are considered independently, and
-rebuilding the library replaces the advice with the registry.
+semantic sharing. Admission can consider new parameter contexts for instances that
+have yet to be retained. Rebuilding the library replaces the advice with the registry.
 
 Working owners pinned by the current analysis stay charged. When their remaining
 budget cannot cover another owner's unavoidable source namespace charge, further
@@ -747,6 +772,8 @@ value type. These metadata checks supplement the native expression-child walk.
 currently held by independent owners. A root hit can cover its entire subtree;
 the hit count is not the number of descendant instances skipped. Root retention
 by itself does not guarantee every subsequent parameterization can import it.
+`bodies.lookupsWithoutOwners` counts lookups skipped while the registry was
+empty. `bodies.misses` counts selected lookups with owners available.
 
 Real-workload acceptance tests use unlimited semantic caches. Omit the numeric
 budgets or set `semanticCacheUnlimited: true` to ignore both limits explicitly.

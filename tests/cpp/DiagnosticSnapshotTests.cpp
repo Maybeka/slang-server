@@ -76,7 +76,7 @@ TEST_CASE("UVM diagnostic-only parses do not capture edit checkpoints", "[uvm-fo
     fs::create_directories(root / ".slang");
     auto cleanup = slang::ScopeGuard([&] { fs::remove_all(root); });
     std::ofstream(root / ".slang/server.json")
-        << R"({"compilationFilelist":"files.f","flags":"--single-unit --threads 1 -DWORKER_CLI=3","experimentalUvmPrefixCache":true})";
+        << R"({"compilationFilelist":"files.f","flags":"--single-unit --threads 1 -DWORKER_CLI=3 -DWORKER_OTHER=7","experimentalUvmPrefixCache":true})";
     std::ofstream(root / "files.f") << "uvm_pkg.sv\nowner.sv\n";
     std::ofstream(root / "uvm_pkg.sv") << "`define UVM_FIXED 1\npackage uvm_pkg; localparam int "
                                           "VALUE=`WORKER_CLI; class base; endclass endpackage\n";
@@ -87,8 +87,15 @@ TEST_CASE("UVM diagnostic-only parses do not capture edit checkpoints", "[uvm-fo
         .workspaceFolders = {{lsp::WorkspaceFolder{.uri = URI::fromFile(root), .name = "uvm"}}}});
     auto uri = URI::fromFile(root / "item.svh");
     server.m_driver->openDocument(uri, original, 1, true);
-    auto snapshot = server.m_driver->captureDiagnosticSnapshot({});
+    size_t admissionScans = 0;
+    lsp::RequestContext capture("background/diagnostics", std::nullopt);
+    capture.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before indexing inherited diagnostic trees")
+            ++admissionScans;
+    });
+    auto snapshot = server.m_driver->captureDiagnosticSnapshot(capture);
     REQUIRE(snapshot);
+    CHECK(admissionScans == 1);
     REQUIRE(std::any_of(snapshot->input->treeOptions.begin(), snapshot->input->treeOptions.end(),
                         [](const auto& o) {
                             return o.preprocessor && o.preprocessor->captureUvmPrefix;
@@ -115,6 +122,7 @@ TEST_CASE("UVM diagnostic-only parses do not capture edit checkpoints", "[uvm-fo
     auto resumed = session.execute(encoded, {}, &second);
     CHECK(second.reusedPrefixes == 1);
     CHECK(second.parsedTrees == 0);
+    CHECK(second.generatedPreludeProofs == 1);
     CHECK(rfl::json::write<rfl::UnderlyingEnums>(seeded) ==
           rfl::json::write<rfl::UnderlyingEnums>(native));
     CHECK(rfl::json::write<rfl::UnderlyingEnums>(resumed) ==
@@ -159,10 +167,24 @@ TEST_CASE("UVM diagnostic-only parses do not capture edit checkpoints", "[uvm-fo
     server::DiagnosticJobStatistics editedStats;
     auto edited = session.execute(editedJob, {}, &editedStats);
     CHECK(editedStats.reusedPrefixes == 1);
+    CHECK(editedStats.generatedPreludeProofs == 0);
     CHECK(rfl::json::write<rfl::UnderlyingEnums>(edited) ==
           rfl::json::write<rfl::UnderlyingEnums>(server::executeDiagnosticJob(editedJob)));
     CHECK(std::any_of(edited.documents.begin(), edited.documents.end(),
                       [](const auto& document) { return !document.diagnostics.empty(); }));
+
+    {
+        auto wrongOrder = snapshot->metadata;
+        auto& predefines = wrongOrder.trees.at(0).predefines;
+        REQUIRE(predefines.size() == 2);
+        std::swap(predefines[0], predefines[1]);
+        server::DiagnosticJobSession guardedOrder;
+        guardedOrder.execute(encoded);
+        guardedOrder.execute(encoded);
+        const auto reversedJob = server::encodeDiagnosticJob(wrongOrder, *snapshot->input);
+        CHECK_THROWS_WITH(guardedOrder.execute(reversedJob),
+                          "source snapshot incomplete: generated source bytes differ from captured parse");
+    }
 
     auto libraryInput = *snapshot->input;
     for (auto& file : libraryInput.sources.files)
@@ -188,7 +210,7 @@ TEST_CASE("UVM diagnostic-only parses do not capture edit checkpoints", "[uvm-fo
     auto overridden = guarded.execute(overriddenJob, {}, &overrideStats);
     CHECK(overrideStats.reusedPrefixes == 0);
     CHECK(overrideStats.prefixCaptureParses == 0);
-    CHECK(overrideStats.parsedTrees == 1);
+    CHECK(overrideStats.parsedTrees == 0);
     CHECK(rfl::json::write<rfl::UnderlyingEnums>(overridden) ==
           rfl::json::write<rfl::UnderlyingEnums>(server::executeDiagnosticJob(overriddenJob)));
     server::DiagnosticJobStatistics declinedStats;
@@ -287,28 +309,50 @@ TEST_CASE("Diagnostic sessions reuse only their owner epoch and retire idle help
     });
     ServerHarness server;
     auto doc = server.openFile("session_lifetime.sv", "package p; int first; endpackage\n");
-    changeWithoutDiagnostics(server, doc.m_uri, 2, "package p; int latest; endpackage\n");
-    auto snapshot = server.m_driver->captureDiagnosticSnapshot({});
+    changeWithoutDiagnostics(server, doc.m_uri, 2,
+                             "// " + std::string(96 * 1024, 'x') +
+                                 "\npackage p; int latest; endpackage\n");
+    auto snapshot = server.m_driver->captureDiagnosticSnapshot({}, nullptr, true);
     REQUIRE(snapshot);
     const auto input = server::encodeDiagnosticJob(snapshot->metadata, *snapshot->input);
+    auto frame = server::prepareDiagnosticJob(snapshot->metadata, snapshot->input);
+    REQUIRE(frame.sources.size() == snapshot->input->pinnedSourceBytes.size());
+    CHECK(frame.size() == input.size());
+    CHECK(frame.prefix.size() < 96 * 1024);
+    for (size_t i = 0; i < frame.sources.size(); ++i)
+        CHECK(frame.sources[i].bytes.data() == snapshot->input->pinnedSourceBytes[i].data.get());
+    frame = {};
     isolated_diagnostics::Limits limits;
     limits.timeout = std::chrono::seconds(5);
     isolated_diagnostics::DiagnosticProcess helper(
         isolated_diagnostics::currentDiagnosticExecutable(), limits, [] {});
     uint64_t sequence = 0;
-    auto submit = [&](uint64_t key) {
+    auto submit = [&](uint64_t key, std::optional<std::string> bytes = {},
+                      bool expectSuccess = true) {
         isolated_diagnostics::Job job;
         job.jobId = ++sequence;
         job.sessionKey = key;
-        job.input = input;
+        if (bytes)
+            job.input = std::move(*bytes);
+        else
+            job.encode = [&] {
+                return server::prepareDiagnosticJob(snapshot->metadata, snapshot->input);
+            };
+        fs::remove(ready);
         REQUIRE(helper.submit(std::move(job)));
         std::optional<isolated_diagnostics::Result> result;
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
         while (!(result = helper.takeResult()) && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         REQUIRE(result);
-        REQUIRE(result->error.empty());
         CHECK(result->jobId == sequence);
+        if (!expectSuccess) {
+            CHECK_FALSE(result->error.empty());
+            CHECK(result->output.empty());
+            CHECK_FALSE(fs::exists(ready));
+            return -1;
+        }
+        REQUIRE(result->error.empty());
         CHECK(rfl::json::read<server::DiagnosticJobOutput, rfl::UnderlyingEnums>(result->output));
         int pid = 0;
         std::ifstream(ready) >> pid;
@@ -316,7 +360,7 @@ TEST_CASE("Diagnostic sessions reuse only their owner epoch and retire idle help
         return pid;
     };
     int first = submit(11);
-    CHECK(submit(11) == first);
+    CHECK(submit(11, input) == first);
     helper.cancel();
     int second = submit(11); // Immediate submit must not hide the preceding cancel.
     CHECK(second != first);
@@ -329,9 +373,13 @@ TEST_CASE("Diagnostic sessions reuse only their owner epoch and retire idle help
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     CHECK(kill(third, 0) == -1); // Idle cache does not retain a worker indefinitely.
     int fourth = submit(12);
+    CHECK(submit(12, input.substr(0, input.size() - 1), false) == -1);
+    CHECK(kill(fourth, 0) == -1);
+    CHECK(submit(12, input + 'x', false) == -1);
+    int recovered = submit(12);
     helper.requestStop();
     helper.join();
-    CHECK(kill(fourth, 0) == -1);
+    CHECK(kill(recovered, 0) == -1);
 }
 #endif
 
@@ -386,15 +434,42 @@ TEST_CASE("Private diagnostic snapshots preserve complete errors and empty repai
         text = "class item; int value endclass\n";
     }
     changeWithoutDiagnostics(server, header.m_uri, 1, text);
-    auto snapshot = server.m_driver->captureDiagnosticSnapshot({});
+    changeWithoutDiagnostics(server, owner.m_uri, 1,
+                             "package p;\n`include \"private_item.svh\"\nendpackage\n// unsaved\n");
+    server::ServerDriver::SequentialDiagnosticInputs sequential;
+    auto snapshot = server.m_driver->captureDiagnosticSnapshot({}, &sequential);
     REQUIRE(snapshot);
+    REQUIRE(sequential.graph);
+    CHECK(sequential.document == owner.doc.get());
+    REQUIRE(snapshot->metadata.targets.size() == 2);
+    CHECK(snapshot->metadata.targets[0].uri == header.m_uri);
+    CHECK(snapshot->metadata.targets[1].uri == owner.m_uri);
+    REQUIRE(snapshot->metadata.targets[0].tree == snapshot->metadata.targets[1].tree);
+    for (const auto& target : snapshot->metadata.targets) {
+        const auto& tree = snapshot->metadata.trees.at(target.tree);
+        const auto source = tree.sources.at(target.bufferOrdinal);
+        REQUIRE(source > 0);
+        CHECK(snapshot->input->sources.files.at(source - 1).fullPath == target.uri.getPath());
+    }
     auto output = server::executeDiagnosticJob(
         server::encodeDiagnosticJob(snapshot->metadata, *snapshot->input));
+    auto wrongGraph = snapshot->metadata;
+    auto& occurrences = wrongGraph.trees.at(wrongGraph.targets.front().tree).sources;
+    REQUIRE(occurrences.size() >= 2);
+    auto other = std::ranges::find_if(occurrences, [&](auto file) {
+        return file != occurrences.front();
+    });
+    REQUIRE(other != occurrences.end());
+    std::iter_swap(occurrences.begin(), other);
+    CHECK_THROWS_WITH(server::executeDiagnosticJob(
+                          server::encodeDiagnosticJob(wrongGraph, *snapshot->input)),
+                      "diagnostic snapshot source identity changed");
     server.m_driver->runPendingDiagnostics();
     for (const auto& target : snapshot->metadata.targets) {
         auto found = std::find_if(output.documents.begin(), output.documents.end(),
                                   [&](const auto& item) { return item.uri == target.uri; });
         REQUIRE(found != output.documents.end());
+        CHECK(found->version == target.version);
         CHECK(diagnosticObjects(found->diagnostics) ==
               diagnosticObjects(server.client.getDiagnostics(target.uri)));
     }
@@ -419,8 +494,17 @@ TEST_CASE("Private diagnostic snapshot owns bytes and rejects stale publication"
     auto snapshot = server.m_driver->captureDiagnosticSnapshot({});
     REQUIRE(snapshot);
     const auto encoded = server::encodeDiagnosticJob(snapshot->metadata, *snapshot->input);
+    auto pinned = server.m_driver->captureDiagnosticSnapshot({}, nullptr, true);
+    REQUIRE(pinned);
+    REQUIRE_FALSE(pinned->input->pinnedSourceBytes.empty());
+    CHECK(pinned->input->pinnedSourceBytes.size() == pinned->input->sources.files.size());
+    CHECK(std::ranges::all_of(pinned->input->sources.files,
+                             [](const auto& file) { return file.bytes.empty(); }));
     changeWithoutDiagnostics(server, header.m_uri, 2, "class item; int newest_value; endclass\n");
-    auto old = server::executeDiagnosticJob(encoded);
+    const auto encodedPinned = server::encodeDiagnosticJob(pinned->metadata, *pinned->input);
+    CHECK(encodedPinned == encoded);
+    CHECK_FALSE(server.m_driver->isDiagnosticSnapshotCurrent(*pinned));
+    auto old = server::executeDiagnosticJob(encodedPinned);
     bool sawOldError = false;
     for (const auto& document : old.documents)
         for (const auto& diagnostic : document.diagnostics)
@@ -438,6 +522,62 @@ TEST_CASE("Private diagnostic snapshot owns bytes and rejects stale publication"
 }
 
 #if defined(__linux__) || defined(__APPLE__)
+TEST_CASE("Asynchronous diagnostic failure reuses only the current target graph",
+          "[background][lifecycle]") {
+    struct Harness : ServerHarness {
+        using SlangServer::m_activeDiagnosticSnapshot;
+        using SlangServer::runBackgroundWork;
+        bool resultReady() const { return m_diagnosticWake->ready.load(); }
+    };
+    const bool superseded = GENERATE(false, true);
+    Harness server;
+    server.client.capabilities.inactiveRegionsSupported = false;
+    auto document = server.openFile("worker_refusal_item.sv", "class item; int value; endclass\n");
+    // A child of a regular source file cannot name a worker executable.
+    server.enableIsolatedDiagnostics(std::string(document.m_uri.getPath()) + "/diagnostic-worker");
+    const std::string original = "class item; obsolete_worker_type value; endclass\n";
+    const std::string latest = "class item; latest_worker_type value; endclass\n";
+    changeWithoutDiagnostics(server, document.m_uri, 2, original);
+
+    size_t resolutions = 0;
+    lsp::RequestContext ctx("background/diagnostics", std::nullopt);
+    ctx.setCheckpointObserverForTesting([&](std::string_view phase) {
+        if (phase == "before owner resolution")
+            ++resolutions;
+    });
+    const auto waitForResult = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (!server.resultReady() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        REQUIRE(server.resultReady());
+    };
+    server.runBackgroundWork(ctx);
+    REQUIRE(server.m_activeDiagnosticSnapshot);
+    CHECK_FALSE(server.m_activeDiagnosticSnapshot->input);
+    REQUIRE(resolutions == 1);
+    waitForResult();
+    const auto publications = server.client.diagnosticPublications.size();
+    if (superseded) {
+        changeWithoutDiagnostics(server, document.m_uri, 3, latest);
+        server.runBackgroundWork(ctx);
+        REQUIRE(server.m_activeDiagnosticSnapshot);
+        CHECK_FALSE(server.m_activeDiagnosticSnapshot->input);
+        CHECK(server.client.diagnosticPublications.size() == publications);
+        waitForResult();
+    }
+    server.runBackgroundWork(ctx);
+    CHECK_FALSE(server.m_activeDiagnosticSnapshot);
+    CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
+    CHECK(resolutions == (superseded ? 2 : 1));
+    CHECK(server.client.diagnosticPublications.size() == publications + 1);
+    CHECK(server.client.diagnosticVersions.at(document.m_uri) == (superseded ? 3 : 2));
+    CHECK(document.doc->textMatches(superseded ? latest : original));
+    const auto diagnostics = document.getDiagnostics();
+    REQUIRE(diagnostics.size() == 1);
+    CHECK(diagnostics.front().message.find(
+              superseded ? "latest_worker_type" : "obsolete_worker_type") != std::string::npos);
+}
+
 TEST_CASE("Blocked private diagnostic child does not block newest foreground queries") {
     class IsolatedHarness : public ServerHarness {
     public:
@@ -512,6 +652,7 @@ TEST_CASE("Blocked private diagnostic child does not block newest foreground que
 #endif
 
 TEST_CASE("Snapshot discovery parses newly edited owner before earlier-sorted header") {
+    const bool sequential = GENERATE(false, true);
     ServerHarness server;
     auto header = server.openFile("a_adopted.svh", "class item; owner_type value; endclass\n");
     auto owner = server.openFile("z_adopting.sv",
@@ -519,6 +660,14 @@ TEST_CASE("Snapshot discovery parses newly edited owner before earlier-sorted he
     changeWithoutDiagnostics(
         server, owner.m_uri, 1,
         "package adoption; typedef int owner_type;\n`include \"a_adopted.svh\"\nendpackage\n");
+    if (sequential) {
+        server.client.diagnosticPublications.clear();
+        server.m_driver->runPendingDiagnostics();
+        CHECK_FALSE(server.m_driver->hasPendingDiagnostics());
+        CHECK(server.client.diagnosticPublications == std::vector<URI>{owner.m_uri, header.m_uri});
+        CHECK(server.client.getDiagnostics(header.m_uri).empty());
+        return;
+    }
     auto snapshot = server.m_driver->captureDiagnosticSnapshot({});
     REQUIRE(snapshot);
     auto output = server::executeDiagnosticJob(
@@ -538,11 +687,82 @@ TEST_CASE("Snapshot close reopen and incomplete output cannot overwrite diagnost
     auto snapshot = server.m_driver->captureDiagnosticSnapshot({});
     REQUIRE(snapshot);
     CHECK_THROWS(server.m_driver->commitDiagnosticSnapshot(*snapshot, {}, {}));
+    auto output = server::executeDiagnosticJob(
+        server::encodeDiagnosticJob(snapshot->metadata, *snapshot->input));
+    REQUIRE(output.documents.size() == 1);
+    output.documents.push_back({doc.m_uri, 0, {}});
+    const auto publications = server.client.diagnosticPublications.size();
+    CHECK_THROWS_WITH(server.m_driver->commitDiagnosticSnapshot(*snapshot, std::move(output), {}),
+                      "duplicate rendered diagnostic document");
+    CHECK(server.client.diagnosticPublications.size() == publications);
     CHECK(server.m_driver->hasPendingDiagnostics());
     server.m_driver->closeDocument(doc.m_uri);
     CHECK_FALSE(server.m_driver->isDiagnosticSnapshotCurrent(*snapshot));
     server.m_driver->openDocument(doc.m_uri, "package p; int newest; endpackage\n", 1);
     CHECK_FALSE(server.m_driver->isDiagnosticSnapshotCurrent(*snapshot));
+}
+
+TEST_CASE("Completed diagnostic replies share one freshness check before routing",
+          "[background][lifecycle]") {
+    using Outcome = server::ServerDriver::DiagnosticSnapshotOutcome;
+    ServerHarness server;
+    auto document = server.openFile("worker_result_item.sv", "class item; int value; endclass\n");
+    changeWithoutDiagnostics(server, document.m_uri, 2,
+                             "class item; missing_result_type value; endclass\n");
+    auto& driver = *server.m_driver;
+    size_t copiedOptions = 0;
+    lsp::RequestContext capture("background/diagnostics", std::nullopt);
+    capture.setCheckpointObserverForTesting([&](std::string_view phase) {
+        copiedOptions += phase == "before copying isolated diagnostic options";
+    });
+    auto snapshot = driver.captureDiagnosticSnapshot(capture);
+    REQUIRE(snapshot);
+    CHECK(copiedOptions == 1);
+    CHECK_FALSE(driver.shouldCancelDiagnosticSnapshot(*snapshot));
+    const auto capturedEntries = snapshot->schedulingSourceEntries;
+    REQUIRE(capturedEntries);
+    driver.sm.assignText("worker_unrelated_probe.sv", "module unrelated; endmodule\n");
+    CHECK_FALSE(driver.shouldCancelDiagnosticSnapshot(*snapshot));
+    CHECK(snapshot->schedulingSourceEntries != capturedEntries);
+    const auto publications = server.client.diagnosticPublications.size();
+
+    isolated_diagnostics::Result malformed;
+    malformed.output = "invalid JSON";
+    CHECK(driver.finishDiagnosticSnapshot(*snapshot, malformed, {}) == Outcome::Failed);
+    CHECK_FALSE(malformed.error.empty());
+    CHECK(driver.hasPendingDiagnostics());
+    CHECK(server.client.diagnosticPublications.size() == publications);
+
+    auto output = server::executeDiagnosticJob(
+        server::encodeDiagnosticJob(snapshot->metadata, *snapshot->input));
+    isolated_diagnostics::Result reply;
+    reply.output = rfl::json::write<rfl::UnderlyingEnums>(output);
+    SECTION("current reply publishes") {
+        CHECK(driver.finishDiagnosticSnapshot(*snapshot, reply, {}) == Outcome::Published);
+        CHECK_FALSE(driver.hasPendingDiagnostics());
+        CHECK(server.client.diagnosticVersions.at(document.m_uri) == 2);
+        CHECK(server.client.diagnosticPublications.size() == publications + 1);
+    }
+    SECTION("source replacement alone invalidates reply") {
+        constexpr char replacement[] = "class item; int latest; endclass\n";
+        slang::SmallVector<char> text(std::begin(replacement), std::end(replacement));
+        driver.sm.replaceBuffer(document.doc->getBuffer(), std::move(text));
+        CHECK(driver.shouldCancelDiagnosticSnapshot(*snapshot));
+        CHECK(driver.finishDiagnosticSnapshot(*snapshot, reply, {}) == Outcome::Obsolete);
+        CHECK(driver.finishDiagnosticSnapshot(*snapshot, malformed, {}) == Outcome::Obsolete);
+        isolated_diagnostics::Result undecoded;
+        undecoded.output = "invalid JSON";
+        CHECK(driver.finishDiagnosticSnapshot(*snapshot, undecoded, {}) == Outcome::Obsolete);
+        CHECK(undecoded.error.empty());
+        CHECK(driver.hasPendingDiagnostics());
+        CHECK(server.client.diagnosticPublications.size() == publications);
+    }
+    SECTION("publication requires a concrete buffer for every captured source") {
+        snapshot->buffers.push_back({});
+        CHECK(driver.finishDiagnosticSnapshot(*snapshot, reply, {}) == Outcome::Obsolete);
+        CHECK(driver.hasPendingDiagnostics());
+        CHECK(server.client.diagnosticPublications.size() == publications);
+    }
 }
 
 TEST_CASE("Private snapshots preserve unsaved preincludes and discard-close ownership") {
@@ -605,20 +825,32 @@ TEST_CASE("Diagnostic publications retain opened URI aliases through close and r
     std::ofstream(opened / "item.svh") << clean;
     std::ofstream(opened / "owner.sv") << "package p;\n`include \"item.svh\"\nendpackage\n";
     bool isolated = false;
+    bool fullDesign = false;
     SECTION("sequential rendering") {
     }
     SECTION("private snapshot rendering") {
         isolated = true;
+    }
+    SECTION("full-design rendering") {
+        fullDesign = true;
+        std::ofstream(opened / "top.sv") << "module top; p::item test_object; endmodule\n";
+        std::ofstream(opened / "design.f") << "owner.sv\ntop.sv\n";
     }
     ServerHarness server(lsp::InitializeParams{
         .workspaceFolders = {
             {lsp::WorkspaceFolder{.uri = URI::fromFile(opened), .name = "alias"}}}});
     server.openFile((opened / "owner.sv").string());
     server.openFile((opened / "item.svh").string(), clean);
+    if (fullDesign)
+        server.setBuildFile("design.f");
     auto publish = [&](int version, const std::string& text) {
         server.client.diagnosticPublications.clear();
         changeWithoutDiagnostics(server, headerUri, version, text);
-        if (isolated) {
+        if (fullDesign) {
+            REQUIRE(server.m_driver->comp);
+            server.onDocDidSave({.textDocument = {.uri = headerUri}});
+        }
+        else if (isolated) {
             auto snapshot = server.m_driver->captureDiagnosticSnapshot({});
             REQUIRE(snapshot);
             auto output = server::executeDiagnosticJob(
@@ -642,7 +874,10 @@ TEST_CASE("Diagnostic publications retain opened URI aliases through close and r
     publish(7, broken);
     CHECK(hasError());
     publish(8, clean);
-    CHECK(server.client.getDiagnostics(headerUri).empty());
+    if (fullDesign)
+        CHECK_FALSE(hasError());
+    else
+        CHECK(server.client.getDiagnostics(headerUri).empty());
     publish(9, "class item; int value; int value; endclass\n");
     bool foundRelated = false;
     for (const auto& diagnostic : server.client.getDiagnostics(headerUri)) {
@@ -660,7 +895,10 @@ TEST_CASE("Diagnostic publications retain opened URI aliases through close and r
     publish(20, broken);
     CHECK(hasError());
     publish(21, clean);
-    CHECK(server.client.getDiagnostics(headerUri).empty());
+    if (fullDesign)
+        CHECK_FALSE(hasError());
+    else
+        CHECK(server.client.getDiagnostics(headerUri).empty());
 }
 #endif
 

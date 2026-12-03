@@ -698,7 +698,7 @@ protected:
     };
     /// The document save notification is sent from the client to the server when
     /// the document got saved in the client.
-    virtual void onDocDidSave(const DidSaveTextDocumentParams&) {}
+    virtual void onDocDidSave(const DidSaveTextDocumentParams&, RequestContext = {}) {}
 
     void registerDocDidSave() {
         this->template registerNotification<DidSaveTextDocumentParams, &Impl::onDocDidSave>(

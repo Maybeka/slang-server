@@ -9,8 +9,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <limits>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <rfl/to_generic.hpp>
 
 #include "slang/ast/symbols/MemberSymbols.h"
@@ -21,7 +25,9 @@
 #include "slang/parsing/Preprocessor.h"
 #include "slang/parsing/ParserMetadata.h"
 #include "slang/syntax/AllSyntax.h"
+#include "slang/syntax/SyntaxVisitor.h"
 #include "slang/util/OS.h"
+#include "slang/util/SmallMap.h"
 
 namespace server {
 namespace {
@@ -292,6 +298,22 @@ LocalDefinitionNameProof proveLocalDefinitionNames(
     return result;
 }
 
+void visitDeclarationOrigins(const syntax::SyntaxNode& declaration, auto&& record) {
+    // Expansion sites are fixed per buffer. Spelling offsets can vary, but
+    // they stay in the same original buffer and do not change file ownership.
+    SmallSet<BufferID, 8> buffers;
+    auto visit = [&](auto&& self, const syntax::SyntaxNode& node) -> void {
+        for (size_t i = 0; i < node.getChildCount(); ++i) {
+            if (auto child = node.childNode(i))
+                self(self, *child);
+            else if (auto token = node.childToken(i);
+                     token && buffers.insert(token.location().buffer()).second)
+                record(token.location());
+        }
+    };
+    visit(visit, declaration);
+}
+
 // Pure RTL declaration closure: retain the selected definitions and their global
 // child definitions in native input order, without making intervening roots fixed.
 // Compilation-unit namespaces, scoped types and interface ports keep the existing
@@ -403,21 +425,14 @@ std::optional<PackageClosure> rtlDeclarationClosure(
     for (auto member : selected) {
         roots.insert(rootPath(member->getFirstToken().location()));
         roots.insert(rootPath(member->getLastToken().location()));
-        auto origins = [&](auto&& self, const syntax::SyntaxNode& node) -> void {
-            for (size_t i = 0; i < node.getChildCount(); ++i) {
-                if (auto child = node.childNode(i))
-                    self(self, *child);
-                else if (auto token = node.childToken(i); token) {
-                    auto expanded = rootPath(token.location());
-                    if (knownRoots.contains(expanded))
-                        roots.insert(std::move(expanded));
-                    auto path = rootPath(sm.getFullyOriginalLoc(token.location()));
-                    if (knownRoots.contains(path))
-                        roots.insert(std::move(path));
-                }
-            }
-        };
-        origins(origins, *member);
+        visitDeclarationOrigins(*member, [&](SourceLocation location) {
+            auto expanded = rootPath(location);
+            if (knownRoots.contains(expanded))
+                roots.insert(std::move(expanded));
+            auto path = rootPath(sm.getFullyOriginalLoc(location));
+            if (knownRoots.contains(path))
+                roots.insert(std::move(path));
+        });
     }
     for (auto member : unit.members)
         if (member->kind != K::EmptyMember && std::ranges::find(selected, member) == selected.end())
@@ -473,7 +488,12 @@ std::optional<PackageClosure> rtlSubsetClosure(
     };
     std::vector<Node> nodes;
     std::map<std::string, std::vector<size_t>> names;
-    std::set<std::string> globals, opaqueGlobals, declaredUnitGlobals;
+    struct GlobalNameHash {
+        using is_transparent = void;
+        size_t operator()(std::string_view name) const { return slang::hash<std::string_view>{}(name); }
+    };
+    flat_hash_set<std::string, GlobalNameHash, std::equal_to<>> globals;
+    std::set<std::string> opaqueGlobals, declaredUnitGlobals;
     struct UnitImport {
         size_t unit;
         const syntax::MemberSyntax* syntax;
@@ -487,9 +507,16 @@ std::optional<PackageClosure> rtlSubsetClosure(
     std::map<std::string, std::vector<const syntax::MemberSyntax*>> rootMembers;
     // Physical ownership and compilation-input context are distinct: a shared
     // includer does not make every included sibling an immutable dependency.
-    auto rootPath = [](const SourceManager& sm, SourceLocation loc) {
+    // Many expansion buffers map back to the same physical file. Reuse its
+    // normalized path within this proof, with buffer IDs scoped to their manager.
+    flat_hash_map<const SourceManager*, flat_hash_map<BufferID, std::string>> physicalPaths;
+    auto rootPath = [&](const SourceManager& sm, SourceLocation loc) {
         loc = sm.getFullyExpandedLoc(loc);
-        return sm.getFullPath(loc.buffer()).lexically_normal().generic_string();
+        auto& paths = physicalPaths[&sm];
+        auto [entry, inserted] = paths.try_emplace(loc.buffer());
+        if (inserted)
+            entry->second = sm.getFullPath(loc.buffer()).lexically_normal().generic_string();
+        return entry->second;
     };
     for (size_t u = 0; u < owners.size(); ++u) {
         const auto& owner = owners[u];
@@ -508,11 +535,9 @@ std::optional<PackageClosure> rtlSubsetClosure(
             (owner->isLibraryUnit || owner->getSourceLibrary() ? "source-library-context" :
                                                                "compilation-unit-options");
         const auto& sm = owner->sourceManager();
-        std::set<std::string> knownRoots;
         for (auto id : owner->getSourceBufferIds())
             if (sm.isFileLoc(SourceLocation(id, 0)) && !sm.getFullPath(id).empty()) {
                 auto path = rootPath(sm, SourceLocation(id, 0));
-                knownRoots.insert(path);
                 rootUnits[path].insert(u);
                 auto input = SourceLocation(id, 0);
                 while (auto from = sm.getIncludedFrom(input.buffer()))
@@ -520,6 +545,7 @@ std::optional<PackageClosure> rtlSubsetClosure(
                 inputContexts[path].insert(rootPath(sm, input));
             }
         const auto& members = owner->root().as<syntax::CompilationUnitSyntax>().members;
+        syntax::SyntaxTree::MemberViewValidator memberValidator(*owner);
         std::map<const syntax::MemberSyntax*, std::set<std::string>> declaredNames;
         std::unique_ptr<ast::Compilation> namespaceProbe;
         if (isolateNamedUnitDeclarations) {
@@ -630,34 +656,13 @@ std::optional<PackageClosure> rtlSubsetClosure(
                 { if (unitEligible) unitReason = "unit-declaration-context";
                   unitEligible = false; } // Unmodeled $unit bindings stay native.
         }
+        // Every declaration would inherit this refusal. No other unit can
+        // contribute to the subset, so the dependency graph would be empty.
+        if (!unitEligible && owners.size() == 1)
+            return decline("no-safe-declarations");
         for (auto member : members) {
             if (member->kind == K::EmptyMember)
                 continue;
-            std::set<std::string> roots{
-                rootPath(sm, member->getFirstToken().location()),
-                rootPath(sm, member->getLastToken().location())};
-            auto declarationRoots = roots;
-            auto origins = [&](auto&& self, const syntax::SyntaxNode& node) -> void {
-                for (size_t i = 0; i < node.getChildCount(); ++i) {
-                    if (auto child = node.childNode(i))
-                        self(self, *child);
-                    else if (auto token = node.childToken(i); token) {
-                        auto expanded = rootPath(sm, token.location());
-                        if (knownRoots.contains(expanded)) {
-                            declarationRoots.insert(expanded);
-                            roots.insert(std::move(expanded));
-                        }
-                        auto path = rootPath(sm, sm.getFullyOriginalLoc(token.location()));
-                        if (knownRoots.contains(path))
-                            roots.insert(std::move(path));
-                    }
-                }
-            };
-            origins(origins, *member);
-            // Macro definition roots are dependencies, not declaration owners.
-            // Other consumers of the same macro must remain editable.
-            for (const auto& root : declarationRoots)
-                rootMembers[root].push_back(member);
             if (member->kind == K::PackageDeclaration) {
                 auto name = member->as<syntax::ModuleDeclarationSyntax>().header->name.valueText();
                 globals.emplace(name);
@@ -682,7 +687,7 @@ std::optional<PackageClosure> rtlSubsetClosure(
                 ? member->as<syntax::FunctionDeclarationSyntax>().prototype->name->as<syntax::IdentifierNameSyntax>().identifier.valueText()
                 : member->as<syntax::ModuleDeclarationSyntax>().header->name.valueText();
             Node node{u, member, std::string(name),
-                      {}, {}, std::move(roots), std::move(declarationRoots), {}, {}, {}, {}, unitEligible, unitReason};
+                      {}, {}, {}, {}, {}, {}, {}, {}, unitEligible, unitReason};
             node.unitType=unitType;
             node.unitSubroutine=unitSubroutine;
             if (unitType || unitSubroutine) {
@@ -701,17 +706,8 @@ std::optional<PackageClosure> rtlSubsetClosure(
             for (const auto* instance : meta.globalInstances)
                 (isolateNamedUnitDeclarations ? node.instanceDependencies : node.dependencies)
                     .emplace(instance->type.valueText());
-            {
-                // Recovery tokens can survive without a retained diagnostic.
-                // Validate every declaration before constructing a combined view.
-                const syntax::MemberSyntax* one[] = {member};
-                try {
-                    (void)syntax::SyntaxTree::selectCompilationUnitMembers(owner, one, true);
-                }
-                catch (const std::invalid_argument&) {
-                    node.reject("syntax-error-root");
-                }
-            }
+            if (node.eligible && !memberValidator.canSelect(*member, meta))
+                node.reject("syntax-error-root");
             if (member->kind == K::PackageDeclaration) {
                 if (auto package = namespaceProbe->getPackage(node.name))
                     for (const auto& symbol : package->members())
@@ -730,30 +726,6 @@ std::optional<PackageClosure> rtlSubsetClosure(
                     for (auto item : import->items)
                         node.dependencies.emplace(item->package.valueText());
             }
-            auto inspect = [&](auto&& self, const syntax::SyntaxNode& syntax) -> void {
-                if (isolateNamedUnitDeclarations && syntax.kind == K::UnitScope)
-                    node.reject("explicit-unit-context");
-                if (unitType && syntax.kind==K::ClassMethodPrototype &&
-                    std::ranges::any_of(syntax.as<syntax::ClassMethodPrototypeSyntax>().qualifiers,
-                        [](const auto& token){return token.kind==parsing::TokenKind::ExternKeyword;}))
-                    node.reject("external-unit-method-context");
-                if (((syntax.kind == K::ScopedName || syntax.kind == K::PackageImportDeclaration) &&
-                     !isolateNamedUnitDeclarations) ||
-                    ((syntax.kind == K::ModuleDeclaration || syntax.kind == K::InterfaceDeclaration ||
-                      syntax.kind == K::ProgramDeclaration) && &syntax != member))
-                    node.reject("scoped-or-nested-context");
-                for (size_t i = 0; i < syntax.getChildCount(); ++i) {
-                    if (auto child = syntax.childNode(i))
-                        self(self, *child);
-                    else if (auto token = syntax.childToken(i);
-                             token && token.kind == parsing::TokenKind::Identifier) {
-                        node.identifiers.emplace(token.valueText());
-                        if (isNamespaceLookupIdentifier(syntax, token))
-                            node.definitionLookups.emplace(token.valueText());
-                    }
-                }
-            };
-            inspect(inspect, *member);
             if (unitType || unitSubroutine) {
                 for (const auto& exported:node.localNames) {
                     globals.insert(exported);
@@ -767,6 +739,91 @@ std::optional<PackageClosure> rtlSubsetClosure(
             nodes.push_back(std::move(node));
         }
     }
+    // Every dependency check below concerns a name declared or imported at
+    // compilation-unit scope. Inventory all units before filtering identifiers
+    // so that forward references and imports from later files still participate.
+    // The inventory above appends candidate nodes in unit/member order.
+    auto nextNode = nodes.begin();
+    for (size_t u = 0; u < owners.size(); ++u) {
+        const auto& sm = owners[u]->sourceManager();
+        const auto& unit = owners[u]->root().as<syntax::CompilationUnitSyntax>();
+        auto knownRoot = [&](const std::string& path) {
+            const auto found = rootUnits.find(path);
+            return found != rootUnits.end() && found->second.contains(u);
+        };
+        for (auto member : unit.members) {
+            if (member->kind == K::EmptyMember)
+                continue;
+            Node* candidate = nullptr;
+            if (nextNode != nodes.end() && nextNode->unit == u && nextNode->syntax == member) {
+                candidate = &*nextNode;
+                ++nextNode;
+            }
+            std::set<std::string> declarationRoots{
+                rootPath(sm, member->getFirstToken().location()),
+                rootPath(sm, member->getLastToken().location())};
+            auto roots = declarationRoots;
+            auto recordOrigin = [&](SourceLocation location) {
+                auto expanded = rootPath(sm, location);
+                if (knownRoot(expanded)) {
+                    declarationRoots.insert(expanded);
+                    roots.insert(std::move(expanded));
+                }
+                auto original = rootPath(sm, sm.getFullyOriginalLoc(location));
+                if (knownRoot(original))
+                    roots.insert(std::move(original));
+            };
+            if (candidate) {
+                auto& node = *candidate;
+                // Check provenance and name dependencies on the same tokens.
+                SmallSet<BufferID, 8> buffers;
+                auto inspect = [&](auto&& self, const syntax::SyntaxNode& syntax) -> void {
+                    if (isolateNamedUnitDeclarations && syntax.kind == K::UnitScope)
+                        node.reject("explicit-unit-context");
+                    if (node.unitType && syntax.kind == K::ClassMethodPrototype &&
+                        std::ranges::any_of(syntax.as<syntax::ClassMethodPrototypeSyntax>().qualifiers,
+                                            [](const auto& token) {
+                            return token.kind == parsing::TokenKind::ExternKeyword;
+                        }))
+                        node.reject("external-unit-method-context");
+                    if (((syntax.kind == K::ScopedName || syntax.kind == K::PackageImportDeclaration) &&
+                         !isolateNamedUnitDeclarations) ||
+                        ((syntax.kind == K::ModuleDeclaration || syntax.kind == K::InterfaceDeclaration ||
+                          syntax.kind == K::ProgramDeclaration) && &syntax != node.syntax))
+                        node.reject("scoped-or-nested-context");
+                    const auto count = syntax.getChildCount();
+                    for (size_t i = 0; i < count; ++i) {
+                        if (auto child = syntax.childNode(i)) {
+                            self(self, *child);
+                        }
+                        else if (auto token = syntax.childToken(i)) {
+                            if (buffers.insert(token.location().buffer()).second)
+                                recordOrigin(token.location());
+                            if (token.kind == parsing::TokenKind::Identifier &&
+                                globals.contains(token.valueText())) {
+                                node.identifiers.emplace(token.valueText());
+                                if (isNamespaceLookupIdentifier(syntax, token))
+                                    node.definitionLookups.emplace(token.valueText());
+                            }
+                        }
+                    }
+                };
+                inspect(inspect, *node.syntax);
+            }
+            else {
+                visitDeclarationOrigins(*member, recordOrigin);
+            }
+            // Macro definition roots are dependencies, not declaration owners.
+            // Other consumers of the same macro must remain editable.
+            for (const auto& root : declarationRoots)
+                rootMembers[root].push_back(member);
+            if (candidate) {
+                candidate->roots = std::move(roots);
+                candidate->declarationRoots = std::move(declarationRoots);
+            }
+        }
+    }
+    SLANG_ASSERT(nextNode == nodes.end());
     if (isolateNamedUnitDeclarations)
         for (auto& node : nodes)
             for (size_t i=0; i<unitImports.size(); ++i) {
@@ -1180,36 +1237,47 @@ std::optional<PackageClosure> rtlSubsetClosure(
     }
 }
 
+struct MacroLocationProjection {
+    SourceLocation invocation;
+    SourceLocation originalBase;
+
+    static std::optional<MacroLocationProjection> forBuffer(const SourceManager& sources,
+                                                            BufferID buffer) {
+        const SourceLocation base(buffer, 0);
+        if (!sources.isMacroLoc(base))
+            return std::nullopt;
+        // SourceManager follows the same original buffer chain at every offset.
+        // Each hop adds the current offset to its recorded original location.
+        return MacroLocationProjection{sources.getFullyExpandedLoc(base),
+                                       sources.getFullyOriginalLoc(base)};
+    }
+};
+
 struct ProjectedBufferWitness {
-    bool physical = false;
+    std::optional<MacroLocationProjection> leftMacro, rightMacro;
     bool samePath = false;
 };
-using ProjectedBufferWitnesses =
-    std::map<std::pair<uint64_t, uint64_t>, ProjectedBufferWitness>;
+using ProjectedBufferWitnesses = flat_hash_map<uint64_t, ProjectedBufferWitness>;
 
 bool sameProjectedSyntax(const syntax::SyntaxNode& left, const syntax::SyntaxNode& right,
                          const SourceManager& aSources, const SourceManager& bSources,
-                         bool relocatedParserDirective = false,
-                         ProjectedBufferWitnesses* pathMatches = nullptr) {
+                         ProjectedBufferWitnesses& pathMatches,
+                         bool relocatedParserDirective = false) {
     if (&left == &right)
         return true;
     if (left.kind != right.kind || left.getChildCount() != right.getChildCount())
         return false;
-    // A large declaration can contain millions of tokens from a handful of
-    // physical files. Compare each buffer pair's paths once, while retaining
-    // the expanded/original location and offset checks for every token. This
-    // memo is local to this comparison, so it cannot outlive a source namespace.
-    ProjectedBufferWitnesses localPaths;
-    if (!pathMatches)
-        pathMatches = &localPaths;
+    // Reuse paths across declarations from this pair of source managers while
+    // retaining the expanded/original location and offset checks for each token.
     auto buffers = [&](SourceLocation a, SourceLocation b) -> const ProjectedBufferWitness& {
-        const auto key = std::pair{uint64_t(a.buffer().getId()), uint64_t(b.buffer().getId())};
-        auto [entry, inserted] = pathMatches->try_emplace(key);
+        const auto key = (uint64_t(a.buffer().getId()) << 32) | b.buffer().getId();
+        auto [entry, inserted] = pathMatches.try_emplace(key);
         if (inserted) {
             auto& witness = entry->second;
-            witness.physical = !aSources.isMacroLoc(a) && !bSources.isMacroLoc(b);
-            witness.samePath = witness.physical &&
-                               aSources.getFullPath(a.buffer()) == bSources.getFullPath(b.buffer());
+            witness.leftMacro = MacroLocationProjection::forBuffer(aSources, a.buffer());
+            witness.rightMacro = MacroLocationProjection::forBuffer(bSources, b.buffer());
+            if (!witness.leftMacro && !witness.rightMacro)
+                witness.samePath = aSources.getFullPath(a.buffer()) == bSources.getFullPath(b.buffer());
         }
         return entry->second;
     };
@@ -1220,21 +1288,26 @@ bool sameProjectedSyntax(const syntax::SyntaxNode& left, const syntax::SyntaxNod
         // Physical locations are already fully original and expanded. The
         // buffer kind is immutable, so do not acquire four source-manager locks
         // per physical token merely to rediscover this identity projection.
-        if (witness.physical)
+        if (!witness.leftMacro && !witness.rightMacro)
             return (relocatedParserDirective || a.offset() == b.offset()) && witness.samePath;
+        // Comparing projected buffers can grow the hash table, so take the
+        // projected locations before making another lookup.
+        const auto left = witness.leftMacro;
+        const auto right = witness.rightMacro;
         auto same = [&](SourceLocation x, SourceLocation y) {
             if (!relocatedParserDirective && x.offset() != y.offset())
                 return false;
             return buffers(x, y).samePath;
         };
-        return same(aSources.getFullyExpandedLoc(a), bSources.getFullyExpandedLoc(b)) &&
-               same(aSources.getFullyOriginalLoc(a), bSources.getFullyOriginalLoc(b));
+        return same(left ? left->invocation : a, right ? right->invocation : b) &&
+               same(left ? left->originalBase + a.offset() : a,
+                    right ? right->originalBase + b.offset() : b);
     };
     for (size_t i = 0; i < left.getChildCount(); ++i) {
         if (auto child = left.childNode(i)) {
             auto other = right.childNode(i);
             if (!other || !sameProjectedSyntax(*child, *other, aSources, bSources,
-                                                relocatedParserDirective, pathMatches))
+                                                pathMatches, relocatedParserDirective))
                 return false;
         }
         else {
@@ -1246,8 +1319,20 @@ bool sameProjectedSyntax(const syntax::SyntaxNode& left, const syntax::SyntaxNod
             if (!locationMatches(a.location(), b.location()))
                 return false;
             auto at = a.trivia(), bt = b.trivia();
-            if (at.size() != bt.size())
+            if (at.size() != bt.size()) {
+                const auto onlyLeadingNewlines = [](const auto& trivia) {
+                    return !trivia.empty() && std::ranges::all_of(trivia, [](const auto& item) {
+                        return item.kind == parsing::TriviaKind::EndOfLine &&
+                               item.getRawText() == "\n" && !item.getExplicitLocation();
+                    });
+                };
+                // Only the already validated external parser-state directive can
+                // move across blank lines. Both forms still begin on a new line.
+                if (relocatedParserDirective && a.kind == parsing::TokenKind::Directive &&
+                    onlyLeadingNewlines(at) && onlyLeadingNewlines(bt))
+                    continue;
                 return false;
+            }
             for (size_t n = 0; n < at.size(); ++n) {
                 if (at[n].kind != bt[n].kind || at[n].getRawText() != bt[n].getRawText())
                     return false;
@@ -1287,7 +1372,7 @@ bool sameProjectedSyntax(const syntax::SyntaxNode& left, const syntax::SyntaxNod
                     const bool relocate = parserStateDirective(an->kind) &&
                         outsideTokenFile(aSources, *an, a.location()) &&
                         outsideTokenFile(bSources, *bn, b.location());
-                    if (!sameProjectedSyntax(*an, *bn, aSources, bSources, relocate, pathMatches))
+                    if (!sameProjectedSyntax(*an, *bn, aSources, bSources, pathMatches, relocate))
                         return false;
                 }
                 // Error-recovery trivia is not a valid provider proof.
@@ -1366,21 +1451,14 @@ std::optional<PackageClosure> packageClosure(const std::shared_ptr<syntax::Synta
         for (auto member : selected) {
             roots.emplace(rootPath(member->getFirstToken().location()));
             roots.emplace(rootPath(member->getLastToken().location()));
-            auto origins = [&](auto&& self, const syntax::SyntaxNode& node) -> void {
-                for (size_t i = 0; i < node.getChildCount(); ++i) {
-                    if (auto child = node.childNode(i))
-                        self(self, *child);
-                    else if (auto token = node.childToken(i); token) {
-                        auto expanded = rootPath(token.location());
-                        if (knownRoots.contains(expanded))
-                            roots.emplace(std::move(expanded));
-                        auto path = rootPath(sources.getFullyOriginalLoc(token.location()));
-                        if (knownRoots.contains(path))
-                            roots.emplace(std::move(path));
-                    }
-                }
-            };
-            origins(origins, *member);
+            visitDeclarationOrigins(*member, [&](SourceLocation location) {
+                auto expanded = rootPath(location);
+                if (knownRoots.contains(expanded))
+                    roots.emplace(std::move(expanded));
+                auto path = rootPath(sources.getFullyOriginalLoc(location));
+                if (knownRoots.contains(path))
+                    roots.emplace(std::move(path));
+            });
         }
         // Whole-file query routing remains valid only when these physical roots
         // contain no unselected siblings. Mixed files await location projection.
@@ -1407,32 +1485,158 @@ std::optional<PackageClosure> packageClosure(const std::shared_ptr<syntax::Synta
 }
 } // namespace
 
-bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const SourceManager& sources,
-                                    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees,
-                                    std::string_view* refusal) {
+struct ProjectedNamespaceProviderIndex {
+    using Metadata = std::unordered_map<const syntax::SyntaxNode*,
+                                        const parsing::ParserMetadata::Node*>;
+    using Position = std::pair<std::filesystem::path, size_t>;
+    struct UnitDeclaration {
+        const syntax::SyntaxNode* node;
+        const syntax::SyntaxTree* tree;
+        BufferID source;
+        BufferID includeRoot;
+    };
+    struct Definition {
+        const ast::Symbol* symbol;
+        BufferID source;
+    };
+    std::unordered_map<const syntax::SyntaxNode*, const syntax::SyntaxTree*> owners;
+    Metadata metadata;
+    std::vector<UnitDeclaration> declarations;
+    std::map<Position, size_t> positions;
+    // Names are backed by the frozen library's ordered definitions vector.
+    std::unordered_map<std::string_view, Definition> definitions;
+
+    const Definition* findDefinition(std::string_view name) const {
+        auto found = definitions.find(name);
+        return found == definitions.end() ? nullptr : &found->second;
+    }
+
+    static void addMetadata(Metadata& index, const syntax::SyntaxTree& tree) {
+        for (const auto& [declaration, metadata] : tree.getMetadata().nodeMeta)
+            index.try_emplace(declaration, &metadata);
+    }
+
+    ProjectedNamespaceProviderIndex(ast::Compilation& compilation,
+                                   std::span<const std::string> definitionNames) {
+        if (!definitionNames.empty()) {
+            definitions.reserve(definitionNames.size());
+            const auto& root = compilation.getRoot();
+            const auto* sources = compilation.getSourceManager();
+            for (const auto& name : definitionNames) {
+                const auto* symbol = compilation.tryGetDefinition(name, root).definition;
+                const auto source = symbol ? sources->getFullyExpandedLoc(symbol->location).buffer()
+                                           : BufferID{};
+                definitions.try_emplace(name, Definition{symbol, source});
+            }
+        }
+        flat_hash_map<BufferID, BufferID> includeRoots;
+        for (const auto& tree : compilation.getSyntaxTrees()) {
+            // A projected tree can retain metadata from another view of the
+            // same unit. First metadata and lexical owner are indexed separately.
+            addMetadata(metadata, *tree);
+            if (tree->root().kind != syntax::SyntaxKind::CompilationUnit)
+                continue;
+            const auto& sources = *compilation.getSourceManager();
+            for (const auto* member : tree->root().as<syntax::CompilationUnitSyntax>().members) {
+                owners.try_emplace(member, tree.get());
+                using K = syntax::SyntaxKind;
+                switch (member->kind) {
+                    case K::PackageImportDeclaration:
+                    case K::ClassDeclaration:
+                    case K::TypedefDeclaration:
+                    case K::FunctionDeclaration:
+                    case K::TaskDeclaration:
+                        break;
+                    default:
+                        continue;
+                }
+                const auto location = sources.getFullyExpandedLoc(
+                    member->getFirstToken().location());
+                const auto source = location.buffer();
+                auto [root, inserted] = includeRoots.try_emplace(source, source);
+                if (inserted) {
+                    auto entry = source;
+                    while (auto parent = sources.getIncludedFrom(entry))
+                        entry = sources.getFullyExpandedLoc(parent).buffer();
+                    root->second = entry;
+                }
+                // Position lookup preserves the first match. Absence checks
+                // still visit every declaration in compilation order.
+                positions.try_emplace(Position{sources.getFullPath(source),
+                                               location.offset()}, declarations.size());
+                declarations.push_back({member, tree.get(), source, root->second});
+            }
+        }
+    }
+
+    size_t chargedBytes() const {
+        auto hashBytes = [](const auto& table) {
+            return table.bucket_count() * sizeof(void*) +
+                   table.size() * (sizeof(typename std::decay_t<decltype(table)>::value_type) +
+                                   2 * sizeof(void*));
+        };
+        size_t bytes = sizeof(*this) + hashBytes(owners) + hashBytes(metadata) +
+                       hashBytes(definitions) +
+                       declarations.capacity() * sizeof(UnitDeclaration);
+        for (const auto& entry : positions)
+            bytes += sizeof(entry) + 4 * sizeof(void*) +
+                     entry.first.first.native().capacity() * sizeof(std::filesystem::path::value_type);
+        return bytes;
+    }
+};
+
+namespace {
+struct NamespaceSyntaxProof {
+    flat_hash_set<const syntax::SyntaxTree*> verifiedTrees;
+    size_t completedTreeCount = 0;
+    size_t reusedComparisons = 0;
+};
+
+bool checkTrustedLibraryNamespace(const TrustedUvmLibrary& library, const SourceManager& sources,
+                                  std::span<const std::shared_ptr<syntax::SyntaxTree>> trees,
+                                  NamespaceSyntaxProof& syntaxProof, std::string_view* refusal) {
     if (refusal) *refusal = {};
     auto decline = [&](std::string_view category) {
         if (refusal) *refusal = category;
         return false;
     };
     std::set<std::string_view> seenDefinitions;
-    std::set<const syntax::SyntaxNode*> seenUnitImports;
+    std::set<const syntax::SyntaxNode*> seenUnitDeclarations;
+    ProjectedBufferWitnesses projectedPaths;
+    std::optional<flat_hash_set<std::string_view>> fixedPackages, fixedDefinitions;
+    auto isFixedName = [&](std::string_view name, bool package) {
+        const auto& names = package ? library.packages : library.definitions;
+        if (names.size() <= 1)
+            return !names.empty() && names.front() == name;
+        auto& lookup = package ? fixedPackages : fixedDefinitions;
+        if (!lookup) {
+            auto& index = lookup.emplace();
+            index.reserve(names.size());
+            for (const auto& fixed : names)
+                index.emplace(fixed);
+        }
+        return lookup->contains(name);
+    };
     std::map<std::string_view, const syntax::SyntaxNode*> currentBindingPackages;
     std::map<std::string_view, bool> nativeWildcardWitnesses;
+    std::optional<std::unordered_map<std::string_view, const syntax::ModuleDeclarationSyntax*>>
+        currentWildcardPackages;
     bool usedLocalBindingProof = false;
     std::map<const syntax::SyntaxTree*, const syntax::SyntaxTree*> unitCorrespondence;
+    std::optional<ProjectedNamespaceProviderIndex::Metadata> currentMetadata;
+    std::optional<ProjectedNamespaceProviderIndex> localProviderIndex;
     const syntax::SyntaxTree* currentTree = nullptr;
+    bool currentTreeVerified = false;
     auto bindUnit = [&](const syntax::SyntaxTree* provider) {
         auto [found, inserted] = unitCorrespondence.emplace(provider, currentTree);
         return inserted || found->second == currentTree || decline("compilation-unit-context");
     };
-    auto providerTreeFor = [&](const syntax::SyntaxNode* node) -> const syntax::SyntaxTree* {
-        for (const auto& tree : library.compilation->getSyntaxTrees())
-            if (tree->root().kind == syntax::SyntaxKind::CompilationUnit &&
-                std::ranges::any_of(tree->root().as<syntax::CompilationUnitSyntax>().members,
-                                    [&](const auto* member) { return member == node; }))
-                return tree.get();
-        return nullptr;
+    auto getProviderUnits = [&]() -> const ProjectedNamespaceProviderIndex& {
+        if (library.projectedNamespaceIndex)
+            return *library.projectedNamespaceIndex;
+        if (!localProviderIndex)
+            localProviderIndex.emplace(*library.compilation, library.definitions);
+        return *localProviderIndex;
     };
     auto matchesNativeWildcard = [&](std::string_view name) {
         auto [witness, inserted] = nativeWildcardWitnesses.try_emplace(name, false);
@@ -1443,24 +1647,27 @@ bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const Sour
         if (original == library.nativeWildcardPackages.end() ||
             (*original)->header->name.valueText() != name)
             return false;
-        const syntax::ModuleDeclarationSyntax* current = nullptr;
-        for (const auto& tree : trees) {
-            if (tree->root().kind != syntax::SyntaxKind::CompilationUnit)
-                continue;
-            for (auto member : tree->root().as<syntax::CompilationUnitSyntax>().members) {
-                if (member->kind != syntax::SyntaxKind::PackageDeclaration)
+        if (!currentWildcardPackages) {
+            auto& packages = currentWildcardPackages.emplace();
+            for (const auto& tree : trees) {
+                if (tree->root().kind != syntax::SyntaxKind::CompilationUnit)
                     continue;
-                const auto& declaration = member->as<syntax::ModuleDeclarationSyntax>();
-                if (declaration.header->name.valueText() == name) {
-                    if (current)
-                        return false; // Native duplicate package resolution can change exports.
-                    current = &declaration;
+                for (auto member : tree->root().as<syntax::CompilationUnitSyntax>().members) {
+                    if (member->kind != syntax::SyntaxKind::PackageDeclaration)
+                        continue;
+                    const auto& declaration = member->as<syntax::ModuleDeclarationSyntax>();
+                    auto [it, unique] =
+                        packages.emplace(declaration.header->name.valueText(), &declaration);
+                    if (!unique)
+                        it->second = nullptr; // Duplicate packages can change native exports.
                 }
             }
         }
-        if (current)
-            witness->second = *original == current || sameProjectedSyntax(
-                **original, *current, *library.compilation->getSourceManager(), sources);
+        auto current = currentWildcardPackages->find(name);
+        if (current != currentWildcardPackages->end() && current->second)
+            witness->second = *original == current->second || sameProjectedSyntax(
+                **original, *current->second, *library.compilation->getSourceManager(), sources,
+                projectedPaths);
         return witness->second;
     };
     auto compatible = [&](const syntax::SyntaxNode& member) {
@@ -1479,29 +1686,27 @@ bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const Sour
             // visible in native single-unit binding but absent from that scope.
             // Lazy bodies prevent proving the absence of every such dependency.
             if (library.projectedDefinitions) {
-                    const auto& providerSources = *library.compilation->getSourceManager();
-                    auto point = sources.getFullyExpandedLoc(member.getFirstToken().location());
-                    for (const auto& tree : library.compilation->getSyntaxTrees()) {
-                        if (tree->root().kind != syntax::SyntaxKind::CompilationUnit) continue;
-                        for (auto original : tree->root().as<syntax::CompilationUnitSyntax>().members) {
-                            if (original->kind != syntax::SyntaxKind::PackageImportDeclaration &&
-                                original->kind != syntax::SyntaxKind::ClassDeclaration &&
-                                original->kind != syntax::SyntaxKind::TypedefDeclaration &&
-                                original->kind != syntax::SyntaxKind::FunctionDeclaration &&
-                                original->kind != syntax::SyntaxKind::TaskDeclaration) continue;
-                            auto before = providerSources.getFullyExpandedLoc(
-                                original->getFirstToken().location());
-                            if (providerSources.getFullPath(before.buffer()) != sources.getFullPath(point.buffer()) ||
-                                before.offset() != point.offset()) continue;
-                            if (!sameProjectedSyntax(*original, member, providerSources, sources))
-                                return decline(original->kind==syntax::SyntaxKind::PackageImportDeclaration
-                                    ? "unit-import-syntax" : "unit-type-syntax");
-                            if (!bindUnit(tree.get())) return false;
-                            seenUnitImports.insert(original);
-                            return true;
-                        }
+                const auto& units = getProviderUnits();
+                if (!units.positions.empty()) {
+                    const auto point = sources.getFullyExpandedLoc(member.getFirstToken().location());
+                    auto found = units.positions.find({sources.getFullPath(point.buffer()),
+                                                       point.offset()});
+                    if (found != units.positions.end()) {
+                        const auto& declaration = units.declarations[found->second];
+                        const auto* original = declaration.node;
+                        const auto& providerSources = *library.compilation->getSourceManager();
+                        if (currentTreeVerified)
+                            ++syntaxProof.reusedComparisons;
+                        else if (!sameProjectedSyntax(*original, member, providerSources, sources,
+                                                      projectedPaths))
+                            return decline(original->kind == syntax::SyntaxKind::PackageImportDeclaration
+                                ? "unit-import-syntax" : "unit-type-syntax");
+                        if (!bindUnit(declaration.tree))
+                            return false;
+                        seenUnitDeclarations.insert(original);
+                        return true;
                     }
-
+                }
             }
             if (library.projectedDefinitions) {
                 using K=syntax::SyntaxKind;
@@ -1579,8 +1784,10 @@ bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const Sour
         }
         const auto& declaration = member.as<syntax::ModuleDeclarationSyntax>();
         const auto name = declaration.header->name.valueText();
-        const auto& names = package ? library.packages : library.definitions;
-        if (std::ranges::find(names, name) == names.end()) {
+        const bool projectedDefinition = library.projectedDefinitions && definition;
+        const auto* projected = projectedDefinition ? getProviderUnits().findDefinition(name)
+                                                    : nullptr;
+        if (projectedDefinition ? !projected : !isFixedName(name, package)) {
             if (definition && std::ranges::binary_search(library.locallyBoundDefinitionNames, name)) {
                 usedLocalBindingProof = true;
                 return true;
@@ -1600,58 +1807,65 @@ bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const Sour
         const ast::Symbol* original = nullptr;
         if (package)
             original = library.compilation->getPackage(name);
+        else if (projected)
+            original = projected->symbol;
         else
             original = library.compilation->tryGetDefinition(name, library.compilation->getRoot())
                            .definition;
         if (!original)
             return decline("missing-provider-declaration");
         const auto* ownerSources = library.compilation->getSourceManager();
-        auto provider = ownerSources->getFullPath(
-            ownerSources->getFullyExpandedLoc(original->location).buffer());
-        auto current = sources.getFullPath(
-            sources.getFullyExpandedLoc(declaration.header->name.location()).buffer());
-        if (original->getSyntax() != &member && (current.empty() || current != provider))
-            return decline("provider-path-conflict");
-        if (library.projectedDefinitions) {
-            auto tree = providerTreeFor(original->getSyntax());
-            if (!tree) return decline("provider-metadata");
-            if (!bindUnit(tree)) return false;
+        const bool verifiedDefinition = projectedDefinition && currentTreeVerified;
+        if (!verifiedDefinition && original->getSyntax() != &member) {
+            const auto& provider = ownerSources->getFullPath(
+                projected ? projected->source :
+                            ownerSources->getFullyExpandedLoc(original->location).buffer());
+            const auto& current = sources.getFullPath(
+                sources.getFullyExpandedLoc(declaration.header->name.location()).buffer());
+            if (current.empty() || current != provider)
+                return decline("provider-path-conflict");
         }
-        if (library.projectedDefinitions && definition) {
+        if (library.projectedDefinitions) {
+            const auto& units = getProviderUnits().owners;
+            auto owner = units.find(original->getSyntax());
+            if (owner == units.end())
+                return decline("provider-metadata");
+            if (!bindUnit(owner->second))
+                return false;
+        }
+        if (projectedDefinition) {
             if (!seenDefinitions.insert(name).second)
                 return decline("duplicate-projected-definition");
-            if (!original->getSyntax() || !currentTree)
+            if (verifiedDefinition) {
+                ++syntaxProof.reusedComparisons;
+                return true;
+            }
+            const auto* providerDeclaration = original->getSyntax();
+            if (!providerDeclaration || !currentTree)
                 return decline("provider-metadata");
-            const auto& providerTrees = library.compilation->getSyntaxTrees();
-            auto providerTree = std::ranges::find_if(providerTrees, [&](const auto& tree) {
-                return std::ranges::any_of(tree->getMetadata().nodeMeta, [&](const auto& entry) {
-                    return entry.first == original->getSyntax();
-                });
-            });
-            if (providerTree == providerTrees.end())
+            const auto& providerMetadata = getProviderUnits().metadata;
+            if (!currentMetadata)
+                ProjectedNamespaceProviderIndex::addMetadata(currentMetadata.emplace(),
+                                                             *currentTree);
+            auto before = providerMetadata.find(providerDeclaration);
+            auto after = currentMetadata->find(&declaration);
+            if (before == providerMetadata.end() || after == currentMetadata->end())
                 return decline("provider-metadata");
-            const auto& before = (*providerTree)->getMetadata().nodeMeta;
-            const auto& after = currentTree->getMetadata().nodeMeta;
-            auto a = std::ranges::find_if(before, [&](const auto& entry) {
-                return entry.first == original->getSyntax();
-            });
-            auto b = std::ranges::find_if(after, [&](const auto& entry) {
-                return entry.first == &member;
-            });
-            if (a == before.end() || b == after.end())
-                return decline("provider-metadata");
-            if (a->second.defaultNetType != b->second.defaultNetType ||
-                a->second.unconnectedDrive != b->second.unconnectedDrive ||
-                a->second.cellDefine != b->second.cellDefine ||
-                a->second.timeScale != b->second.timeScale)
+            const auto& a = *before->second;
+            const auto& b = *after->second;
+            if (a.defaultNetType != b.defaultNetType || a.unconnectedDrive != b.unconnectedDrive ||
+                a.cellDefine != b.cellDefine || a.timeScale != b.timeScale)
                 return decline("parser-context");
-            if (!sameProjectedSyntax(*original->getSyntax(), member, *ownerSources, sources))
+            if (!sameProjectedSyntax(*providerDeclaration, member, *ownerSources, sources,
+                                     projectedPaths))
                 return decline("projected-syntax");
         }
         return true;
     };
     for (const auto& tree : trees) {
         currentTree = tree.get();
+        currentTreeVerified = syntaxProof.verifiedTrees.contains(currentTree);
+        currentMetadata.reset();
         const auto& root = tree->root();
         if (root.kind == syntax::SyntaxKind::CompilationUnit) {
             for (auto member : root.as<syntax::CompilationUnitSyntax>().members)
@@ -1675,6 +1889,9 @@ bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const Sour
             }
             return false;
         }
+        // The full namespace can still be refused after this unit. Its local
+        // declaration checks have already finished and remain reusable.
+        ++syntaxProof.completedTreeCount;
     }
     if (usedLocalBindingProof) {
         const auto& ownerSources = *library.compilation->getSourceManager();
@@ -1683,32 +1900,32 @@ bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const Sour
             const auto* original = library.compilation->getPackage(name)->getSyntax();
             if (current == currentBindingPackages.end() || !current->second ||
                 (original != current->second &&
-                 !sameProjectedSyntax(*original, *current->second, ownerSources, sources)))
+                 !sameProjectedSyntax(*original, *current->second, ownerSources, sources,
+                                      projectedPaths)))
                 return decline("local-binding-package-context");
         }
     }
     if (library.projectedDefinitions) {
         const auto& providerSources = *library.compilation->getSourceManager();
-        for (const auto& providerTree : library.compilation->getSyntaxTrees()) {
-            if (providerTree->root().kind != syntax::SyntaxKind::CompilationUnit) continue;
-            for (auto original : providerTree->root().as<syntax::CompilationUnitSyntax>().members) {
-                if ((original->kind != syntax::SyntaxKind::PackageImportDeclaration &&
-                     original->kind != syntax::SyntaxKind::ClassDeclaration &&
-                     original->kind != syntax::SyntaxKind::TypedefDeclaration &&
-                     original->kind != syntax::SyntaxKind::FunctionDeclaration &&
-                     original->kind != syntax::SyntaxKind::TaskDeclaration) ||
-                    seenUnitImports.contains(original)) continue;
-                auto point = providerSources.getFullyExpandedLoc(original->getFirstToken().location());
-                auto entry=point;
-                while (auto parent=providerSources.getIncludedFrom(entry.buffer()))
-                    entry=providerSources.getFullyExpandedLoc(parent);
+        const auto& provider = getProviderUnits();
+        std::optional<std::unordered_set<std::filesystem::path>> currentPaths;
+        auto hasCurrentPath = [&](const std::filesystem::path& path) {
+            if (!currentPaths) {
+                auto& paths = currentPaths.emplace();
                 for (const auto& tree : trees)
                     for (auto id : tree->getSourceBufferIds())
-                        if (sources.getFullPath(id) == providerSources.getFullPath(point.buffer()) ||
-                            sources.getFullPath(id) == providerSources.getFullPath(entry.buffer()))
-                            return decline(original->kind==syntax::SyntaxKind::PackageImportDeclaration
-                                ? "missing-current-unit-import" : "missing-current-unit-type");
+                        paths.insert(sources.getFullPath(id));
             }
+            return currentPaths->contains(path);
+        };
+        for (const auto& declaration : provider.declarations) {
+            if (seenUnitDeclarations.contains(declaration.node))
+                continue;
+            if (hasCurrentPath(providerSources.getFullPath(declaration.source)) ||
+                (declaration.includeRoot != declaration.source &&
+                 hasCurrentPath(providerSources.getFullPath(declaration.includeRoot))))
+                return decline(declaration.node->kind == syntax::SyntaxKind::PackageImportDeclaration
+                    ? "missing-current-unit-import" : "missing-current-unit-type");
         }
         // A direct provider import may precede adding consumer-only syntax.
         // Require the declaration when its physical input is actually present;
@@ -1716,20 +1933,22 @@ bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const Sour
         for (const auto& name : library.definitions) {
             if (seenDefinitions.contains(name))
                 continue;
-            const auto* original = library.compilation->tryGetDefinition(
-                name, library.compilation->getRoot()).definition;
-            if (!original)
+            const auto* definition = provider.findDefinition(name);
+            if (!definition || !definition->symbol)
                 return decline("missing-provider-declaration");
-            const auto* providerSources = library.compilation->getSourceManager();
-            const auto path = providerSources->getFullPath(
-                providerSources->getFullyExpandedLoc(original->location).buffer());
-            for (const auto& tree : trees)
-                for (auto id : tree->getSourceBufferIds())
-                    if (sources.getFullPath(id) == path)
-                        return decline("missing-current-definition");
+            if (hasCurrentPath(providerSources.getFullPath(definition->source)))
+                return decline("missing-current-definition");
         }
     }
     return true;
+}
+} // namespace
+
+bool trustedLibraryNamespaceMatches(const TrustedUvmLibrary& library, const SourceManager& sources,
+                                    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees,
+                                    std::string_view* refusal) {
+    NamespaceSyntaxProof syntaxProof;
+    return checkTrustedLibraryNamespace(library, sources, trees, syntaxProof, refusal);
 }
 
 bool cachedTrustedLibraryNamespaceMatches(
@@ -1739,32 +1958,45 @@ bool cachedTrustedLibraryNamespaceMatches(
     auto owner = setting.sourceOwner.lock();
     if (!owner)
         return trustedLibraryNamespaceMatches(library, sources, trees, refusal);
+    NamespaceSyntaxProof syntaxProof;
     {
         std::lock_guard lock(library.namespaceWitnessMutex);
         auto& witnesses = library.namespaceWitnesses;
         std::erase_if(witnesses, [](const auto& entry) {
             return entry.sourceOwner.expired() ||
-                   std::ranges::any_of(entry.trees, [](const auto& tree) { return tree.expired(); });
+                   (!entry.trees.empty() && std::ranges::all_of(
+                       entry.trees, [](const auto& tree) { return tree.expired(); }));
         });
-        for (const auto& entry : witnesses) {
+        const TrustedUvmLibrary::NamespaceWitness* previous = nullptr;
+        for (const auto& entry : witnesses | std::views::reverse) {
             if (entry.sources != &sources || entry.sourceOwner.owner_before(owner) ||
-                owner.owner_before(entry.sourceOwner) || entry.trees.size() != trees.size())
+                owner.owner_before(entry.sourceOwner))
                 continue;
-            bool same = true;
-            for (size_t i = 0; i < trees.size(); ++i)
-                same &= entry.trees[i].lock() == trees[i];
-            if (same) {
+            if (std::ranges::equal(entry.trees, trees, [](const auto& oldTree, const auto& tree) {
+                    return oldTree.lock() == tree;
+                })) {
                 ++library.namespaceWitnessHits;
                 if (refusal)
                     *refusal = entry.refusal;
                 return entry.compatible;
             }
+            if (library.projectedDefinitions && !previous && entry.completedTreeCount)
+                previous = &entry;
+        }
+        if (previous) {
+            for (size_t i = 0; i < previous->completedTreeCount; ++i)
+                if (const auto tree = previous->trees[i].lock())
+                    syntaxProof.verifiedTrees.insert(tree.get());
         }
     }
     std::string_view reason;
-    const bool compatible = trustedLibraryNamespaceMatches(library, sources, trees, &reason);
+    const bool compatible = checkTrustedLibraryNamespace(library, sources, trees, syntaxProof,
+                                                          &reason);
     ++library.namespaceWitnessBuilds;
-    TrustedUvmLibrary::NamespaceWitness entry{owner, &sources, {}, compatible, reason};
+    if (syntaxProof.reusedComparisons)
+        library.projectedSyntaxReuseCount += syntaxProof.reusedComparisons;
+    TrustedUvmLibrary::NamespaceWitness entry{
+        owner, &sources, {}, syntaxProof.completedTreeCount, compatible, reason};
     entry.trees.reserve(trees.size());
     for (const auto& tree : trees)
         entry.trees.emplace_back(tree);
@@ -1785,10 +2017,21 @@ bool ServerDriver::hasCompatibleTrustedNamespace() const {
     const auto setting = options.get<TrustedUvmImport>();
     if (!setting || !setting->library)
         return true;
-    std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
-    trees.reserve(m_configuredUnits.size());
-    for (const auto& unit : m_configuredUnits)
-        trees.push_back(unit->getSyntaxTree());
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees = m_currentConfiguredTrees;
+    const bool current = m_configuredUnitRevision == m_snapshotRevision &&
+        std::ranges::equal(m_configuredUnits, trees, [&](const auto& unit, const auto& tree) {
+            return unit->isNativeCompilationUnit() && !unit->m_includeCompilation &&
+                   unit->getCachedSyntaxTree() == tree && hasValidBuffers(sm, tree);
+        });
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> refreshedTrees;
+    if (!current) {
+        // An edited input or deferred include view still needs the normal
+        // per-unit lookup / SourceLoader replay before comparing namespaces.
+        refreshedTrees.reserve(m_configuredUnits.size());
+        for (const auto& unit : m_configuredUnits)
+            refreshedTrees.push_back(unit->getSyntaxTree());
+        trees = refreshedTrees;
+    }
     if (m_trustedNamespaceWitness &&
         m_trustedNamespaceWitness->library.lock() == setting->library &&
         m_trustedNamespaceWitness->units.size() == trees.size()) {
@@ -1811,7 +2054,83 @@ bool ServerDriver::hasCompatibleTrustedNamespace() const {
     return compatible;
 }
 
-bool ServerDriver::prepareScopeLibrary() {
+// A module reached from the selected top must have a declaration in this
+// ordinary unit. Roots that are named only by their own declarations and
+// instantiated by explicit top options cannot be reached as descendants.
+static std::optional<FrozenSourcePlans> boundWholeTopScope(
+    const std::shared_ptr<syntax::SyntaxTree>& tree, const ast::RootSymbol& root,
+    const ast::InstanceSymbol& top, size_t checkpointRoots) {
+    using K = syntax::SyntaxKind;
+    const auto& metadata = tree->getMetadata();
+    const auto* unit = tree->root().as_if<syntax::CompilationUnitSyntax>();
+    if (!unit || metadata.hasBindDirectives || metadata.hasDefparams || tree->isLibraryUnit ||
+        tree->getSourceLibrary() || top.resolvedConfig ||
+        std::ranges::any_of(unit->members, [](auto* node) {
+            return node->kind == K::ConfigDeclaration;
+        }))
+        return {};
+
+    std::vector<std::string> lower{std::string(top.getDefinition().name)};
+    for (const auto& member : top.body.members())
+        if (const auto* child = member.as_if<ast::InstanceSymbol>();
+            child && child->getDefinition().definitionKind == ast::DefinitionKind::Module)
+            lower.emplace_back(child->getDefinition().name);
+    const auto sortUnique = [](auto& names) {
+        std::ranges::sort(names);
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+    };
+    sortUnique(lower);
+    const auto resolved = [](const FrozenSourcePlans& plans) {
+        return plans.units.size() == 1 && std::ranges::all_of(
+            plans.selections, [](const auto& selection) { return selection.resolved; });
+    };
+    const auto units = std::span(&tree, 1);
+    auto plan = planFrozenSources(units, {}, lower);
+    if (!resolved(plan) || (checkpointRoots && checkpointRoots != plan.units.front().frozenRootCount))
+        return {};
+
+    flat_hash_map<std::string_view, size_t> otherTops;
+    for (const auto* other : root.topInstances)
+        if (other != &top)
+            otherTops.try_emplace(other->name, 0);
+    if (!otherTops.empty()) {
+        SmallVector<const syntax::SyntaxNode*, 64> pending{&tree->root()};
+        while (!pending.empty()) {
+            const auto* node = pending.back();
+            pending.pop_back();
+            if (auto preview = node->previewNode())
+                pending.push_back(preview);
+            for (size_t i = 0; i < node->getChildCount(); ++i) {
+                if (auto child = node->childNode(i))
+                    pending.push_back(child);
+                else if (auto token = node->childToken(i);
+                         token && token.kind == parsing::TokenKind::Identifier) {
+                    if (auto found = otherTops.find(token.valueText()); found != otherTops.end())
+                        ++found->second;
+                }
+            }
+        }
+    }
+    std::vector<std::string> upper;
+    for (const auto& [declaration, _] : metadata.nodeMeta) {
+        if (declaration->kind != K::ModuleDeclaration)
+            continue;
+        const auto name = declaration->header->name.valueText();
+        const auto other = otherTops.find(name);
+        if (other == otherTops.end() || other->second != 1)
+            upper.emplace_back(name);
+    }
+    sortUnique(upper);
+    const auto all = planFrozenSources(units, {}, upper);
+    if (!resolved(all) || all.units.front().roots != plan.units.front().roots ||
+        all.units.front().frozenRootCount != plan.units.front().frozenRootCount)
+        return {};
+    return plan;
+}
+
+bool ServerDriver::prepareScopeLibrary(
+    const std::shared_ptr<syntax::SyntaxTree>& initialCheckpointTree, size_t initialCheckpointRoots,
+    bool allowNativePlan) {
     if (m_trustedScopes) {
         m_scopePreparationReport = m_trustedScopes->preparationReport;
         options.set(TrustedUvmImport{m_trustedScopes, m_driverOwner->getSourceOwner()});
@@ -1822,72 +2141,120 @@ bool ServerDriver::prepareScopeLibrary() {
     }
     auto report = std::make_shared<ScopePreparationReport>();
     m_scopePreparationReport = report;
+    std::shared_ptr<ast::Compilation> reusableNativePlan;
     auto decline = [&](std::string reason, std::string_view category = "preparation-context") {
+        if (reusableNativePlan)
+            m_declinedScopePlan = std::move(reusableNativePlan);
         report->decline(category);
         m_scopeReason = std::move(reason);
         return false;
     };
-    auto declineError = [&](std::string reason, const Diagnostic& error) {
+    auto describeError = [&](std::string reason, const Diagnostic& error) {
         reason += "; native analysis; first error: ";
         if (error.location.valid() && error.location != SourceLocation::NoLocation) {
             const auto location = sm.getFullyOriginalLoc(error.location);
             reason += sm.getFullPath(location.buffer()).string() + ":" +
                       std::to_string(sm.getLineNumber(location)) + ": ";
         }
-        return decline(reason + diagEngine.formatMessage(error), "native-error");
+        return reason + diagEngine.formatMessage(error);
+    };
+    auto declineError = [&](std::string reason, const Diagnostic& error) {
+        return decline(describeError(std::move(reason), error), "native-error");
     };
     const auto config = m_config.frozenSources.value().value_or(Config::FrozenSourcesConfig{});
     if (m_config.experimentalFrozenSources.value() ||
         m_config.experimentalMethodScopeOverlay.value())
         return decline("scope semantics cannot combine with certified syntax or method overlays", "incompatible-experiment");
+    const auto limit = m_config.scopeSemanticBudgetMiB();
+    if (limit && (!*limit || *limit > 512))
+        return decline("frozenSources.maxMiB is zero or outside 1..512; using native analysis",
+                       "budget");
     auto modules = config.modules.value();
+    const auto unresolvedScope = [](const FrozenSourcePlans& plans) {
+        return std::ranges::find_if(plans.selections, [](const auto& entry) {
+            return !entry.resolved;
+        });
+    };
+    const auto declineScope = [&](const auto& unresolved) {
+        return decline("fixed scope selection " +
+                           (unresolved.module.empty() ? unresolved.package : unresolved.module) +
+                           ": " + unresolved.reason,
+                       "unresolved-scope-selection");
+    };
+    if (allowNativePlan && isCooperativeAnalysisEnabled() &&
+        options.getOrDefault<ast::CompilationOptions>().errorLimit == 0 &&
+        !config.instances.value().empty() && (!config.packages.value().empty() || !modules.empty()) &&
+        std::ranges::all_of(config.instances.value(), [&](const auto& path) {
+            return path.find('.') == std::string::npos &&
+                   std::ranges::find(driver.options.topModules, path) != driver.options.topModules.end();
+        })) {
+        auto declared = planFrozenSources(driver.syntaxTrees, config.packages.value(), modules);
+        if (auto unresolved = unresolvedScope(declared); unresolved != declared.selections.end()) {
+            // The failed declaration rules out a provider. Finish the
+            // hierarchy report from the native model before publishing it.
+            m_finishScopeHierarchyFromModel = true;
+            return declineScope(*unresolved);
+        }
+    }
     bool contextualInitial = false;
-    if (!config.instances.value().empty()) {
-        // Resolve concrete hierarchy once. Keep only value selectors, never this
-        // temporary probe's AST or the older per-request witness / JSON cache.
-        try {
-            ast::Compilation planning(options);
+    std::shared_ptr<ast::Compilation> planning;
+    auto preparePlanning = [&] {
+        if (!planning) {
+            planning = std::make_shared<ast::Compilation>(options);
+            if (allowNativePlan)
+                planning->retainSourceOwner(driver.getSourceOwner());
             for (const auto& tree : driver.syntaxTrees)
-                planning.addSyntaxTree(tree);
+                planning->addSyntaxTree(tree);
+        }
+    };
+    auto recordContextualTop = [&](const ast::InstanceSymbol& instance) {
+        // Contextual or open types keep the reconstructed-owner route.
+        for (auto parameter : instance.body.getParameters())
+            if (auto type = parameter->symbol.as_if<ast::TypeParameterSymbol>())
+                contextualInitial |= !ClosedTypeContext{}.add(
+                    type->targetType.getType()).has_value();
+    };
+    auto resolveInstances = [&] {
+        if (config.instances.value().empty())
+            return true;
+        // A clean refusal can hand the original native graph to the configured
+        // compilation. A successful provider keeps only the value selectors.
+        try {
+            preparePlanning();
             FrozenInstanceCache selection(config.instances.value(), 0, sm, {});
-            selection.resolveSelections(planning);
+            std::vector<const ast::InstanceSymbol*> resolvedInstances;
+            resolvedInstances.reserve(config.instances.value().size());
+            bool onlyDirectPaths = false;
+            selection.commitSelections(selection.prepareSelections(
+                *planning, {}, [&](const ast::InstanceSymbol& instance) {
+                    resolvedInstances.push_back(&instance);
+                }, /*deferLeafElaboration=*/true, allowNativePlan ? &onlyDirectPaths : nullptr));
             m_scopeInstanceSelections = selection.selections();
             for (auto& item : m_scopeInstanceSelections) {
-                if (!item.resolved || item.modules.empty())
+                if (!item.resolved || item.modules.empty()) {
+                    if (onlyDirectPaths && !planning->hasFatalErrors())
+                        m_declinedScopePlan = std::move(planning);
                     return decline(
                         "fixed RTL selection does not resolve to a canonical module subtree: " +
                         item.instance, "unresolved-hierarchy-selection");
-                // A closed native type needs provenance, not a second model.
-                // Contextual or open types keep the reconstructed-owner route.
-                ast::LookupResult lookup;
-                ast::ASTContext context(planning.getRoot(), ast::LookupLocation::max);
-                ast::Lookup::name(planning.parseName(item.instance), context,
-                                 ast::LookupFlags::AllowUnnamedGenerate, lookup);
-                if (auto instance = lookup.found ? lookup.found->as_if<ast::InstanceSymbol>() : nullptr)
-                    for (auto parameter : instance->body.getParameters())
-                        if (auto type = parameter->symbol.as_if<ast::TypeParameterSymbol>())
-                            contextualInitial |= !ClosedTypeContext{}.add(
-                                type->targetType.getType()).has_value();
+                }
                 item.reason = "fixed definition closure planned; eligible integral subtrees use "
                               "independent owners";
             }
+            for (const auto* instance : resolvedInstances)
+                recordContextualTop(*instance);
             for (const auto& name : selection.modules())
                 if (std::ranges::find(modules, name) == modules.end())
                     modules.push_back(name);
+            if (onlyDirectPaths && !planning->hasFatalErrors())
+                reusableNativePlan = std::move(planning);
         }
         catch (const std::exception& error) {
-            return decline(std::string("cannot resolve fixed RTL subtree: ") + error.what(), "hierarchy-selection-error");
+            return decline(std::string("cannot resolve fixed RTL subtree: ") + error.what(),
+                           "hierarchy-selection-error");
         }
-    }
-    if (config.packages.value().empty() && modules.empty())
-        return decline("no stable scopes selected", "empty-selection");
-    auto plans = planFrozenSources(driver.syntaxTrees, config.packages.value(), modules);
-    if (auto unresolved = std::ranges::find_if(plans.selections,
-                                               [](const auto& s) { return !s.resolved; });
-        unresolved != plans.selections.end())
-        return decline("fixed scope selection " +
-                       (unresolved->module.empty() ? unresolved->package : unresolved->module) +
-                       ": " + unresolved->reason, "unresolved-scope-selection");
+        return true;
+    };
     auto compilationOptions = options.getOrDefault<ast::CompilationOptions>();
     compilationOptions.flags |= ast::CompilationFlags::PackageAnalysis;
     compilationOptions.topModules.clear();
@@ -1907,47 +2274,196 @@ bool ServerDriver::prepareScopeLibrary() {
             default: return false;
         }
     };
-    const bool rtlOnly = config.packages.value().empty() && !modules.empty() && m_uvmEntryPath.empty();
-    // A complete fixed physical prefix needs no declaration projection. Prove
-    // this route first and keep that exact syntax / declaration compilation.
-    // On refusal the isolated-subset routes below retain their existing scope.
+    struct PrefixRefusal {
+        std::string reason;
+        std::string_view category;
+        bool trySubset = true;
+    };
+    std::optional<PrefixRefusal> wholeTopRefusal;
+    auto bindCompletePrefix = [&](const std::shared_ptr<syntax::SyntaxTree>& candidate,
+                                  std::optional<PrefixRefusal>* refusal = nullptr)
+        -> std::shared_ptr<ast::Compilation> {
+        auto refuse = [&](std::string reason, std::string_view category,
+                          bool trySubset = true) -> std::shared_ptr<ast::Compilation> {
+            if (refusal)
+                refusal->emplace(PrefixRefusal{std::move(reason), category, trySubset});
+            return {};
+        };
+        if (!candidate->isPrefixResumeSafe().value_or(false))
+            return refuse("fixed package prefix has unsupported preprocessing state",
+                          "preprocessing-context");
+        if (const auto error = std::ranges::find_if(candidate->diagnostics(),
+                                                  [](const auto& d) { return d.isError(); });
+            error != candidate->diagnostics().end())
+            return refuse(refusal ? describeError("fixed scope prefix has syntax errors", *error)
+                                  : std::string{},
+                          "native-error");
+        const auto& members = candidate->root().as<syntax::CompilationUnitSyntax>().members;
+        if (!std::ranges::all_of(members, supportedPrefixMember))
+            return refuse("fixed scope roots contain unsupported compilation-unit declarations",
+                          "unit-declaration-context");
+        auto proof = std::make_shared<ast::Compilation>(compilationOptions);
+        proof->retainSourceOwner(m_driverOwner->getSourceOwner());
+        proof->addSyntaxTree(candidate);
+        const auto& diagnostics = proof->getSemanticDiagnostics();
+        if (const auto error = std::ranges::find_if(diagnostics, [](const auto& d) { return d.isError(); });
+            error != diagnostics.end()) {
+            if (!refusal)
+                return {};
+            // The ordinary prefix route checks global declaration uniqueness
+            // before attributing an isolated binding failure.
+            flat_hash_set<std::string_view> packages, definitions;
+            for (const auto* member : members)
+                if (const auto* declaration = member->as_if<syntax::ModuleDeclarationSyntax>()) {
+                    auto& names = member->kind == syntax::SyntaxKind::PackageDeclaration
+                                      ? packages : definitions;
+                    if (!names.insert(declaration->header->name.valueText()).second)
+                        return refuse("fixed scope dependency declarations are ambiguous; native analysis",
+                                      "ambiguous-declarations", false);
+                }
+            return refuse(describeError("fixed package dependency closure has semantic errors", *error),
+                          "native-error");
+        }
+        return proof;
+    };
+    std::weak_ptr<syntax::SyntaxTree> scopedStartupPrefix;
+    auto capturedPrefix = [&](const FrozenSourcePlan& plan) -> std::shared_ptr<syntax::SyntaxTree> {
+        if (!initialCheckpointTree || driver.syntaxTrees.size() != 1 ||
+            initialCheckpointTree != driver.syntaxTrees.front() ||
+            (initialCheckpointRoots && initialCheckpointRoots != plan.frozenRootCount) ||
+            initialCheckpointTree->isLibraryUnit || initialCheckpointTree->getSourceLibrary())
+            return {};
+        if (initialCheckpointRoots == plan.roots.size())
+            return initialCheckpointTree;
+        try {
+            const bool sealed = !initialCheckpointRoots && initialCheckpointTree->hasSealedDeferredCheckpoints();
+            auto prefix = initialCheckpointRoots
+                ? syntax::SyntaxTree::preparedSourcePrefix(initialCheckpointTree)
+                : sealed
+                    ? syntax::SyntaxTree::prepareDeferredSourcePrefix(initialCheckpointTree,
+                                                                       plan.frozenRootCount)
+                    : syntax::SyntaxTree::takeDeferredSourcePrefix(initialCheckpointTree,
+                                                                    plan.frozenRootCount);
+            // The archive already supplies the first root. The journal
+            // records boundaries in the native suffix, not inside UVM.
+            if (sealed && !prefix && plan.frozenRootCount == 1 && plan.roots.front() == m_uvmEntryPath) {
+                const auto* archive = initialCheckpointTree->options().get<syntax::PrecompiledUvmSyntax>();
+                if (archive && archive->tree == driver.precompiledUvm)
+                    prefix = archive->tree;
+            }
+            if (!prefix || !prefix->isPrefixResumeSafe().value_or(false))
+                return {};
+            if (sealed)
+                scopedStartupPrefix = prefix;
+            return prefix;
+        }
+        catch (const std::exception&) {
+            // Keep the ordinary preparation path if the captured view cannot be built.
+        }
+        return {};
+    };
+    // The bounded route still proves the ordinary ordered prefix. It can
+    // defer only the exact instance-name report, which the bound model can
+    // populate without constructing a second hierarchy.
     const bool wholeTop = config.modules.value().empty() && config.instances.value().size() == 1 &&
                           config.instances.value().front().find('.') == std::string::npos;
-    if (rtlOnly && wholeTop && driver.syntaxTrees.size() == 1 && plans.units.size() == 1 &&
-        plans.units.front().frozenRootCount && !driver.syntaxTrees.front()->isLibraryUnit &&
-        !driver.syntaxTrees.front()->getSourceLibrary()) {
+    FrozenSourcePlans plans;
+    if (wholeTop && allowNativePlan && isCooperativeAnalysisEnabled() && !limit &&
+        config.packages.value().empty() && m_uvmEntryPath.empty() &&
+        driver.syntaxTrees.size() == 1 && initialCheckpointTree &&
+        initialCheckpointTree == driver.syntaxTrees.front() &&
+        (initialCheckpointRoots || initialCheckpointTree->hasSealedDeferredCheckpoints()) &&
+        std::ranges::find(driver.options.topModules, config.instances.value().front()) !=
+            driver.options.topModules.end()) {
         try {
-            std::vector<SourceBuffer> fixed;
-            const auto& plan = plans.units.front();
-            for (size_t n = 0; n < plan.frozenRootCount; ++n) {
-                auto buffer = sm.readSource(plan.roots[n]);
-                if (!buffer)
-                    break;
-                fixed.push_back(*buffer);
-            }
-            if (fixed.size() == plan.frozenRootCount) {
-                auto candidate = syntax::SyntaxTree::fromBuffersWithCheckpoint(fixed, sm, options);
-                if (candidate->isPrefixResumeSafe().value_or(false) &&
-                    std::ranges::all_of(candidate->root().as<syntax::CompilationUnitSyntax>().members,
-                                        supportedPrefixMember) &&
-                    std::ranges::none_of(candidate->diagnostics(), [](const auto& d) { return d.isError(); })) {
-                    auto proof = std::make_shared<ast::Compilation>(compilationOptions);
-                    proof->retainSourceOwner(m_driverOwner->getSourceOwner());
-                    proof->addSyntaxTree(candidate);
-                    if (std::ranges::none_of(proof->getSemanticDiagnostics(),
-                                            [](const auto& d) { return d.isError(); })) {
-                        completePrefixTree = std::move(candidate);
-                        completePrefixCompilation = std::move(proof);
+            preparePlanning();
+            const auto& root = planning->getRoot();
+            const auto top = std::ranges::find(root.topInstances, config.instances.value().front(),
+                                               &ast::InstanceSymbol::name);
+            if (top != root.topInstances.end() && !planning->hasFatalErrors() &&
+                (*top)->getHierarchicalPath() == config.instances.value().front() &&
+                (*top)->getDefinition().definitionKind == ast::DefinitionKind::Module) {
+                if (auto bounded = boundWholeTopScope(driver.syntaxTrees.front(), root, **top,
+                                                      initialCheckpointRoots)) {
+                    if (auto candidate = capturedPrefix(bounded->units.front())) {
+                        if (auto compiled = bindCompletePrefix(candidate)) {
+                            recordContextualTop(**top);
+                            modules = bounded->units.front().modules;
+                            plans = std::move(*bounded);
+                            completePrefixTree = std::move(candidate);
+                            completePrefixCompilation = std::move(compiled);
+                            m_finishScopeHierarchyFromModel = true;
+                        }
                     }
                 }
             }
         }
         catch (const std::exception&) {
-            // An invalid prefix must still get the existing subset / Native path.
+            // The ordinary hierarchy selection and refusal handling still apply.
         }
     }
+    if (!completePrefixTree) {
+        if (!resolveInstances())
+            return false;
+        if (config.packages.value().empty() && modules.empty())
+            return decline("no stable scopes selected", "empty-selection");
+        plans = planFrozenSources(driver.syntaxTrees, config.packages.value(), modules);
+        if (auto unresolved = unresolvedScope(plans); unresolved != plans.selections.end())
+            return declineScope(*unresolved);
+    }
+    planning.reset();
+    const bool rtlOnly = config.packages.value().empty() && !modules.empty() && m_uvmEntryPath.empty();
+    // A complete fixed physical prefix needs no declaration projection. Prove
+    // this route first and keep that exact syntax / declaration compilation.
+    // On refusal the isolated-subset routes below retain their existing scope.
+    if (!completePrefixTree && rtlOnly && wholeTop && driver.syntaxTrees.size() == 1 &&
+        plans.units.size() == 1 && plans.units.front().frozenRootCount &&
+        !driver.syntaxTrees.front()->isLibraryUnit &&
+        !driver.syntaxTrees.front()->getSourceLibrary()) {
+        const auto& plan = plans.units.front();
+        try {
+            if (auto candidate = capturedPrefix(plan)) {
+                auto* refusal = candidate == initialCheckpointTree ? &wholeTopRefusal : nullptr;
+                if (auto proof = bindCompletePrefix(candidate, refusal)) {
+                    completePrefixTree = std::move(candidate);
+                    completePrefixCompilation = std::move(proof);
+                }
+            }
+        }
+        catch (const std::exception&) {
+            // The standalone parse retains its original refusal handling.
+        }
+        if (!completePrefixTree && !wholeTopRefusal) {
+            try {
+                std::vector<SourceBuffer> fixed;
+                for (size_t n = 0; n < plan.frozenRootCount; ++n) {
+                    auto buffer = sm.readSource(plan.roots[n]);
+                    if (!buffer)
+                        break;
+                    fixed.push_back(*buffer);
+                }
+                if (fixed.size() == plan.frozenRootCount) {
+                    auto candidate = syntax::SyntaxTree::fromBuffersWithCheckpoint(fixed, sm, options);
+                    if (auto proof = bindCompletePrefix(candidate, &wholeTopRefusal)) {
+                        completePrefixTree = std::move(candidate);
+                        completePrefixCompilation = std::move(proof);
+                    }
+                }
+            }
+            catch (const std::exception&) {
+                // An invalid prefix must still get the existing subset / Native path.
+            }
+        }
+        if (wholeTopRefusal)
+            report->attempt("whole-top-prefix", false, wholeTopRefusal->category);
+    }
     std::optional<PackageClosure> closure;
-    auto attemptIsolatedSubset = [&]() {
+    bool isolatedSubsetRefused = false;
+    auto attemptIsolatedSubset = [&]() -> std::optional<PackageClosure> {
+        // Both callers plan from the same configured trees and options. A
+        // rejected ordered prefix cannot change the isolated closure inputs.
+        if (isolatedSubsetRefused)
+            return {};
         auto packageSeeds = config.packages.value();
         if (m_config.experimentalUvmSemanticCache.value() && !m_uvmEntryPath.empty() &&
             std::ranges::find(packageSeeds, "uvm_pkg") == packageSeeds.end())
@@ -1966,12 +2482,14 @@ bool ServerDriver::prepareScopeLibrary() {
                             return std::ranges::find(refusal.sampleDeclarations, name) !=
                                    refusal.sampleDeclarations.end();
                         })) {
+                        isolatedSubsetRefused = true;
                         report->attempt("closed-unit-subset", false, refusal.category);
                         return std::optional<PackageClosure>{};
                     }
             subset.reset();
             failure = "selected-package-dependency-refused";
         }
+        isolatedSubsetRefused = !subset;
         report->attempt("closed-unit-subset", bool(subset), failure);
         return subset;
     };
@@ -1986,22 +2504,27 @@ bool ServerDriver::prepareScopeLibrary() {
                                    m_driverOwner->getSourceOwner(), failure);
         report->attempt("rtl-subset", bool(closure), failure);
     }
-    bool includedSelection = false;
-    for (const auto& tree : driver.syntaxTrees)
-        for (const auto& entry : tree->getMetadata().nodeMeta) {
-            const auto* node = entry.first;
-            if (node->kind != syntax::SyntaxKind::ModuleDeclaration &&
-                node->kind != syntax::SyntaxKind::InterfaceDeclaration &&
-                node->kind != syntax::SyntaxKind::ProgramDeclaration)
-                continue;
-            const auto& decl = node->as<syntax::ModuleDeclarationSyntax>();
-            if (std::ranges::find(modules, decl.header->name.valueText()) != modules.end()) {
-                auto location = sm.getFullyExpandedLoc(decl.header->name.location());
-                includedSelection |= bool(sm.getIncludedFrom(location.buffer()));
+    auto hasIncludedSelection = [&] {
+        for (const auto& tree : driver.syntaxTrees) {
+            for (const auto& entry : tree->getMetadata().nodeMeta) {
+                const auto* node = entry.first;
+                if (node->kind != syntax::SyntaxKind::ModuleDeclaration &&
+                    node->kind != syntax::SyntaxKind::InterfaceDeclaration &&
+                    node->kind != syntax::SyntaxKind::ProgramDeclaration)
+                    continue;
+                const auto& decl = node->as<syntax::ModuleDeclarationSyntax>();
+                if (std::ranges::find(modules, decl.header->name.valueText()) != modules.end()) {
+                    auto location = sm.getFullyExpandedLoc(decl.header->name.location());
+                    if (sm.getIncludedFrom(location.buffer()))
+                        return true;
+                }
             }
         }
-    if (!completePrefixTree && !closure && (includedSelection ||
-        (!rtlOnly && (driver.syntaxTrees.size() > 1 || plans.units.size() != 1))))
+        return false;
+    };
+    if (!completePrefixTree && !closure &&
+        ((!rtlOnly && (driver.syntaxTrees.size() > 1 || plans.units.size() != 1)) ||
+         hasIncludedSelection()))
         closure = attemptIsolatedSubset();
     if (!closure && driver.options.singleUnit.value_or(false) && driver.syntaxTrees.size() > 1)
         return decline("inherited compilation-unit preprocessing requires native analysis", "compilation-unit-preprocessing");
@@ -2024,37 +2547,44 @@ bool ServerDriver::prepareScopeLibrary() {
                 if (std::ranges::find(plan.roots, sm.getFullPath(id)) != plan.roots.end())
                     return decline("fixed scope source-library contexts require native analysis", "source-library-context");
         }
+    if (!closure && !completePrefixTree && !wholeTopRefusal)
+        completePrefixTree = capturedPrefix(plan);
     std::vector<SourceBuffer> roots;
-    if (!closure)
+    // A prefix borrowed from the configured unit already has its exact ordered roots.
+    if (!closure && !completePrefixTree)
         for (size_t i = 0; i < plan.frozenRootCount; ++i) {
             auto buffer = sm.readSource(plan.roots[i]);
             if (!buffer)
                 return decline("cannot read a fixed package root", "source-read");
             roots.push_back(*buffer);
         }
-    if (closure) {
+    if (closure && !wholeTopRefusal && plans.units.size() == 1 && driver.syntaxTrees.size() == 1) {
         bool separated = false;
-        for (size_t i = 0; i < plan.roots.size(); ++i) {
+        for (size_t i = 0; i < plan.roots.size() && !separated; ++i) {
             const bool fixed = closure->files.contains(plan.roots[i].lexically_normal().generic_string());
-            separated |= (i < plan.frozenRootCount) != fixed;
+            separated = (i < plan.frozenRootCount) != fixed;
         }
         // A fixed wrapper file can include both fixed providers and separate
         // editable consumers. Prefix promotion must not expand that physical
         // footprint merely because all top-level input paths are fixed.
-        for (const auto& tree : driver.syntaxTrees)
-            for (auto id : tree->getSourceBufferIds()) {
+        if (!separated && plan.frozenRootCount) {
+            const auto prefixRoots = std::span(plan.roots).first(plan.frozenRootCount);
+            const flat_hash_set<std::filesystem::path> fixedRoots(prefixRoots.begin(),
+                                                                 prefixRoots.end());
+            for (auto id : driver.syntaxTrees.front()->getSourceBufferIds()) {
                 if (!sm.isFileLoc(SourceLocation(id, 0)) || sm.getFullPath(id).empty())
                     continue;
                 auto origin = SourceLocation(id, 0);
                 while (auto from = sm.getIncludedFrom(origin.buffer()))
                     origin = sm.getFullyExpandedLoc(from);
-                auto root = std::ranges::find(plan.roots, sm.getFullPath(origin.buffer()));
-                if (root != plan.roots.end() &&
-                    size_t(root - plan.roots.begin()) < plan.frozenRootCount &&
-                    !closure->files.contains(sm.getFullPath(id).lexically_normal().generic_string()))
+                if (fixedRoots.contains(sm.getFullPath(origin.buffer())) &&
+                    !closure->files.contains(sm.getFullPath(id).lexically_normal().generic_string())) {
                     separated = true;
+                    break;
+                }
             }
-        if (!separated && plans.units.size() == 1 && driver.syntaxTrees.size() == 1) {
+        }
+        if (!separated) {
             for (size_t i = 0; i < plan.frozenRootCount; ++i) {
                 auto buffer = sm.readSource(plan.roots[i]);
                 if (!buffer)
@@ -2070,15 +2600,8 @@ bool ServerDriver::prepareScopeLibrary() {
                 // prefix: declaration errors must retain native remainders.
                 try {
                     auto candidate = syntax::SyntaxTree::fromBuffersWithCheckpoint(roots, sm, options);
-                    auto proof = std::make_shared<ast::Compilation>(compilationOptions);
-                    proof->retainSourceOwner(m_driverOwner->getSourceOwner());
-                    proof->addSyntaxTree(candidate);
-                    completePrefix = candidate->isPrefixResumeSafe().value_or(false) &&
-                        std::ranges::all_of(candidate->root().as<syntax::CompilationUnitSyntax>().members,
-                                            supportedPrefixMember) &&
-                        std::ranges::none_of(candidate->diagnostics(), [](const auto& d) { return d.isError(); }) &&
-                        std::ranges::none_of(proof->getSemanticDiagnostics(), [](const auto& d) { return d.isError(); });
-                    if (completePrefix) {
+                    if (auto proof = bindCompletePrefix(candidate)) {
+                        completePrefix = true;
                         completePrefixTree = std::move(candidate);
                         completePrefixCompilation = std::move(proof);
                     }
@@ -2106,6 +2629,12 @@ bool ServerDriver::prepareScopeLibrary() {
         projectedRtl = true;
         return true;
     };
+    // The early whole-top probe used these same roots and options. Keep only
+    // its refusal, so discarded syntax and semantic storage need not coexist
+    // with the isolated closure search or be rebuilt for the same decision.
+    if (!projectedRtl && wholeTopRefusal &&
+        (!wholeTopRefusal->trySubset || !adoptIsolatedSubset()))
+        return decline(std::move(wholeTopRefusal->reason), wholeTopRefusal->category);
     try {
         if (projectedRtl)
             prefix = closure->tree;
@@ -2206,7 +2735,7 @@ bool ServerDriver::prepareScopeLibrary() {
     if (packageOnly && !exactPrefix)
         closure = packageClosure(prefix, seeds, compilationOptions,
                                  m_driverOwner->getSourceOwner());
-    if (!closure) {
+    if (!closure && !completePrefixCompilation) {
         const auto& diagnostics = compilation->getSemanticDiagnostics();
         if (std::ranges::any_of(diagnostics, [](const auto& d) { return d.isError(); }) &&
             packageOnly)
@@ -2284,7 +2813,9 @@ bool ServerDriver::prepareScopeLibrary() {
     std::vector<const syntax::ModuleDeclarationSyntax*> nativeWildcardPackages;
     LocalDefinitionNameProof localBindingProof;
     if (!definitions.empty() || hasUnitDeclarations || providerHasUnitDeclarations) {
-        std::vector<std::pair<std::string_view, bool>> namesByLookupRole;
+        // One lookup occurrence is enough for a name to affect binding.
+        // Combine occurrences during the walk and sort only distinct names.
+        flat_hash_map<std::string_view, bool> lookupRoles;
         auto collect = [&](auto&& self, const syntax::SyntaxNode& node,
                            const ast::PackageSymbol* package) -> void {
             if (node.kind == syntax::SyntaxKind::PackageDeclaration)
@@ -2312,7 +2843,8 @@ bool ServerDriver::prepareScopeLibrary() {
                     // independent of declaration order. Keep all other names,
                     // including unresolved generic and wildcard dependencies.
                     if (!package || !package->getNameMap().contains(name))
-                        namesByLookupRole.emplace_back(name, isNamespaceLookupIdentifier(node, token));
+                        lookupRoles.try_emplace(name, false).first->second |=
+                            isNamespaceLookupIdentifier(node, token);
                 }
             }
         };
@@ -2321,16 +2853,15 @@ bool ServerDriver::prepareScopeLibrary() {
         std::ranges::sort(unitDpiCNames);
         unitDpiCNames.erase(std::unique(unitDpiCNames.begin(), unitDpiCNames.end()),
                             unitDpiCNames.end());
+        std::vector<std::pair<std::string_view, bool>> namesByLookupRole;
+        namesByLookupRole.reserve(lookupRoles.size());
+        for (const auto& entry : lookupRoles)
+            namesByLookupRole.emplace_back(entry.first, entry.second);
         std::ranges::sort(namesByLookupRole);
-        for (size_t first = 0; first < namesByLookupRole.size();) {
-            const auto name = namesByLookupRole[first].first;
-            size_t end = first + 1;
-            while (end < namesByLookupRole.size() && namesByLookupRole[end].first == name)
-                ++end;
+        for (const auto& [name, requiresLookup] : namesByLookupRole) {
             unitLookupNames.push_back(name);
-            if (!namesByLookupRole[end - 1].second)
+            if (!requiresLookup)
                 definitionIndependentNames.push_back(name);
-            first = end;
         }
         auto checkPackage = [&](std::string_view name) {
             if (auto package = compilation->getPackage(name))
@@ -2403,7 +2934,7 @@ bool ServerDriver::prepareScopeLibrary() {
         for (const auto& path : paths)
             remainderBytes += path.capacity();
     }
-    const auto charged = compilation->getTotalBytesAllocated() +
+    auto charged = compilation->getTotalBytesAllocated() +
                          retainedTreeBytes + sm.getSourceLocationTableBytes() +
                          sm.getMemoryUsage() + report->chargedBytes() + remainderBytes +
                          nativeWildcardPackages.capacity() * sizeof(nativeWildcardPackages.front()) +
@@ -2412,11 +2943,19 @@ bool ServerDriver::prepareScopeLibrary() {
                           definitionIndependentNames.capacity() + localBindingProof.names.capacity() +
                           localBindingProof.packages.capacity()) *
                              sizeof(std::string_view);
-    const auto limit = m_config.scopeSemanticBudgetMiB();
     const auto semanticBudget = limit ? size_t(*limit) * 1024 * 1024
                                       : std::numeric_limits<size_t>::max();
-    if (limit && (!*limit || *limit > 512 || charged > semanticBudget))
+    if (charged > semanticBudget)
         return decline("fixed package owner exceeds frozenSources.maxMiB", "budget");
+    std::shared_ptr<const ProjectedNamespaceProviderIndex> projectedNamespaceIndex;
+    if (projectedRtl) {
+        auto index = std::make_shared<ProjectedNamespaceProviderIndex>(*compilation, definitions);
+        const auto indexBytes = index->chargedBytes();
+        if (indexBytes > semanticBudget - charged)
+            return decline("fixed namespace index exceeds frozenSources.maxMiB", "budget");
+        charged += indexBytes;
+        projectedNamespaceIndex = std::move(index);
+    }
     auto library = std::make_shared<TrustedUvmLibrary>();
     library->sourceOwner = m_driverOwner->getSourceOwner();
     library->preparationReport = report;
@@ -2427,6 +2966,7 @@ bool ServerDriver::prepareScopeLibrary() {
     library->definitions = std::move(definitions);
     library->hasUnitDeclarations = (hasUnitDeclarations && !closure) || providerHasUnitDeclarations;
     library->projectedDefinitions = projectedRtl;
+    library->projectedNamespaceIndex = std::move(projectedNamespaceIndex);
     library->deferredDefinitionNames = std::move(deferredDefinitionNames);
     library->definitionIndependentNames = std::move(definitionIndependentNames);
     library->locallyBoundDefinitionNames = std::move(localBindingProof.names);
@@ -2440,6 +2980,7 @@ bool ServerDriver::prepareScopeLibrary() {
     library->preparseDependencies = m_uvmPreparseDependencies;
     library->parseCachePath = m_uvmParseCachePath;
     library->preparseKey = m_uvmPreparseKey;
+    library->editorSyntax = m_uvmEditorSyntax;
     static std::atomic<uint64_t> generation = 0;
     library->generation = ++generation;
     library->semanticBytes = charged;
@@ -2451,16 +2992,6 @@ bool ServerDriver::prepareScopeLibrary() {
             if (!path.empty())
                 library->files.emplace(path.lexically_normal().generic_string());
         }
-    std::vector<BufferID> fixedBuffers;
-    for (const auto& tree : library->compilation->getSyntaxTrees())
-        for (auto id : tree->getSourceBufferIds())
-            if (library->files.contains(sm.getFullPath(id).lexically_normal().generic_string()) &&
-                std::ranges::find(fixedBuffers, id) == fixedBuffers.end())
-                fixedBuffers.push_back(id);
-    // The namespace preserves every existing source ID, but only fixed provider
-    // paths enter the inherited lookup cache. Mutable overlays must be assignable
-    // after retirement even when the declaration view retains their original CST.
-    library->sources = sm.captureImmutablePrefix(fixedBuffers);
     std::shared_ptr<ScopeBodyCache> scopeBodies;
     if (!config.modules.value().empty() || !config.instances.value().empty()) {
         // A module selector covers arbitrary caller type identities. Explicit
@@ -2475,16 +3006,39 @@ bool ServerDriver::prepareScopeLibrary() {
         }
         scopeBodies = std::make_shared<ScopeBodyCache>(
             library, semanticBudget, config.modules.value(),
-            config.instances.value(), m_sourceRegistry, contextualInitial);
+            config.instances.value(), m_sourceRegistry, contextualInitial,
+            ScopeBodyCache::InstancePolicy::FreezeSelected);
         if (std::getenv("SLANG_SCOPE_BODY_TRACE"))
             fmt::print(stderr, "scope-body initial-plan\tcontextual={} direct={}\n",
                        contextualInitial, scopeBodies->wantsInitialModel());
         if (scopeBodies->status().baseBytes > semanticBudget)
             return decline("fixed scope owner and bounded report exceed frozenSources.maxMiB", "budget");
     }
+    std::vector<BufferID> fixedBuffers;
+    {
+        flat_hash_set<BufferID> seen;
+        for (const auto& tree : library->compilation->getSyntaxTrees()) {
+            for (auto id : tree->getSourceBufferIds()) {
+                if (seen.insert(id).second &&
+                    library->files.contains(sm.getFullPath(id).lexically_normal().generic_string()))
+                    fixedBuffers.push_back(id);
+            }
+        }
+    }
+    // Capture only after admission. The namespace preserves all location IDs,
+    // while only fixed provider paths enter the inherited lookup cache.
+    library->sources = sm.captureImmutablePrefix(fixedBuffers);
     m_scopeRoots = plan.roots;
     m_scopeRootCount = selective ? 0 : plan.frozenRootCount;
     m_scopePrefix = selective ? nullptr : std::move(prefix);
+    // Extend only the exact syntax owner admitted for fixed semantics. A
+    // reparsed or projected provider cannot inherit this startup journal.
+    if (m_scopePrefix && scopedStartupPrefix.lock() == m_scopePrefix &&
+        m_config.experimentalSyntaxPrefixCache.value() && !m_config.syntaxPrefixBudgetMiB() &&
+        isCooperativeAnalysisEnabled()) {
+        m_pendingSyntaxPrefix = initialCheckpointTree;
+        m_syntaxPrefixBase = m_scopePrefix;
+    }
     m_trustedScopes = std::move(library);
     if (modelOwnerTraceEnabled())
         traceModelOwner("scope-provider", m_trustedScopes->compilation.get(), nullptr,
@@ -2509,26 +3063,187 @@ bool ServerDriver::prepareScopeLibrary() {
     return true;
 }
 
+void ServerDriver::finishScopeHierarchy() {
+    if (!std::exchange(m_finishScopeHierarchyFromModel, false))
+        return;
+    auto decline = [&](std::string reason, std::string_view category) {
+        auto report = std::make_shared<ScopePreparationReport>(*m_scopePreparationReport);
+        report->decline(category);
+        m_scopePreparationReport = std::move(report);
+        m_scopeReason = std::move(reason);
+    };
+    try {
+        const auto& config = *m_config.frozenSources.value();
+        FrozenInstanceCache selection(config.instances.value(), 0, sm, {});
+        auto context = comp->createActiveDesignContext({});
+        bool onlyDirectPaths = false;
+        auto instances = selection.prepareSelections(context.getAnalysis().compilation, {}, {},
+                                                     true, &onlyDirectPaths, true);
+        if (!onlyDirectPaths) {
+            // Resolve names that require general lookup without registering
+            // synthetic references in the live native model.
+            ast::Compilation planning(options);
+            for (const auto& tree : driver.syntaxTrees)
+                planning.addSyntaxTree(tree);
+            instances = selection.prepareSelections(planning, {}, {}, true, &onlyDirectPaths);
+        }
+        m_scopeInstanceSelections = std::move(instances);
+        for (auto& item : m_scopeInstanceSelections) {
+            if (!item.resolved || item.modules.empty()) {
+                decline("fixed RTL selection does not resolve to a canonical module subtree: " +
+                            item.instance,
+                        "unresolved-hierarchy-selection");
+                break;
+            }
+            item.reason = "fixed definition closure planned; eligible integral subtrees use "
+                          "independent owners";
+        }
+    }
+    catch (const std::exception& error) {
+        decline(std::string("cannot resolve fixed RTL subtree: ") + error.what(),
+                "hierarchy-selection-error");
+    }
+}
+
+void ServerDriver::discardPendingSyntaxPrefix() {
+    if (m_pendingSyntaxPrefix && !m_pendingSyntaxRoots)
+        m_pendingSyntaxPrefix->discardDeferredCheckpoints();
+    m_pendingSyntaxPrefix.reset();
+    m_pendingSyntaxRoots = 0;
+}
+
+namespace {
+struct SyntaxPrefixLineDirectives : syntax::SyntaxVisitor<SyntaxPrefixLineDirectives> {
+    bool found = false;
+
+    void visitToken(parsing::Token token) {
+        for (auto trivia : token.trivia()) {
+            if (found)
+                return;
+            if (trivia.kind == parsing::TriviaKind::SkippedTokens) {
+                for (auto skipped : trivia.getSkippedTokens())
+                    visitToken(skipped);
+            }
+            else if (trivia.kind == parsing::TriviaKind::Directive) {
+                auto& directive = *trivia.syntax();
+                found = directive.kind == syntax::SyntaxKind::LineDirective;
+                if (!found)
+                    directive.visit(*this);
+            }
+        }
+    }
+};
+}
+
+size_t ServerDriver::startupSyntaxBoundary(std::span<const std::filesystem::path> paths,
+                                           const syntax::SyntaxTree& tree,
+                                           function_ref<void()> check,
+                                           bool allowCurrentOpenRoots) const {
+    flat_hash_map<std::filesystem::path, size_t> positions;
+    positions.reserve(paths.size());
+    for (size_t i = 0; i < paths.size(); ++i)
+        positions.try_emplace(paths[i], i);
+    size_t earliest = paths.size();
+    auto consider = [&](const std::filesystem::path& path) {
+        const auto found = positions.find(path);
+        if (found != positions.end())
+            earliest = std::min(earliest, found->second);
+    };
+    flat_hash_map<std::filesystem::path, SmallVector<BufferID, 2>> unverifiedOpenRoots;
+    for (const auto& uri : m_openDocs) {
+        check();
+        if (const auto doc = docs.find(uri); doc != docs.end()) {
+            auto id = doc->second->getBuffer();
+            const auto& path = sm.getFullPath(id);
+            if (allowCurrentOpenRoots)
+                unverifiedOpenRoots[path].push_back(id);
+            else
+                consider(path);
+        }
+    }
+    for (auto id : tree.getSourceBufferIds()) {
+        check();
+        if (sm.isLatestData(id)) {
+            if (!unverifiedOpenRoots.empty() && !sm.getIncludedFrom(id)) {
+                if (auto open = unverifiedOpenRoots.find(sm.getFullPath(id));
+                    open != unverifiedOpenRoots.end()) {
+                    // Opening a file may create a new BufferID for the same
+                    // live source storage. Either occurrence proves the root.
+                    const auto parsed = sm.getSourceText(id);
+                    auto& candidates = open->second;
+                    candidates.erase(std::ranges::remove_if(candidates, [&](BufferID editor) {
+                        if (editor == id)
+                            return true;
+                        if (parsed.empty() || !sm.isLatestData(editor))
+                            return false;
+                        const auto current = sm.getSourceText(editor);
+                        return current.data() == parsed.data() && current.size() == parsed.size();
+                    }).begin(), candidates.end());
+                    if (candidates.empty())
+                        unverifiedOpenRoots.erase(open);
+                }
+            }
+            continue;
+        }
+        while (auto from = sm.getIncludedFrom(id))
+            id = sm.getFullyExpandedLoc(from).buffer();
+        consider(sm.getFullPath(id));
+    }
+    for (const auto& [path, _] : unverifiedOpenRoots)
+        consider(path);
+    return earliest;
+}
+
 std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeScopeLibrary(
     std::span<const std::filesystem::path> paths, std::span<const SourceBuffer> buffers,
-    const Bag& parseOptions, bool nativeReplay, const lsp::RequestContext& ctx) {
+    const Bag& parseOptions, bool nativeReplay, const lsp::RequestContext& ctx,
+    bool frozenFallback, bool* usedNativeUvmArchive) {
+    if (usedNativeUvmArchive)
+        *usedNativeUvmArchive = false;
     if (m_syntaxInputFailure)
         throw lsp::RequestFailed("Syntax prefix inputs changed; fresh input context required: " +
                                  *m_syntaxInputFailure);
-    if (m_trustedScopes)
+    if (!frozenFallback && m_trustedScopes)
         (void)trustedLibrarySourceContext(URI{});
-    if (!m_trustedScopes || nativeReplay ||
-        !std::ranges::equal(paths, m_scopeRoots) || buffers.size() < m_scopeRootCount)
+    if (nativeReplay)
         return {};
-    // Dependencies are explicitly fixed. Do not certify file contents per edit.
-    if (buffers.size() == m_scopeRootCount)
-        return m_scopePrefix;
+    const auto* archive = parseOptions.get<syntax::PrecompiledUvmSyntax>();
+    const bool bundledNative = usedNativeUvmArchive && !frozenFallback && !m_trustedScopes &&
+        !isFrozenSourcesEnabled() && isUvmPrefixCacheEnabled() &&
+        m_config.experimentalSyntaxPrefixCache.value() && isCooperativeAnalysisEnabled() &&
+        m_currentConfiguredTrees.size() == 1 && buffers.size() > 2 && paths.size() == buffers.size() &&
+        archive && archive->tree &&
+        archive->forbidSourceParsing && &archive->tree->sourceManager() == &sm &&
+        paths.front() == (archive->entry.empty() ? archive->root / "uvm_pkg.sv" : archive->entry) &&
+        std::ranges::count(paths, paths.front()) == 1;
+    const auto* preprocessor = parseOptions.get<parsing::PreprocessorOptions>();
+    const bool standaloneNative = m_config.experimentalSyntaxPrefixCache.value() &&
+        !frozenFallback && !m_trustedScopes && !isFrozenSourcesEnabled() && !archive &&
+        m_uvmEntryPath.empty() && isCooperativeAnalysisEnabled() &&
+        driver.options.singleUnit.value_or(false) && m_currentConfiguredTrees.size() == 1 &&
+        buffers.size() > 1 && paths.size() == buffers.size() &&
+        (!preprocessor || !preprocessor->trackMacroAccesses);
+    const bool nativeCheckpoint = bundledNative || standaloneNative;
+    const auto inputRevision = m_snapshotRevision;
+    if (frozenFallback) {
+        if (m_trustedScopes || !m_frozenWitnessUsable ||
+            (!m_pendingSyntaxPrefix && !m_syntaxPrefix))
+            return {};
+    }
+    else if (!nativeCheckpoint) {
+        if (!m_trustedScopes || !std::ranges::equal(paths, m_scopeRoots) ||
+            buffers.size() < m_scopeRootCount)
+            return {};
+        // Fixed semantic dependencies do not need a file witness on each edit.
+        if (buffers.size() == m_scopeRootCount)
+            return m_scopePrefix;
+    }
     auto prefix = m_scopePrefix;
     auto rootCount = m_scopeRootCount;
     size_t captureCount = 0;
     const auto limit = m_config.syntaxPrefixBudgetMiB();
     const auto syntaxBudget = uint64_t(limit.value_or(0)) * 1024 * 1024;
-    const bool probeEnabled = m_config.experimentalSyntaxPrefixCache.value() &&
+    const bool probeEnabled = (frozenFallback || m_config.experimentalSyntaxPrefixCache.value()) &&
                               isCooperativeAnalysisEnabled() && (!limit || syntaxBudget != 0);
     if (!prefix) {
         const auto pp = parseOptions.get<parsing::PreprocessorOptions>();
@@ -2545,12 +3260,93 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeScopeLibrary(
             pp && pp->parseCheckpoint)
             pp->parseCheckpoint();
     };
+    auto witnessNativeInputs = [&](SourceManager::RecordedLookupProof* proof)
+        -> std::optional<std::string> {
+        std::vector<std::filesystem::path> overlays;
+        for (const auto& uri : m_openDocs) {
+            if (auto doc = docs.find(uri); doc != docs.end())
+                overlays.push_back(sm.getFullPath(doc->second->getBuffer()));
+        }
+        if (m_scopePrefix)
+            return sm.sourceWitnessFailure(overlays, check, {}, proof);
+        if (auto failure = driver.sourceLoader.sourceAndInputWitnessFailure(overlays, check, proof))
+            return failure;
+        SmallVector<char> bytes;
+        for (const auto& input : m_config.inputSources.value()) {
+            check();
+            std::error_code error;
+            auto status = std::filesystem::status(input.path, error);
+            if (!input.bytes && error == std::errc::no_such_file_or_directory)
+                continue;
+            bytes.clear();
+            if (input.bytes && !error && std::filesystem::is_regular_file(status) &&
+                !OS::readFile(input.path, bytes) && !bytes.empty() &&
+                std::string_view(bytes.data(), bytes.size() - 1) == *input.bytes)
+                continue;
+            return "configuration input changed: " + input.path;
+        }
+        return std::nullopt;
+    };
+    auto rejectInputs = [&](std::string reason) {
+        ++m_syntaxPrefixWitnessFailures;
+        m_syntaxPrefix.reset();
+        m_syntaxPrefixBytes = 0;
+        m_syntaxPrefixRoots = 0;
+        discardPendingSyntaxPrefix();
+        m_syntaxDeclinedInputs.clear();
+        m_syntaxDeclinedRoots = 0;
+        m_syntaxInputFailure = std::move(reason);
+        // A native parse through this manager would consult the same stale
+        // inputs. Recovery replaces it while preserving unsaved editor text.
+        throw lsp::RequestFailed("Syntax prefix inputs changed; fresh input context required: " +
+                                 *m_syntaxInputFailure);
+    };
+    bool scopedLookupProof = false;
+    auto certifyNativeSuffix = [&] {
+        ctx.checkpoint(bundledNative ? "before bundled native suffix witness"
+                                     : standaloneNative ? "before standalone native suffix witness"
+                                     : scopedLookupProof ? "before scoped native suffix witness"
+                                                        : "before native frozen suffix witness");
+        if ((nativeCheckpoint || scopedLookupProof) && inputRevision != m_snapshotRevision)
+            throw lsp::RequestFailed("Configured syntax changed during native suffix parsing");
+        auto failure = frozenFallback ? frozenInputWitnessFailure(check)
+                                      : witnessNativeInputs(nullptr);
+        if (failure)
+            rejectInputs(std::move(*failure));
+        probe.mark("native-syntax-suffix-witness");
+    };
+    std::optional<std::unordered_map<std::filesystem::path, size_t>> rootPositions;
+    auto rootIndex = [&](const std::filesystem::path& path) -> size_t {
+        if (!rootPositions) {
+            rootPositions.emplace();
+            rootPositions->reserve(paths.size());
+            for (size_t i = 0; i < paths.size(); ++i)
+                rootPositions->try_emplace(paths[i], i);
+        }
+        const auto found = rootPositions->find(path);
+        return found == rootPositions->end() ? paths.size() : found->second;
+    };
+    auto containingRootIndex = [&](BufferID id) {
+        while (auto from = sm.getIncludedFrom(id))
+            id = sm.getFullyExpandedLoc(from).buffer();
+        return rootIndex(sm.getFullPath(id));
+    };
+    auto rememberDecline = [&](std::span<const BufferID> graph, size_t count) {
+        m_syntaxDeclinedRoots = count;
+        m_syntaxDeclinedInputs.clear();
+        for (auto id : graph)
+            if (containingRootIndex(id) < count)
+                m_syntaxDeclinedInputs.push_back(id);
+    };
+    SourceManager::RecordedLookupProof lookupProof;
+    const bool admitted = frozenFallback && ctx.hasInputWitness(m_snapshotOwner, m_snapshotRevision);
+    if (admitted && m_frozenLookupProofRequest == ctx.id())
+        lookupProof = m_frozenLookupProof;
     if (probeEnabled) {
         if (m_syntaxPrefixBase.lock() != m_scopePrefix) {
             m_syntaxPrefix.reset();
             m_syntaxPrefixBytes = 0;
-            m_pendingSyntaxPrefix.reset();
-            m_pendingSyntaxRoots = 0;
+            discardPendingSyntaxPrefix();
             m_syntaxPrefixRoots = m_syntaxDeclinedRoots = 0;
             m_syntaxDeclinedInputs.clear();
             m_syntaxPrefixBase = m_scopePrefix;
@@ -2560,84 +3356,113 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeScopeLibrary(
             m_syntaxPrefixBytes = 0;
             m_syntaxPrefixRoots = 0;
         }
-        if (m_syntaxPrefix || m_pendingSyntaxPrefix) {
-            std::vector<std::filesystem::path> overlays;
-            for (const auto& uri : m_openDocs) {
-                if (auto doc = docs.find(uri); doc != docs.end())
-                    overlays.push_back(sm.getFullPath(doc->second->getBuffer()));
+        // Only the pending checkpoint owned by the initial driver inputs may
+        // extend an already usable prefix. A normal edit captures directly at
+        // its own boundary; extending it on every replay would retain a chain.
+        const bool growingInitialCapture = m_pendingSyntaxPrefix && driver.syntaxTrees.size() == 1 &&
+                                           m_pendingSyntaxPrefix == driver.syntaxTrees.front();
+        if (!growingInitialCapture && !m_pendingSyntaxRoots)
+            discardPendingSyntaxPrefix();
+        size_t pendingRoots = m_pendingSyntaxRoots;
+        if (growingInitialCapture && !pendingRoots) {
+            // Check every old include occurrence as well as open roots. An edit
+            // in an include can rule out a later boundary in the same unit.
+            // An open root with the same live storage as the startup parse
+            // cannot invalidate its boundary. Changed roots and includes
+            // still limit the journal to the preceding source roots.
+            const auto earliest =
+                startupSyntaxBoundary(paths, *m_pendingSyntaxPrefix, check,
+                                      standaloneNative || bool(m_scopePrefix));
+            if (earliest > rootCount && earliest < paths.size())
+                pendingRoots = earliest;
+            else
+                discardPendingSyntaxPrefix();
+        }
+        else if (growingInitialCapture && !m_openDocs.empty()) {
+            // A current editor overlay can already disprove the startup
+            // checkpoint. Discard just that candidate before checking disk
+            // inputs; any remaining prefix still needs the full witness.
+            const bool editedPrefix = std::ranges::any_of(
+                m_pendingSyntaxPrefix->getSourceBufferIds(), [&](BufferID id) {
+                    if (sm.isLatestData(id) || containingRootIndex(id) >= m_pendingSyntaxRoots)
+                        return false;
+                    const auto& path = sm.getFullPath(id);
+                    return std::ranges::any_of(m_openDocs, [&](const URI& uri) {
+                        const auto doc = docs.find(uri);
+                        return doc != docs.end() && sm.getFullPath(doc->second->getBuffer()) == path;
+                    });
+                });
+            if (editedPrefix) {
+                ++m_syntaxPrefixRefusals;
+                discardPendingSyntaxPrefix();
+                probe.mark("startup-prefix-overlay-refusal");
             }
-            auto failure = sm.sourceWitnessFailure(overlays, check);
-            // An independent prefix can include any ordered source root.
-            // Revalidate the original source-loader selection as well as the
-            // physical source and command-file reads recorded by SourceManager.
-            if (!m_scopePrefix && !failure)
-                failure = driver.sourceLoader.inputWitnessFailure(overlays, check);
-            if (!m_scopePrefix && !failure) {
-                for (const auto& input : m_config.inputSources.value()) {
-                    check();
-                    std::error_code error;
-                    auto status = std::filesystem::status(input.path, error);
-                    if (!input.bytes && error == std::errc::no_such_file_or_directory)
-                        continue;
-                    SmallVector<char> bytes;
-                    if (input.bytes && !error && std::filesystem::is_regular_file(status) &&
-                        !OS::readFile(input.path, bytes) && !bytes.empty() &&
-                        std::string_view(bytes.data(), bytes.size() - 1) == *input.bytes)
-                        continue;
-                    failure = "configuration input changed: " + input.path;
-                    break;
-                }
+        }
+        if ((m_syntaxPrefix || m_pendingSyntaxPrefix) && !admitted) {
+            ctx.checkpoint("before syntax prefix physical witness");
+            std::optional<std::string> failure;
+            if (frozenFallback) {
+                failure = frozenInputWitnessFailure(check, &lookupProof);
             }
-            if (failure) {
-                ++m_syntaxPrefixWitnessFailures;
+            else {
+                // The prefix's required physical witness already resolved the
+                // recorded paths. Reuse that proof only for this suffix parse.
+                // A short suffix is unlikely to repay a second witness of the
+                // full input context. Leave it on ordinary path resolution.
+                const auto retainedRoots = std::max({rootCount, pendingRoots, m_syntaxPrefixRoots});
+                scopedLookupProof = !nativeCheckpoint && retainedRoots <= paths.size() / 2;
+                failure = witnessNativeInputs((nativeCheckpoint || scopedLookupProof) ?
+                                                   &lookupProof : nullptr);
+            }
+            if (nativeCheckpoint && failure && failure->starts_with("source context cannot")) {
+                ++m_syntaxPrefixRefusals;
+                const auto roots = m_syntaxPrefix ? m_syntaxPrefixRoots : m_pendingSyntaxRoots;
+                auto graph = m_syntaxPrefix ? m_syntaxPrefix : m_pendingSyntaxPrefix;
+                rememberDecline(graph->getSourceBufferIds(), roots);
+                discardPendingSyntaxPrefix();
                 m_syntaxPrefix.reset();
-                m_syntaxPrefixBytes = 0;
-                m_syntaxPrefixRoots = 0;
-                m_pendingSyntaxPrefix.reset();
-                m_pendingSyntaxRoots = 0;
-                m_syntaxDeclinedInputs.clear();
-                m_syntaxDeclinedRoots = 0;
-                m_syntaxInputFailure = std::move(failure);
-                // An ordinary parse through this manager would still consult
-                // stale bytes and failed lookup entries. Refuse this dispatch;
-                // the server's existing input-recovery path creates a fresh
-                // manager and preserves every unsaved editor document.
-                throw lsp::RequestFailed("Syntax prefix inputs changed; fresh input context required: " +
-                                         *m_syntaxInputFailure);
+                m_syntaxPrefixRoots = m_syntaxPrefixBytes = 0;
+                return {};
             }
+            if (failure)
+                rejectInputs(std::move(*failure));
             probe.mark("captured-prefix-physical-witness");
         }
         if (m_pendingSyntaxPrefix) {
             check();
-            auto candidate = syntax::SyntaxTree::preparedSourcePrefix(m_pendingSyntaxPrefix);
+            auto candidate = m_pendingSyntaxRoots
+                ? syntax::SyntaxTree::preparedSourcePrefix(m_pendingSyntaxPrefix)
+                : syntax::SyntaxTree::prepareDeferredSourcePrefix(m_pendingSyntaxPrefix, pendingRoots);
             const auto bytes = candidate ? candidate->getRetainedSyntaxBytes() : 0;
-            if (candidate && candidate->isPrefixResumeSafe().value_or(false) && fitsBudget(bytes)) {
+            bool safe = candidate && candidate->isPrefixResumeSafe().value_or(false);
+            if (safe && nativeCheckpoint && candidate->getPrefixSourceEffects().value_or(true)) {
+                // A resumable prefix admits only balanced plain protection pragmas.
+                // Source line mappings still belong to the native document parse.
+                SyntaxPrefixLineDirectives lines;
+                candidate->root().visit(lines);
+                safe = !lines.found;
+            }
+            if (safe && fitsBudget(bytes)) {
                 ctx.checkpoint("before syntax prefix cache commit");
                 check();
+                if (nativeCheckpoint && inputRevision != m_snapshotRevision)
+                    throw lsp::RequestFailed("Configured syntax changed before native prefix commit");
                 m_syntaxPrefix = std::move(candidate);
                 m_syntaxPrefixBytes = bytes - baseSyntaxBytes;
-                m_syntaxPrefixRoots = m_pendingSyntaxRoots;
+                m_syntaxPrefixRoots = pendingRoots;
                 m_syntaxDeclinedInputs.clear();
                 m_syntaxDeclinedRoots = 0;
             }
             else {
                 ++m_syntaxPrefixRefusals;
-                m_syntaxPrefixBytes = 0;
-                m_syntaxDeclinedRoots = m_pendingSyntaxRoots;
-                m_syntaxDeclinedInputs.clear();
+                m_syntaxPrefixBytes = m_syntaxPrefix
+                    ? m_syntaxPrefix->getRetainedSyntaxBytes() - baseSyntaxBytes
+                    : 0;
                 const auto graph = candidate ? candidate->getSourceBufferIds()
                                              : m_pendingSyntaxPrefix->getSourceBufferIds();
-                for (auto id : graph) {
-                    auto root = id;
-                    while (auto from = sm.getIncludedFrom(root))
-                        root = sm.getFullyExpandedLoc(from).buffer();
-                    auto found = std::ranges::find(paths, sm.getFullPath(root));
-                    if (found != paths.end() && size_t(found - paths.begin()) < m_syntaxDeclinedRoots)
-                        m_syntaxDeclinedInputs.push_back(id);
-                }
+                rememberDecline(graph, pendingRoots);
             }
-            m_pendingSyntaxPrefix.reset();
-            m_pendingSyntaxRoots = 0;
+            discardPendingSyntaxPrefix();
             probe.mark("captured-prefix-delayed-extraction");
         }
         if (m_syntaxPrefix) {
@@ -2646,46 +3471,47 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeScopeLibrary(
             ++m_syntaxPrefixHits;
             probe.mark("captured-prefix-use");
         }
-        else {
+        if (!m_syntaxPrefix || growingInitialCapture) {
             size_t earliest = paths.size();
-            bool changed = false;
-            for (const auto& tree : m_currentConfiguredTrees) {
-                for (auto id : tree->getSourceBufferIds()) {
+            if (nativeCheckpoint) {
+                ++m_syntaxPrefixBoundaryScans;
+                earliest = startupSyntaxBoundary(paths, *m_currentConfiguredTrees.front(), check,
+                                                 standaloneNative);
+            }
+            else {
+                // A direct root document may already have replaced its old native
+                // recipe. Prefer the earliest open root when choosing where to capture.
+                for (const auto& uri : m_openDocs) {
                     check();
-                    if (sm.isLatestData(id))
-                        continue;
-                    changed = true;
-                    while (auto from = sm.getIncludedFrom(id))
-                        id = sm.getFullyExpandedLoc(from).buffer();
-                    const auto found = std::ranges::find(paths, sm.getFullPath(id));
-                    if (found == paths.end()) {
-                        earliest = 0;
-                        break;
-                    }
-                    earliest = std::min(earliest, size_t(found - paths.begin()));
-                }
-            }
-            // Choosing a capture boundary is only a hint for the required full
-            // parse; it skips no input. Direct root documents can have already
-            // replaced their old native recipe, so the configured-tree registry
-            // alone need not identify their edit. Prefer the earliest open root.
-            std::optional<size_t> openRoot;
-            for (const auto& uri : m_openDocs) {
-                const auto found = std::ranges::find(paths, std::filesystem::path(uri.getPath()));
-                if (found != paths.end()) {
+                    const auto found = std::ranges::find(paths, std::filesystem::path(uri.getPath()));
                     const auto index = size_t(found - paths.begin());
-                    if (index >= rootCount && (!openRoot || index < *openRoot))
-                        openRoot = index;
+                    if (index >= rootCount)
+                        earliest = std::min(earliest, index);
                 }
-            }
-            if (openRoot) {
-                earliest = *openRoot;
-                changed = true;
+                // A later open root can hide an edit to an earlier include.
+                // Keep the checkpoint before both kinds of editable input.
+                if (earliest > rootCount) {
+                    ++m_syntaxPrefixBoundaryScans;
+                    for (const auto& tree : m_currentConfiguredTrees) {
+                        for (auto id : tree->getSourceBufferIds()) {
+                            check();
+                            if (sm.isLatestData(id))
+                                continue;
+                            const auto index = containingRootIndex(id);
+                            earliest = std::min(earliest, index == paths.size() ? 0 : index);
+                            if (earliest <= rootCount)
+                                break;
+                        }
+                        if (earliest <= rootCount)
+                            break;
+                    }
+                }
             }
             const bool refused = earliest == m_syntaxDeclinedRoots &&
                 !m_syntaxDeclinedInputs.empty() &&
                 std::ranges::all_of(m_syntaxDeclinedInputs, [&](auto id) { return sm.isLatestData(id); });
-            if (changed && !refused && earliest > rootCount && earliest < paths.size())
+            if (!refused && earliest > rootCount && earliest < paths.size() &&
+                (!bundledNative || earliest > 1))
                 captureCount = earliest - rootCount;
         }
     }
@@ -2699,13 +3525,33 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeScopeLibrary(
             compiled && compiled->forbidSourceParsing)
             pp.precompiledSourceRoot = compiled->root;
         suffixOptions.set(pp);
-        auto suffix = captureCount
-                          ? syntax::SyntaxTree::afterCachedPrefixWithCheckpoint(
-                                prefix, buffers.subspan(rootCount), captureCount, suffixOptions)
-                          : syntax::SyntaxTree::afterCachedPrefix(
-                                prefix, buffers.subspan(rootCount), suffixOptions);
+        std::shared_ptr<syntax::SyntaxTree> suffix;
+        size_t reusedLookups = 0;
+        try {
+            SourceManager::RecordedLookupScope replayLookups(lookupProof);
+            suffix = captureCount
+                         ? syntax::SyntaxTree::afterCachedPrefixWithCheckpoint(
+                               prefix, buffers.subspan(rootCount), captureCount, suffixOptions)
+                         : syntax::SyntaxTree::afterCachedPrefix(
+                               prefix, buffers.subspan(rootCount), suffixOptions);
+            reusedLookups = replayLookups.reusedLookups();
+        }
+        catch (const lsp::RequestCancelled&) {
+            throw;
+        }
+        catch (...) {
+            if (frozenFallback || nativeCheckpoint || scopedLookupProof)
+                certifyNativeSuffix();
+            throw;
+        }
         probe.mark("captured-prefix-required-parse");
-        tree = syntax::SyntaxTree::withCachedPrefixOwnedSuffix(prefix, std::move(suffix));
+        if (frozenFallback || nativeCheckpoint || (scopedLookupProof && reusedLookups))
+            certifyNativeSuffix();
+        if (reusedLookups && frozenFallback)
+            m_frozenSources->noteNativeLookupReuses(reusedLookups);
+        tree = nativeCheckpoint
+            ? syntax::SyntaxTree::withCachedPrefixOwnedSuffix(prefix, std::move(suffix), parseOptions)
+            : syntax::SyntaxTree::withCachedPrefixOwnedSuffix(prefix, std::move(suffix));
         probe.mark("captured-prefix-compose");
     }
     else if (captureCount) {
@@ -2718,6 +3564,8 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeScopeLibrary(
     }
     if (captureCount) {
         check();
+        if (nativeCheckpoint && inputRevision != m_snapshotRevision)
+            throw lsp::RequestFailed("Configured syntax changed during native prefix capture");
         // This tree is already required by the current analysis. Retain the
         // capture without walking its prefix while the first query is waiting.
         const auto retained = tree->getRetainedSyntaxBytes();
@@ -2730,21 +3578,14 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::resumeScopeLibrary(
         }
         else {
             ++m_syntaxPrefixRefusals;
-            m_syntaxDeclinedRoots = rootCount + captureCount;
-            m_syntaxDeclinedInputs.clear();
-            for (auto id : tree->getSourceBufferIds()) {
-                auto root = id;
-                while (auto from = sm.getIncludedFrom(root))
-                    root = sm.getFullyExpandedLoc(from).buffer();
-                auto found = std::ranges::find(paths, sm.getFullPath(root));
-                if (found != paths.end() && size_t(found - paths.begin()) < m_syntaxDeclinedRoots)
-                    m_syntaxDeclinedInputs.push_back(id);
-            }
+            rememberDecline(tree->getSourceBufferIds(), rootCount + captureCount);
             probe.mark("captured-prefix-budget-refusal");
         }
     }
-    if (prefix)
+    if (prefix && !frozenFallback && !nativeCheckpoint)
         ++m_scopeResumes;
+    if (usedNativeUvmArchive)
+        *usedNativeUvmArchive = bundledNative;
     return tree;
 }
 
@@ -2758,8 +3599,8 @@ rfl::Generic ServerDriver::scopeLibraryStatus() const {
         bool enabled, budgetUnlimited;
         uint64_t budgetBytes;
         size_t chargedBytes, pendingRoots, cachedRoots;
-        uint64_t captures, hits, refusals, witnessFailures;
-        bool reloadPending;
+        uint64_t captures, hits, refusals, witnessFailures, boundaryScans;
+        bool reloadPending, startupJournalPending;
     };
     struct Coverage {
         std::vector<std::string> requestedPackages, requestedModules, requestedInstances;
@@ -2824,6 +3665,7 @@ rfl::Generic ServerDriver::scopeLibraryStatus() const {
                    uint64_t(syntaxLimit.value_or(0)) * 1024 * 1024,
                    m_syntaxPrefixBytes, m_pendingSyntaxRoots, m_syntaxPrefixRoots,
                    m_syntaxPrefixCaptures, m_syntaxPrefixHits, m_syntaxPrefixRefusals,
-                   m_syntaxPrefixWitnessFailures, hasStaleSyntaxPrefixInputs()}});
+                   m_syntaxPrefixWitnessFailures, m_syntaxPrefixBoundaryScans,
+                   hasStaleSyntaxPrefixInputs(), m_pendingSyntaxPrefix && !m_pendingSyntaxRoots}});
 }
 } // namespace server

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from lsprotocol import types
+from pygls.exceptions import JsonRpcException
 
 from .conftest import Flags, LanguageClientProtocol, SlangClient
 from .test_package_header import position
@@ -21,6 +22,103 @@ class DiagnosticProtocol(LanguageClientProtocol):
         if method_name == types.TEXT_DOCUMENT_PUBLISH_DIAGNOSTICS:
             self.diagnostic_events.put_nowait(params)
         super()._handle_notification(method_name, params)
+
+
+@pytest.mark.asyncio
+async def test_edited_fixed_document_keeps_consumer_queries_and_diagnostics(
+    my_options: Flags, tmp_path: Path
+) -> None:
+    provider, consumer = (tmp_path / name for name in ("fixed.sv", "consumer.sv"))
+    fixed = (
+        "module fifo(input logic [7:0] data);\n"
+        "logic [7:0] payload; assign payload=data; endmodule\n"
+    )
+
+    def user(width: int) -> str:
+        return (
+            f"module top; logic [{width - 1}:0] data='0; fifo u(.data(data)); "
+            "initial $display(u.payload); endmodule\n"
+        )
+
+    provider.write_text(fixed)
+    consumer.write_text(user(8))
+    (tmp_path / "design.f").write_text("fixed.sv\nconsumer.sv\n")
+    (tmp_path / ".slang").mkdir()
+    (tmp_path / ".slang/server.json").write_text(
+        json.dumps(
+            {
+                "build": "design.f",
+                "flags": "--single-unit --threads 1 --top top -Werror=port-width-trunc",
+                "experimentalCooperativeAnalysis": True,
+                "experimentalScopeSemanticCache": True,
+                "frozenSources": {"instances": ["top.u"]},
+            }
+        )
+    )
+    client = SlangClient(protocol_cls=DiagnosticProtocol, workspace_root=str(tmp_path))
+    await client.start(my_options)
+    try:
+        await client.initialize_async(
+            types.InitializeParams(
+                capabilities=types.ClientCapabilities(
+                    text_document=types.TextDocumentClientCapabilities(
+                        publish_diagnostics=types.PublishDiagnosticsClientCapabilities(
+                            version_support=True
+                        )
+                    )
+                ),
+                root_uri=tmp_path.as_uri(),
+            )
+        )
+        client.initialized(types.InitializedParams())
+
+        async def hover(path, text):
+            return await client.text_document_hover_async(
+                types.HoverParams(
+                    text_document=types.TextDocumentIdentifier(uri=path.as_uri()),
+                    position=position(text, "payload"),
+                )
+            )
+
+        def edit(path, text):
+            client.text_document_did_change(
+                types.DidChangeTextDocumentParams(
+                    text_document=types.VersionedTextDocumentIdentifier(
+                        uri=path.as_uri(), version=1
+                    ),
+                    content_changes=[types.TextDocumentContentChangeEvent_Type2(text=text)],
+                )
+            )
+
+        client.openText(provider.as_uri(), fixed)
+        client.openText(consumer.as_uri(), user(8))
+        assert "Width: `8`" in (await hover(consumer, user(8))).contents.value
+        modified = "\n" + fixed.replace("[7:0]", "[15:0]")
+        edit(provider, modified)
+        with pytest.raises(JsonRpcException, match="slang.rebuildScopeLibrary"):
+            await hover(provider, modified)
+        events = client.protocol.diagnostic_events
+        while not events.empty():
+            events.get_nowait()
+
+        edit(consumer, user(16))
+        assert "Width: `8`" in (await hover(consumer, user(16))).contents.value
+        while True:
+            event = await asyncio.wait_for(events.get(), 10)
+            assert event.uri != provider.as_uri()
+            if event.uri == consumer.as_uri() and event.version == 1:
+                assert any(item.code == "port-width-trunc" for item in event.diagnostics)
+                break
+
+        assert await client.workspace_execute_command_async(
+            types.ExecuteCommandParams(command="slang.rebuildScopeLibrary", arguments=[])
+        )
+        assert "Width: `16`" in (await hover(consumer, user(16))).contents.value
+        assert provider.read_text() == fixed
+    finally:
+        await client.shutdown_async(None)
+        client.exit(None)
+        await client.stop()
 
 
 @pytest.mark.asyncio

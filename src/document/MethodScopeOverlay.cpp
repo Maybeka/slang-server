@@ -181,11 +181,11 @@ const ast::SubroutineSymbol& method(ast::Compilation& c, const std::string& pack
 void MethodScopeOverlay::require(bool yes, const char* message) {
     need(yes, message);
 }
-std::string MethodScopeOverlay::plain(const SlangDoc& document) {
+std::string_view MethodScopeOverlay::plain(const SlangDoc& document) {
     auto bytes = document.getText();
     need(!bytes.empty() && bytes.back() == '\0', "source sentinel");
     bytes.remove_suffix(1);
-    return std::string(bytes);
+    return bytes;
 }
 
 std::optional<std::string> MethodScopeOverlay::read(const std::string& path, bool fastPath,
@@ -262,9 +262,13 @@ MethodScopeOverlay::MethodScopeOverlay(ServerDriver& d, const Config& config, co
             // Reuse the completed Native namespace instead of elaborating every
             // consumer or synthesizing a default generic specialization. Capture
             // requires a current, complete publication and retains its one owner.
+            const bool captureDiagnostics = config.experimentalMethodBodyDiagnostics.value();
+            const auto mode = captureDiagnostics ? BodyDiagnosticCache::CaptureMode::Diagnostics
+                                                 : BodyDiagnosticCache::CaptureMode::QueryContext;
             auto baseline =
                 BodyDiagnosticCache::capture(d, uri, selected->getFirstToken().location().offset(),
-                                             selected->getLastToken().range().end().offset(), ctx);
+                                             selected->getLastToken().range().end().offset(), ctx,
+                                             mode);
             contextPhases.mark("body-context-native-capture");
             std::vector<const ast::SubroutineSymbol*> nativeContexts;
             for (auto fn : baseline->originals) {
@@ -326,7 +330,15 @@ MethodScopeOverlay::MethodScopeOverlay(ServerDriver& d, const Config& config, co
                                            : "after completed body query context indexing");
             analysis = std::move(completed);
             contexts = std::move(nativeContexts);
-            localDiagnostics.seed(std::move(baseline));
+            if (captureDiagnostics)
+                localDiagnostics.seed(std::move(baseline));
+        }
+        catch (const BodyDiagnosticCache::UncoveredOpenDocument& error) {
+            if (contexts.empty())
+                throw;
+            // Deferred preparation relaxes analysis readiness, but cannot
+            // expand the coverage of the same pre-edit diagnostic publication.
+            localDiagnostics.rejectCapture(*document->getVersion(), error.what(), true);
         }
         catch (const lsp::RequestCancelled&) {
             throw;
@@ -366,7 +378,8 @@ MethodScopeOverlay::MethodScopeOverlay(ServerDriver& d, const Config& config, co
             const bool macroProof = config.experimentalMethodBodyMacroProof.value() &&
                                     config.methodBodyMacroProofMaxMiB.value();
             if (!macroProof)
-                validateBodyPreprocessing(text.substr(functionBegin, functionEnd - functionBegin));
+                validateBodyPreprocessing(std::string_view(text).substr(functionBegin,
+                                                                       functionEnd - functionBegin));
             // Buffer identities and their paths are immutable during this
             // serialized construction. Resolve each physical source once even
             // when a large library contributes many macro expansion references.
@@ -771,19 +784,20 @@ MethodScopeOverlay::~MethodScopeOverlay() {
 bool MethodScopeOverlay::belongsTo(const ServerDriver& d) const {
     return driver == &d && frozen.owner == d.m_snapshotOwner;
 }
-bool MethodScopeOverlay::validContext(const Config& config, const lsp::RequestContext& ctx) const
-    try {
+bool MethodScopeOverlay::hasExternalBodyDependents() const {
+    if (!generalBody)
+        return false;
+    for (auto original : bodyBlocked)
+        if (original->bodyHasExternalDependents.load(std::memory_order_relaxed))
+            return true;
+    for (auto syntax : bodyBlockedSyntax)
+        if (bodyOwner->getCompilation()->bodySyntaxHasExternalDependents(*syntax))
+            return true;
+    return false;
+}
+
+bool MethodScopeOverlay::validContext(const Config& config) const try {
     UvmPhaseTrace phases;
-    if (generalBody)
-        for (auto original : bodyBlocked)
-            if (original->bodyHasExternalDependents.load(std::memory_order_relaxed)) {
-                return false;
-            }
-    if (generalBody)
-        for (auto syntax : bodyBlockedSyntax)
-            if (bodyOwner->getCompilation()->bodySyntaxHasExternalDependents(*syntax)) {
-                return false;
-            }
     if (bodyQueries && (frozen.revision != driver->completions.getCompletionEpoch() ||
                         immutableUvm.lock() != driver->m_trustedUvm ||
                         immutableScopes.lock() != driver->m_trustedScopes)) {
@@ -798,43 +812,32 @@ bool MethodScopeOverlay::validContext(const Config& config, const lsp::RequestCo
                         : driver->options)) != optionsKey) {
         return false;
     }
-    size_t count = 0;
-    for (auto& [openUri, document] : driver->docs)
-        if (document->getVersion()) {
-            ++count;
-            auto it = documents.find(openUri);
-            if (it == documents.end()) {
-                return false;
-            }
-            const auto& w = it->second;
-            const auto current = document->getBuffer();
-            bool sameBuffer = current.getId() == w.buffer;
-            if (!sameBuffer) {
-                // Native replay can assign another sort-key / include alias to
-                // the exact same FileData. That does not change this document's
-                // input generation. Equal text in a fresh allocation is not enough.
-                const auto previous = BufferID(w.buffer, "method source witness");
-                if (driver->sm.isLatestData(previous) && driver->sm.isLatestData(current) &&
-                    driver->sm.getFullPath(previous) == driver->sm.getFullPath(current)) {
-                    const auto before = driver->sm.getSourceText(previous);
-                    const auto after = driver->sm.getSourceText(current);
-                    sameBuffer = before.data() == after.data() && before.size() == after.size();
-                }
-            }
-            if (document.get() != w.document || !sameBuffer ||
-                *document->getVersion() != w.version || plain(*document) != w.text ||
-                !driver->sm.isLatestData(current)) {
-                return false;
-            }
-        }
-    if (count != documents.size()) {
+    if (driver->m_openDocs.size() != documents.size())
         return false;
+    for (const auto& [openUri, witness] : documents) {
+        const auto found = driver->docs.find(openUri);
+        if (!driver->m_openDocs.contains(openUri) || found == driver->docs.end())
+            return false;
+        const auto& document = found->second;
+        const auto current = document->getBuffer();
+        if (document.get() != witness.document || document->getVersion() != witness.version ||
+            !driver->sm.isLatestData(current))
+            return false;
+        if (current.getId() == witness.buffer)
+            continue;
+        // Native replay can assign a new sort-key or include alias to the same
+        // immutable FileData. Equal text in a new allocation is a new input.
+        const auto previous = BufferID(witness.buffer, "method source witness");
+        if (!driver->sm.isLatestData(previous) ||
+            driver->sm.getFullPath(previous) != driver->sm.getFullPath(current))
+            return false;
+        const auto before = driver->sm.getSourceText(previous);
+        const auto after = driver->sm.getSourceText(current);
+        if (before.data() != after.data() || before.size() != after.size())
+            return false;
     }
     phases.mark("body-validate-context");
     return true;
-}
-catch (const lsp::RequestCancelled&) {
-    throw;
 }
 catch (const std::exception&) {
     return false;
@@ -901,7 +904,8 @@ bool MethodScopeOverlay::readProofInputs(std::span<const FileProofInput> inputs,
     return true;
 }
 bool MethodScopeOverlay::validForWork(const Config& config, const lsp::RequestContext& ctx) const {
-    return optimizedCertification(config) ? validContext(config, ctx) : valid(config, ctx);
+    return optimizedCertification(config) ? !hasExternalBodyDependents() && validContext(config)
+                                          : valid(config, ctx);
 }
 std::optional<std::string> MethodScopeOverlay::changedSourceAlias(
     const lsp::RequestContext& ctx) const {
@@ -915,8 +919,23 @@ std::optional<std::string> MethodScopeOverlay::changedSourceAlias(
     }
     return std::nullopt;
 }
-bool MethodScopeOverlay::valid(const Config& config, const lsp::RequestContext& ctx) const try {
-    if (!validContext(config, ctx))
+bool MethodScopeOverlay::valid(const Config& config, const lsp::RequestContext& ctx) const {
+    return !hasExternalBodyDependents() && validateInputs(config, ctx);
+}
+
+MethodScopeOverlay::NativeAdmission MethodScopeOverlay::admitNativeInputs(
+    const Config& config, const lsp::RequestContext& ctx) const {
+    if (inputChanged || !validateInputs(config, ctx))
+        return NativeAdmission::ReloadInputs;
+    // Native analysis rebuilds the edited body and its dependents from the
+    // synchronized text. Only local rebinding relies on the retained body.
+    return hasExternalBodyDependents() ? NativeAdmission::DiscardOverlay
+                                       : NativeAdmission::KeepOverlay;
+}
+
+bool MethodScopeOverlay::validateInputs(const Config& config, const lsp::RequestContext& ctx) const
+    try {
+    if (!validContext(config))
         return false;
     UvmPhaseTrace phases;
     for (const auto& [path, entries] : directories) {
@@ -983,41 +1002,25 @@ bool MethodScopeOverlay::apply(const lsp::DidChangeTextDocumentParams& p, const 
     // Commit it only after the edit succeeds (including the deferred-binding text path).
     if (generalBody && certificateEdits == 64)
         ctx.checkpoint("method certificate renewal");
-    std::string next = text;
-    for (const auto& change : p.contentChanges) {
-        if (auto* whole = rfl::get_if<lsp::TextDocumentContentChangeWholeDocument>(&change)) {
-            next = whole->text;
-            continue;
-        }
-        const auto& edit = rfl::get<lsp::TextDocumentContentChangePartial>(change);
-        auto offset = [&](const lsp::Position& position) {
-            size_t start = 0;
-            for (uint32_t line = 0; line < position.line; ++line) {
-                auto newline = next.find('\n', start);
-                need(newline != std::string::npos, "invalid edit line");
-                start = newline + 1;
-            }
-            auto end = next.find('\n', start);
-            if (end == std::string::npos)
-                end = next.size();
-            return start + utf16ColumnToByte(std::string_view(next).substr(start, end - start),
-                                             position.character);
-        };
-        auto begin = offset(edit.range.start), end = offset(edit.range.end);
-        need(begin <= end && end <= next.size(), "invalid edit range");
-        next.replace(begin, end - begin, edit.text);
-    }
-    need(next != text && next.size() >= bodyBegin + text.size() - bodyEnd,
+    auto document = driver->getDocument(uri);
+    const auto preview = transaction.preview(document->getBuffer(), document->getText(),
+                                             p.contentChanges, driver->client.capabilities.utf8Positions);
+    const std::string_view previous = text;
+    need(preview.size() >= bodyBegin + previous.size() - bodyEnd,
          "empty edit or missing method suffix");
-    const auto nextBodyEnd = next.size() - (text.size() - bodyEnd);
-    const auto nextFunctionEnd = next.size() - (text.size() - functionEnd);
-    need(next.substr(0, bodyBegin) == text.substr(0, bodyBegin) &&
-             next.substr(nextBodyEnd) == text.substr(bodyEnd),
+    const auto nextBodyEnd = preview.size() - (previous.size() - bodyEnd);
+    const auto nextFunctionEnd = preview.size() - (previous.size() - functionEnd);
+    need(preview.substr(0, bodyBegin) == previous.substr(0, bodyBegin) &&
+             preview.substr(nextBodyEnd) == previous.substr(bodyEnd),
          "edit crosses body/interface boundary");
+    need(preview.substr(bodyBegin, nextBodyEnd - bodyBegin) !=
+             previous.substr(bodyBegin, bodyEnd - bodyBegin),
+         "empty edit or missing method suffix");
     if (!bodyQueries) {
-        need(next.size() == text.size(), "phase one requires equal-length edits");
+        need(preview.size() == text.size(), "phase one requires equal-length edits");
         for (size_t i = 0; i < text.size(); ++i)
-            need((next[i] == '\n') == (text[i] == '\n') && (next[i] == '\r') == (text[i] == '\r'),
+            need((preview[i] == '\n') == (text[i] == '\n') &&
+                     (preview[i] == '\r') == (text[i] == '\r'),
                  "fixed line layout required");
     }
     if (generalBody) {
@@ -1026,15 +1029,16 @@ bool MethodScopeOverlay::apply(const lsp::DidChangeTextDocumentParams& p, const 
             // A superseded notification still advances text and its witness. Do
             // not discard the fixed lexical owner or bind obsolete intermediate
             // bodies; the next live query validates and binds the current body.
-            commitGeneralText(p, std::move(next), nextBodyEnd, nextFunctionEnd, ctx, transaction);
+            commitGeneralText(p, preview, nextBodyEnd, nextFunctionEnd, ctx, transaction);
             return true;
         }
         if (!optimizedCertification(config))
             prepareLocalDiagnostics(config, ctx);
-        return generalApply(p, config, ctx, transaction, std::move(next), nextBodyEnd,
+        return generalApply(p, config, ctx, transaction, preview, nextBodyEnd,
                             nextFunctionEnd);
     }
     need(!deferBinding, "deferred binding requires general body queries");
+    std::string next(preview);
     need(std::all_of(next.begin(), next.end(), [](unsigned char c) { return c < 128; }),
          "ASCII source required");
     auto methodText = next.substr(functionBegin, nextFunctionEnd - functionBegin);
@@ -1146,14 +1150,10 @@ bool MethodScopeOverlay::apply(const lsp::DidChangeTextDocumentParams& p, const 
             &member != fn.returnValVar)
             member.as<ast::VariableSymbol>().getInitializer()->visit(collect);
     fn.getBody().visit(collect);
-    // Allocate both publication texts before native mutation. After it starts no fallback replay is
-    // legal.
-    auto witnessText = next;
     need(valid(config, ctx), "inputs changed before method commit");
     ctx.checkpoint("before method publication");
-    transaction.synchronize([&] { driver->onDocDidChange(p, ctx); });
+    transaction.synchronize([&] { driver->onDocDidChange(p, ctx, &transaction); });
     ctx.checkpoint("after method text synchronization");
-    auto document = driver->getDocument(uri);
     auto actual = document->getText();
     need(actual.size() == next.size() + 1 && actual.substr(0, next.size()) == next,
          "native synchronization mismatch");
@@ -1171,8 +1171,7 @@ bool MethodScopeOverlay::apply(const lsp::DidChangeTextDocumentParams& p, const 
     version = p.textDocument.version;
     currentBuffer = document->getBuffer().getId();
     handles.push_back(currentBuffer);
-    documents.at(uri) = DocumentWitness{document.get(), currentBuffer, version,
-                                        std::move(witnessText)};
+    documents.at(uri) = DocumentWitness{document.get(), currentBuffer, version};
     inputRevision = driver->getContextInputRevision();
     ++accepted;
     transaction.commitOverlay();
@@ -1181,7 +1180,7 @@ bool MethodScopeOverlay::apply(const lsp::DidChangeTextDocumentParams& p, const 
 
 bool MethodScopeOverlay::generalApply(const lsp::DidChangeTextDocumentParams& p,
                                       const Config& config, const lsp::RequestContext& ctx,
-                                      DocumentEditTransaction& transaction, std::string next,
+                                      DocumentEditTransaction& transaction, std::string_view next,
                                       size_t nextBodyEnd, size_t nextFunctionEnd, bool bindOnly) {
     UvmPhaseTrace phases;
     auto methodText = next.substr(functionBegin, nextFunctionEnd - functionBegin);
@@ -1191,7 +1190,7 @@ bool MethodScopeOverlay::generalApply(const lsp::DidChangeTextDocumentParams& p,
         need(!original->bodyHasExternalDependents.load(std::memory_order_relaxed),
              "method has constant dependencies");
     // Preserve byte positions and line layout without reparsing any outer declaration.
-    std::string padded = next.substr(0, functionBegin);
+    std::string padded(next.substr(0, functionBegin));
     for (auto& c : padded)
         if (c != '\n' && c != '\r')
             c = ' ';
@@ -1320,8 +1319,7 @@ bool MethodScopeOverlay::generalApply(const lsp::DidChangeTextDocumentParams& p,
     auto* first = tree->root().getFirstTokenPtr();
     *first = first->withTrivia(tree->allocator(), leading);
     if (!bodyMacroProof)
-        for (const auto& reference : tree->getPreprocessorMetadata().macroRefs)
-            validateMacroPreprocessing(reference, bodyMacros, ctx);
+        validateMacroPreprocessing(tree->getPreprocessorMetadata().macroRefs, bodyMacros, ctx);
     phases.mark("body-apply-parse");
     auto unit = std::make_shared<ShallowCompilation>(driver->sm, tree,
                                                      bodyOwner->getShallowCompilation(),
@@ -1380,7 +1378,7 @@ bool MethodScopeOverlay::generalApply(const lsp::DidChangeTextDocumentParams& p,
     need(validForWork(config, ctx), "inputs changed before body publication");
     phases.mark("body-apply-revalidate");
     if (!bindOnly)
-        commitGeneralText(p, std::move(next), nextBodyEnd, nextFunctionEnd, ctx, transaction);
+        commitGeneralText(p, next, nextBodyEnd, nextFunctionEnd, ctx, transaction);
     if (generatedMacrosValidated)
         ctx.checkpoint("before current macro proof witness commit");
     miniAnalysis = std::move(analysis);
@@ -1393,25 +1391,25 @@ bool MethodScopeOverlay::generalApply(const lsp::DidChangeTextDocumentParams& p,
 }
 
 void MethodScopeOverlay::commitGeneralText(const lsp::DidChangeTextDocumentParams& p,
-                                           std::string next, size_t nextBodyEnd,
+                                           std::string_view next, size_t nextBodyEnd,
                                            size_t nextFunctionEnd, const lsp::RequestContext& ctx,
                                            DocumentEditTransaction& transaction) {
-    auto witnessText = next;
+    std::string committedText(next);
     ctx.checkpoint("before method publication");
-    transaction.synchronize([&] { driver->onDocDidChange(p, ctx); });
+    transaction.synchronize([&] { driver->onDocDidChange(p, ctx, &transaction); });
     ctx.checkpoint("after method text synchronization");
+    auto document = driver->getDocument(uri);
+    need(plain(*document) == committedText, "native synchronization mismatch");
     // A null miniAnalysis means text is synchronized but binding was deferred.
     miniAnalysis.reset();
     miniTree.reset();
-    text = std::move(next);
+    text = std::move(committedText);
     bodyEnd = nextBodyEnd;
     functionEnd = nextFunctionEnd;
     version = p.textDocument.version;
-    auto document = driver->getDocument(uri);
     currentBuffer = document->getBuffer().getId();
 
-    documents.at(uri) = DocumentWitness{document.get(), currentBuffer, version,
-                                        std::move(witnessText)};
+    documents.at(uri) = DocumentWitness{document.get(), currentBuffer, version};
     inputRevision = driver->getContextInputRevision();
     acceptGeneralEdit();
     transaction.commitOverlay();

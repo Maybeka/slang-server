@@ -85,6 +85,33 @@ TEST_CASE("LSP positions resolve macro locations") {
     CHECK(range.end.line == 1);
     CHECK(range.end.character == 7);
 
+    const auto pointLocation = server::toLocation(macroLocation, sourceManager);
+    CHECK(pointLocation.range.start == position);
+    CHECK(pointLocation.range.end == position);
+    const auto rangeLocation = server::toLocation(
+        slang::SourceRange(macroLocation, macroLocation + 1), sourceManager);
+    CHECK(rangeLocation.uri == pointLocation.uri);
+    CHECK(rangeLocation.range == range);
+    size_t encoded = 0;
+    auto sourceUri = [&](slang::BufferID id) {
+        ++encoded;
+        CHECK(id == buffer.id);
+        return pointLocation.uri;
+    };
+    const auto cachedPoint = server::toLocation(macroLocation, sourceManager, sourceUri);
+    const auto cachedRange = server::toLocation(
+        slang::SourceRange(macroLocation, macroLocation + 1), sourceManager, sourceUri);
+    CHECK(cachedPoint.uri == pointLocation.uri);
+    CHECK(cachedPoint.range == pointLocation.range);
+    CHECK(cachedRange.uri == rangeLocation.uri);
+    CHECK(cachedRange.range == rangeLocation.range);
+    CHECK(encoded == 2);
+
+    const auto mixed = server::toRange(slang::SourceRange(*location - 2, macroLocation),
+                                       sourceManager);
+    CHECK(mixed.start.character == 4);
+    CHECK(mixed.end == position);
+
     auto lengthRange = server::toRange(macroLocation, sourceManager, 1);
     CHECK(lengthRange.start.line == 1);
     CHECK(lengthRange.start.character == 6);

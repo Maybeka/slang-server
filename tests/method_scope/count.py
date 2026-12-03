@@ -149,6 +149,9 @@ def main():
                     delta,
                     status["decline"],
                 )
+                if reason == "dependency-bytes":
+                    # Reload the configured unit and reindex only the changed header.
+                    assert delta == Counter({"other": 2}), delta
                 fallbacks.append(
                     {
                         "reason": reason,

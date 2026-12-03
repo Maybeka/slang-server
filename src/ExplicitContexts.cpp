@@ -8,6 +8,7 @@
 #include "util/SyntaxSourceLease.h"
 #include "util/UvmPhaseTrace.h"
 #include <algorithm>
+#include <ranges>
 #include <set>
 #include <unordered_set>
 
@@ -30,43 +31,84 @@ bool containsPath(const SourceManager& sm, const syntax::SyntaxTree& tree,
             return true;
     return false;
 }
+struct PackageIncludeMetadata {
+    SmallVector<SourceRange> ranges;
+    flat_hash_set<BufferID> declarations;
+};
+
 std::vector<BufferID> packageIncludes(const SourceManager& sm, const syntax::SyntaxTree& tree,
-                                      const std::filesystem::path& path,
-                                      BufferID* unitDeclaration = nullptr) {
+                                      auto&& includes,
+                                      BufferID* unitDeclaration = nullptr,
+                                      bool firstOnly = false,
+                                      std::optional<PackageIncludeMetadata>* cached = nullptr,
+                                      const lsp::RequestContext* ctx = nullptr) {
     std::vector<BufferID> result;
-    for (const auto& include : tree.getIncludeDirectives()) {
-        if (!include.buffer.id.valid() || sm.getFullPath(include.buffer.id) != path)
-            continue;
-        bool inPackage = false;
-        for (const auto& [node, _] : tree.getMetadata().nodeMeta) {
-            if (unitDeclaration && !unitDeclaration->valid() &&
-                sm.getFullyExpandedLoc(node->header->name.location()).buffer() == include.buffer.id)
-                *unitDeclaration = include.buffer.id;
-            if (node->kind != syntax::SyntaxKind::PackageDeclaration)
-                continue;
-            auto range = sm.getFullyExpandedRange(node->sourceRange());
-            for (auto location = sm.getIncludedFrom(include.buffer.id); location.valid();
-                 location = sm.getIncludedFrom(location.buffer()))
-                inPackage |= range.contains(location);
+    std::optional<PackageIncludeMetadata> local;
+    auto& metadata = cached ? *cached : local;
+    for (auto id : includes) {
+        if (ctx)
+            ctx->checkpoint("during configured include occurrence");
+        if (!metadata) {
+            if (ctx)
+                ctx->checkpoint("before indexing configured package include ranges");
+            PackageIncludeMetadata collected;
+            for (const auto& [node, _] : tree.getMetadata().nodeMeta) {
+                if (cached || (unitDeclaration && !unitDeclaration->valid()))
+                    collected.declarations.insert(
+                        sm.getFullyExpandedLoc(node->header->name.location()).buffer());
+                if (node->kind == syntax::SyntaxKind::PackageDeclaration)
+                    collected.ranges.push_back(sm.getFullyExpandedRange(node->sourceRange()));
+            }
+            metadata.emplace(std::move(collected));
         }
-        if (inPackage && std::find(result.begin(), result.end(), include.buffer.id) == result.end())
-            result.push_back(include.buffer.id);
+        if (unitDeclaration && !unitDeclaration->valid() && metadata->declarations.contains(id))
+            *unitDeclaration = id;
+        if (metadata->ranges.empty())
+            continue;
+        for (auto location = sm.getIncludedFrom(id); location.valid();
+             location = sm.getIncludedFrom(location.buffer())) {
+            if (!std::ranges::any_of(metadata->ranges, [&](auto range) {
+                    return range.contains(location);
+                }))
+                continue;
+            if (std::ranges::find(result, id) == result.end())
+                result.push_back(id);
+            if (firstOnly)
+                return result;
+            break;
+        }
     }
     return result;
+}
+
+auto matchingIncludes(const SourceManager& sm, const syntax::SyntaxTree& tree,
+                      const std::filesystem::path& path) {
+    return tree.getIncludeDirectives() | std::views::filter([&](const auto& include) {
+               return include.buffer.id.valid() && sm.getFullPath(include.buffer.id) == path;
+           }) | std::views::transform([](const auto& include) { return include.buffer.id; });
+}
+bool hasDirectDesignDeclaration(const SourceManager& sm, const syntax::SyntaxTree& tree,
+                                const std::filesystem::path& path) {
+    for (const auto& [node, _] : tree.getMetadata().nodeMeta) {
+        if (node->kind == syntax::SyntaxKind::PackageDeclaration)
+            continue;
+        auto location = sm.getFullyExpandedLoc(node->header->name.location());
+        if (location.valid() && sm.getFullPath(location.buffer()) == path)
+            return true;
+    }
+    return false;
 }
 // A package view must not replace the actual specializations supplied by the design.
 // Generic headers and out-of-block methods without a proven ordinary owner keep it.
 bool needsPackageDesignContext(const SourceManager& sm, const syntax::SyntaxTree& tree,
-                               const std::filesystem::path& path) {
+                               const std::filesystem::path& path, auto&& includes) {
     auto target = [&](SourceLocation location) {
         location = sm.getFullyExpandedLoc(location);
         return location.valid() && sm.getFullPath(location.buffer()) == path;
     };
     std::vector<SourceLocation> includeSites;
-    for (const auto& include : tree.getIncludeDirectives()) {
-        if (!include.buffer.id.valid() || sm.getFullPath(include.buffer.id) != path)
-            continue;
-        for (auto loc = sm.getIncludedFrom(include.buffer.id); loc.valid();
+    for (auto buffer : includes) {
+        for (auto loc = sm.getIncludedFrom(buffer); loc.valid();
              loc = sm.getIncludedFrom(loc.buffer()))
             includeSites.push_back(loc);
     }
@@ -120,6 +162,48 @@ bool needsPackageDesignContext(const SourceManager& sm, const syntax::SyntaxTree
     tree.root().visit(visitor);
     return needsDesign;
 }
+
+bool isDirectPackageQuery(const SourceManager& sm, const syntax::SyntaxTree& tree,
+                          BufferID buffer, const lsp::RequestContext& ctx) {
+    const auto* unit = tree.root().as_if<syntax::CompilationUnitSyntax>();
+    if (!unit || sm.getIncludedFrom(buffer))
+        return false;
+    auto owningRoot = [&](SourceLocation loc) {
+        auto id = sm.getFullyExpandedLoc(loc).buffer();
+        while (auto from = sm.getIncludedFrom(id))
+            id = sm.getFullyExpandedLoc(from).buffer();
+        return id;
+    };
+    bool hierarchicalName = false;
+    auto inspect = syntax::makeSyntaxVisitor([&](auto& visitor, const syntax::ScopedNameSyntax& name) {
+        // A dotted name can resolve through the design even without $root.
+        hierarchicalName |= name.separator.kind == parsing::TokenKind::Dot;
+        if (!hierarchicalName)
+            visitor.visitDefault(name);
+    });
+    bool declaredPackage = false;
+    for (auto* member : unit->members) {
+        ctx.throwIfCancelled("during direct package query admission");
+        const auto first = owningRoot(member->getFirstToken().location());
+        const auto last = owningRoot(member->getLastToken().location());
+        if (first != buffer && last != buffer)
+            continue;
+        if (first != last)
+            return false;
+        if (member->kind == syntax::SyntaxKind::EmptyMember)
+            continue;
+        if (member->kind != syntax::SyntaxKind::PackageDeclaration)
+            return false;
+        const auto& package = member->as<syntax::ModuleDeclarationSyntax>();
+        declaredPackage |= sm.getFullyExpandedLoc(package.header->name.location()).buffer() == buffer;
+        package.visit(inspect);
+        if (hierarchicalName)
+            return false;
+    }
+    return declaredPackage &&
+           !needsPackageDesignContext(sm, tree, sm.getFullPath(buffer), std::span<const BufferID>{});
+}
+
 bool declaresPackageFrom(const SourceManager& sm, const syntax::SyntaxTree& tree,
                          std::string_view name, const std::filesystem::path& path) {
     for (const auto& [node, _] : tree.getMetadata().nodeMeta) {
@@ -137,11 +221,13 @@ bool declaresPackageFrom(const SourceManager& sm, const syntax::SyntaxTree& tree
 
 std::optional<BufferID> ServerDriver::findPackageInclude(
     const syntax::SyntaxTree& tree, const std::filesystem::path& target) const {
-    auto matches = packageIncludes(sm, tree, target);
+    auto includes = matchingIncludes(sm, tree, target);
+    auto matches = packageIncludes(sm, tree, includes, nullptr, true);
     return matches.empty() ? std::nullopt : std::optional{matches.front()};
 }
 
 void ServerDriver::installConfiguredUnits(std::vector<std::shared_ptr<syntax::SyntaxTree>> trees) {
+    ++m_configuredUnitInstallRevision;
     // Native CST tokens borrow source bytes. Published units and rollback recipes
     // can outlive a document edit, which retires the manager's old FileData.
     // Tie storage to each published tree rather than the current document or an
@@ -152,27 +238,36 @@ void ServerDriver::installConfiguredUnits(std::vector<std::shared_ptr<syntax::Sy
     driver.syntaxTrees = trees;
     auto previous = std::move(m_configuredUnits);
     m_configuredUnits.clear();
+    m_configuredUnits.reserve(trees.size());
+    m_configuredPackageIndex.reset();
+    m_configuredSourceIndex.reset();
     m_currentConfiguredTrees = trees;
+    flat_hash_map<URI, std::shared_ptr<SlangDoc>> previousByUri;
+    previousByUri.reserve(previous.size());
+    for (const auto& document : previous)
+        previousByUri.try_emplace(document->getURI(), document);
+    // Distinct editor URIs can refer to the same physical root. Keep each
+    // open document and its own version when installing its new native recipe.
+    flat_hash_map<std::filesystem::path, SmallVector<SlangDoc*, 2>> openByPath;
+    openByPath.reserve(m_openDocs.size());
+    for (const auto& uri : m_openDocs) {
+        if (auto open = docs.find(uri); open != docs.end())
+            openByPath[sm.getFullPath(open->second->getBuffer())].push_back(open->second.get());
+    }
     const bool inherited = driver.options.singleUnit.value_or(false) && trees.size() > 1;
     for (auto& tree : trees) {
         auto unit = SlangDoc::fromTree(*this, tree, inherited);
         // Full designs and include contexts can still hold these documents.
         // Rebind their native recipes without leaving stale document objects
         // pointing at a previous parse of the same input unit.
-        auto existing = std::ranges::find_if(previous, [&](const auto& document) {
-            return document->getURI() == unit->getURI();
-        });
-        if (existing != previous.end()) {
-            (*existing)->adoptNativeCompilationUnit(*unit);
-            unit = *existing;
+        if (auto existing = previousByUri.find(unit->getURI()); existing != previousByUri.end()) {
+            existing->second->adoptNativeCompilationUnit(*unit);
+            unit = existing->second;
         }
         m_configuredUnits.push_back(unit);
-        for (const auto& openUri : m_openDocs) {
-            auto open = docs.find(openUri);
-            if (open != docs.end() &&
-                sm.getFullPath(open->second->getBuffer()) == sm.getFullPath(unit->getBuffer()))
-                open->second->adoptNativeCompilationUnit(*unit);
-        }
+        if (auto open = openByPath.find(sm.getFullPath(unit->getBuffer())); open != openByPath.end())
+            for (auto* document : open->second)
+                document->adoptNativeCompilationUnit(*unit);
         if (!m_openDocs.contains(unit->getURI()))
             docs[unit->getURI()] = unit;
         for (auto buffer : tree->getSourceBufferIds()) {
@@ -184,20 +279,40 @@ void ServerDriver::installConfiguredUnits(std::vector<std::shared_ptr<syntax::Sy
     m_configuredUnitRevision = m_snapshotRevision;
 }
 
-void ServerDriver::refreshConfiguredUnits(const lsp::RequestContext& ctx, bool forceNative) {
+bool ServerDriver::refreshConfiguredUnits(const lsp::RequestContext& ctx, bool forceNative) {
     if (m_configuredUnits.empty() ||
         (!forceNative && m_configuredUnitRevision == m_snapshotRevision))
-        return;
+        return false;
     const bool previousReplay = m_nativeReplayInProgress;
     m_nativeReplayInProgress = true;
     auto restoreReplay = slang::ScopeGuard([&] { m_nativeReplayInProgress = previousReplay; });
-    bool stale = forceNative;
-    bool nativeReplay = forceNative;
-    for (const auto& unit : m_configuredUnits) {
-        stale |= !hasValidBuffers(sm, unit->getCachedSyntaxTree());
-        nativeReplay |= unit->requiresNativeReplay();
+    bool replay = forceNative;
+    if (!replay && std::ranges::any_of(m_configuredUnits, [](const auto& unit) {
+            return unit->requiresNativeReplay();
+        })) {
+        ctx.checkpoint("before validating refreshed inherited inputs");
+        bool unchanged = m_currentConfiguredTrees.size() == m_configuredUnits.size();
+        for (size_t i = 0; i < m_configuredUnits.size(); ++i) {
+            ctx.throwIfCancelled("while validating refreshed inherited inputs");
+            const auto& unit = m_configuredUnits[i];
+            const auto tree = unit->getCachedSyntaxTree();
+            if (!hasValidBuffers(sm, tree)) {
+                replay = true;
+                break;
+            }
+            // Documents with a shallow include view still go through normal lookup
+            // so it can discard that view if its package context was deferred.
+            unchanged = unchanged && tree == m_currentConfiguredTrees[i] &&
+                        !unit->m_includeCompilation;
+        }
+        if (unchanged && !replay) {
+            // The ordered graph is current. Per-document lookup would validate
+            // each of these same buffers again.
+            m_configuredUnitRevision = m_snapshotRevision;
+            return true;
+        }
     }
-    if (stale && nativeReplay) {
+    if (replay) {
         ctx.checkpoint("before configured syntax parsing");
         DisposableParseRequest request(ctx, isCooperativeAnalysisEnabled());
         auto previousCheckpoint = std::move(driver.options.parseCheckpoint);
@@ -219,29 +334,49 @@ void ServerDriver::refreshConfiguredUnits(const lsp::RequestContext& ctx, bool f
     }
     else {
         std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+        trees.reserve(m_configuredUnits.size());
+        // A shared include can invalidate several units. Publish frozen plans
+        // only after all those units have reached the same configured graph.
+        auto batchPlans = slang::ScopeGuard([&] { m_batchFrozenPlanUpdates = false; });
+        m_batchFrozenPlanUpdates = true;
         for (const auto& unit : m_configuredUnits)
             trees.push_back(unit->getSyntaxTree(ctx));
         ctx.checkpoint("after configured syntax parsing");
+        replanFrozenSources(trees);
+        if (m_currentConfiguredTrees != trees) {
+            m_configuredPackageIndex.reset();
+            m_configuredSourceIndex.reset();
+        }
         m_currentConfiguredTrees = std::move(trees);
         m_configuredUnitRevision = m_snapshotRevision;
     }
+    return true;
 }
 
-void ServerDriver::refreshNativeUnits(const lsp::RequestContext& ctx, bool force) {
+bool ServerDriver::refreshNativeUnits(const lsp::RequestContext& ctx, bool force,
+                                      const slang::syntax::SyntaxTree* validatedTree) {
     if (m_nativeReplayInProgress)
-        return;
-    const bool native = std::ranges::any_of(m_configuredUnits, [](const auto& unit) {
-        return unit->requiresNativeReplay();
-    });
-    if (!native && !force)
-        return;
-    // Direct document edits and invalidations need not advance the driver's
-    // protocol revision. Inspect the immutable native input trees as well.
-    force |= std::ranges::any_of(m_currentConfiguredTrees, [&](const auto& tree) {
-        return !hasValidBuffers(sm, tree);
-    });
+        return false;
+    if (!force) {
+        const bool native = std::ranges::any_of(m_configuredUnits, [](const auto& unit) {
+            return unit->requiresNativeReplay();
+        });
+        if (!native)
+            return false;
+        if (m_configuredUnitRevision == m_snapshotRevision) {
+            // Direct buffer replacement need not advance the protocol revision.
+            // A pending revision already checks the inputs in refreshConfiguredUnits.
+            // A checkpoint observer can replace buffers after the caller's check.
+            if (ctx.hasCheckpointObserver())
+                validatedTree = nullptr;
+            ctx.checkpoint("before checking configured replay inputs");
+            force = std::ranges::any_of(m_currentConfiguredTrees, [&](const auto& tree) {
+                return (!validatedTree || tree.get() != validatedTree) && !hasValidBuffers(sm, tree);
+            });
+        }
+    }
     if (!force && m_configuredUnitRevision == m_snapshotRevision)
-        return;
+        return false;
     m_nativeReplayInProgress = true;
     auto restore = slang::ScopeGuard([&] { m_nativeReplayInProgress = false; });
     refreshConfiguredUnits(ctx, force);
@@ -249,32 +384,49 @@ void ServerDriver::refreshNativeUnits(const lsp::RequestContext& ctx, bool force
         throw std::runtime_error("Native SourceLoader replay failed to load configured inputs");
     if (comp)
         comp->invalidate();
+    return true;
 }
 
-void ServerDriver::refreshNativeCompilationUnit(SlangDoc& document,
+bool ServerDriver::refreshNativeCompilationUnit(SlangDoc& document,
                                                const lsp::RequestContext& ctx) {
-    const bool force = document.requiresNativeReplay() &&
-                       !hasValidBuffers(sm, document.getCachedSyntaxTree());
-    refreshNativeUnits(ctx, force);
-    if (!document.requiresNativeReplay() || hasValidBuffers(sm, document.getCachedSyntaxTree()))
-        return;
+    const bool requiresReplay = document.requiresNativeReplay();
+    const auto tree = requiresReplay ? document.getCachedSyntaxTree() : nullptr;
+    const bool current = requiresReplay && hasValidBuffers(sm, tree);
+    const bool refreshed = refreshNativeUnits(ctx, requiresReplay && !current,
+                                              current ? tree.get() : nullptr);
+    if (!document.requiresNativeReplay())
+        return false;
+    if ((!refreshed && current) || hasValidBuffers(sm, document.getCachedSyntaxTree()))
+        return true;
     auto unit = std::ranges::find_if(m_configuredUnits, [&](const auto& candidate) {
         return sm.getFullPath(candidate->getBuffer()) == sm.getFullPath(document.getBuffer());
     });
     if (unit == m_configuredUnits.end())
         throw std::runtime_error("Native compilation unit has no configured SourceLoader recipe");
     document.adoptNativeCompilationUnit(**unit);
+    return hasValidBuffers(sm, document.getCachedSyntaxTree());
 }
 
 std::optional<std::vector<std::shared_ptr<SlangDoc>>>
-ServerDriver::getNativeDesignCompilationUnits(const lsp::RequestContext& ctx) {
-    refreshNativeUnits(ctx, false);
-    if (m_designUsesConfiguredUnits &&
-        std::ranges::any_of(m_configuredUnits, [](const auto& unit) {
+ServerDriver::getNativeDesignCompilationUnits(const lsp::RequestContext& ctx,
+                                                 bool& cachedTreesValidated) {
+    cachedTreesValidated = false;
+    if (m_nativeReplayInProgress)
+        return std::nullopt;
+    const bool refreshed = refreshNativeUnits(ctx, false);
+    if (m_nativeInputsFailed || !m_designUsesConfiguredUnits ||
+        !std::ranges::any_of(m_configuredUnits, [](const auto& unit) {
             return unit->requiresNativeReplay();
         }))
-        return m_configuredUnits;
-    return std::nullopt;
+        return std::nullopt;
+    // With no refresh, admission checked every tree in this exact ordered graph.
+    // Replay crosses a callback before installing the result, so its caller must
+    // verify the installed buffers before using them.
+    cachedTreesValidated =
+        !refreshed &&
+        std::ranges::equal(m_configuredUnits, m_currentConfiguredTrees, {},
+                           &SlangDoc::getCachedSyntaxTree);
+    return m_configuredUnits;
 }
 
 SourceContextHints ServerDriver::getSourceHints(BufferID buffer, const lsp::RequestContext& ctx) {
@@ -390,7 +542,7 @@ void ServerDriver::issueExplicitContextDiagnostics(const URI& uri) {
     std::vector<lsp::Diagnostic> result;
     if (auto old = diagClient->renderedDiagnostics().find(uri);
         old != diagClient->renderedDiagnostics().end())
-        result = old->second;
+        result = old->second.values();
     result.insert(result.end(), found->second.begin(), found->second.end());
     diagClient->replaceRendered(uri, std::move(result));
 }
@@ -399,38 +551,6 @@ bool ServerDriver::isPackageOnlyContext(const URI& uri) const {
 }
 bool ServerDriver::isPackageQueryContext(const URI& uri) const {
     return (!comp || isCooperativeAnalysisEnabled()) && m_packageOnlyContexts.contains(uri);
-}
-void ServerDriver::updatePackageContextKind(const URI& uri,
-                                            const std::shared_ptr<syntax::SyntaxTree>& tree) {
-    if ((comp && !isCooperativeAnalysisEnabled()) || !m_packageOnlyContexts.contains(uri))
-        return;
-    auto document = docs.find(uri);
-    if (document == docs.end())
-        return;
-    const auto& path = sm.getFullPath(document->second->getBuffer());
-    const auto applyKind = [&](bool needsDesign) {
-        if (needsDesign)
-            m_packageOnlyContexts.erase(uri);
-        else
-            m_packageOnlyContexts.insert(uri);
-    };
-    const bool cacheKind = isCooperativeAnalysisEnabled();
-    if (cacheKind && m_packageContextKind && m_packageContextKind->tree.lock() == tree &&
-        m_packageContextKind->path == path && m_packageContextKind->fullDesign == bool(comp)) {
-        applyKind(m_packageContextKind->needsDesign);
-        return;
-    }
-    bool directDesign = false;
-    for (const auto& [node, _] : tree->getMetadata().nodeMeta) {
-        auto location = sm.getFullyExpandedLoc(node->header->name.location());
-        if (node->kind != syntax::SyntaxKind::PackageDeclaration && location.valid() &&
-            sm.getFullPath(location.buffer()) == path)
-            directDesign = true;
-    }
-    const bool needsDesign = directDesign || (comp && needsPackageDesignContext(sm, *tree, path));
-    if (cacheKind)
-        m_packageContextKind = PackageContextKind{tree, path, bool(comp), needsDesign};
-    applyKind(needsDesign);
 }
 uint64_t ServerDriver::getExplicitContextRevision(const URI& uri) const {
     return m_explicitContexts.contains(uri) || hasConfiguredCompilationInputs() ? m_snapshotRevision
@@ -556,6 +676,98 @@ std::shared_ptr<const std::vector<std::filesystem::path>> ServerDriver::getConte
     return m_contextWatchCatalogue;
 }
 
+struct ServerDriver::ConfiguredSourceIndex {
+    struct Occurrences {
+        size_t unit;
+        SmallVector<BufferID, 2> sources, includes;
+    };
+    flat_hash_map<std::filesystem::path, SmallVector<Occurrences, 2>> byPath;
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+    // Container references must remain valid if a checkpoint resolves another unit.
+    std::map<const syntax::SyntaxTree*, std::optional<PackageIncludeMetadata>> packageMetadata;
+    // Each classification covers all occurrences of a path in the same tree.
+    // Key it by the first include buffer to avoid storing a second copy of the path.
+    flat_hash_map<const syntax::SyntaxTree*, flat_hash_map<BufferID, bool>> designRequirements;
+};
+
+void ServerDriver::updatePackageContextKind(const URI& uri,
+                                            const std::shared_ptr<syntax::SyntaxTree>& tree) {
+    if ((comp && !isCooperativeAnalysisEnabled()) || !m_packageOnlyContexts.contains(uri))
+        return;
+    auto document = docs.find(uri);
+    if (document == docs.end())
+        return;
+    const auto& path = sm.getFullPath(document->second->getBuffer());
+    const auto applyKind = [&](bool needsDesign) {
+        if (needsDesign)
+            m_packageOnlyContexts.erase(uri);
+        else
+            m_packageOnlyContexts.insert(uri);
+    };
+    const auto index = m_configuredSourceIndex;
+    if (comp && index) {
+        if (auto targets = index->byPath.find(path); targets != index->byPath.end()) {
+            auto occurrence = std::ranges::find_if(targets->second, [&](const auto& candidate) {
+                return index->trees[candidate.unit] == tree && !candidate.includes.empty();
+            });
+            if (occurrence != targets->second.end()) {
+                auto& classifications = index->designRequirements[tree.get()];
+                auto key = occurrence->includes.front();
+                auto cached = classifications.find(key);
+                if (cached == classifications.end()) {
+                    const bool needsDesign = hasDirectDesignDeclaration(sm, *tree, path) ||
+                                             needsPackageDesignContext(sm, *tree, path,
+                                                                       occurrence->includes);
+                    cached = classifications.emplace(key, needsDesign).first;
+                }
+                applyKind(cached->second);
+                return;
+            }
+        }
+    }
+    const bool cacheKind = isCooperativeAnalysisEnabled();
+    if (cacheKind && m_packageContextKind && m_packageContextKind->tree.lock() == tree &&
+        m_packageContextKind->path == path && m_packageContextKind->fullDesign == bool(comp)) {
+        applyKind(m_packageContextKind->needsDesign);
+        return;
+    }
+    const bool needsDesign =
+        hasDirectDesignDeclaration(sm, *tree, path) ||
+        (comp && needsPackageDesignContext(sm, *tree, path, matchingIncludes(sm, *tree, path)));
+    if (cacheKind)
+        m_packageContextKind = PackageContextKind{tree, path, bool(comp), needsDesign};
+    applyKind(needsDesign);
+}
+
+std::shared_ptr<ServerDriver::ConfiguredSourceIndex> ServerDriver::getConfiguredSourceIndex(
+    const lsp::RequestContext& ctx) {
+    if (!m_configuredSourceIndex) {
+        auto candidate = std::make_shared<ConfiguredSourceIndex>();
+        auto& trees = candidate->trees;
+        trees = m_currentConfiguredTrees;
+        for (size_t unit = 0; unit < trees.size(); ++unit) {
+            ctx.checkpoint("during configured source owner indexing");
+            const auto add = [&](BufferID buffer, bool include) {
+                if (!buffer.valid())
+                    return;
+                auto& units = candidate->byPath[sm.getFullPath(buffer)];
+                if (units.empty() || units.back().unit != unit)
+                    units.push_back({unit, {}, {}});
+                auto& buffers = include ? units.back().includes : units.back().sources;
+                buffers.push_back(buffer);
+            };
+            for (auto id : trees[unit]->getSourceBufferIds())
+                add(id, false);
+            for (const auto& include : trees[unit]->getIncludeDirectives())
+                add(include.buffer.id, true);
+        }
+        if (trees != m_currentConfiguredTrees)
+            throw lsp::RequestFailed("Configured syntax changed during source owner indexing");
+        m_configuredSourceIndex = std::move(candidate);
+    }
+    return m_configuredSourceIndex;
+}
+
 std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncludeContext(
     const URI& uri, bool& handled, const lsp::RequestContext& ctx) {
     handled = false;
@@ -569,22 +781,45 @@ std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncl
             if (document == docs.end())
                 return {};
             auto target = sm.getFullPath(document->second->getBuffer());
-            std::vector<PackageIncludeContext> matches;
             std::optional<PackageIncludeContext> firstInclude;
-            for (const auto& tree : m_currentConfiguredTrees) {
+            const auto index = getConfiguredSourceIndex(ctx);
+            auto candidates = index->byPath.find(target);
+            if (candidates == index->byPath.end())
+                return {};
+            for (const auto& candidate : candidates->second) {
+                ctx.checkpoint("during configured source owner candidate");
+                const auto& tree = index->trees[candidate.unit];
                 BufferID included;
-                for (auto buffer : packageIncludes(sm, *tree, target, &included))
-                    matches.push_back({tree, buffer});
+                auto matches = packageIncludes(sm, *tree, candidate.includes, &included, true,
+                                              &index->packageMetadata[tree.get()], &ctx);
+                if (!matches.empty()) {
+                    // Full-design source views use the first package occurrence.
+                    handled = true;
+                    m_packageOnlyContexts.insert(uri);
+                    updatePackageContextKind(uri, tree);
+                    return PackageIncludeContext{tree, matches.front()};
+                }
                 if (!firstInclude && included.valid())
                     firstInclude = PackageIncludeContext{tree, included, true};
             }
-            if (!matches.empty()) {
-                handled = true;
-                // Preserve full-design source views' first-include ordering for
-                // multiply included library headers.
-                m_packageOnlyContexts.insert(uri);
-                updatePackageContextKind(uri, matches.front().tree);
-                return matches.front();
+            // Reuse the ordinary document input and its indexes. Only query
+            // binding changes here; switching to the entire configured CST
+            // would index unrelated RTL and duplicate work before diagnostics.
+            if (!firstInclude && isCooperativeAnalysisEnabled() &&
+                !m_includeSelections.contains(target) && candidates->second.size() == 1) {
+                const auto& candidate = candidates->second.front();
+                if (candidate.includes.empty() && candidate.sources.size() == 1) {
+                    const auto& tree = index->trees[candidate.unit];
+                    const auto buffer = candidate.sources.front();
+                    auto& classifications = index->designRequirements[tree.get()];
+                    auto cached = classifications.find(buffer);
+                    if (cached == classifications.end()) {
+                        const bool needsDesign = !isDirectPackageQuery(sm, *tree, buffer, ctx);
+                        cached = classifications.emplace(buffer, needsDesign).first;
+                    }
+                    if (!cached->second)
+                        m_packageOnlyContexts.insert(uri);
+                }
             }
             // An interface or module header also belongs to its configured compilation
             // unit. Use the actual occurrence so queries retain its preprocessing state.
@@ -650,10 +885,8 @@ std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncl
             return {};
         hint = next.owner;
     }
-    std::vector<std::shared_ptr<syntax::SyntaxTree>> candidates = m_currentConfiguredTrees;
-    if (candidates.empty() && hintedRoot && !hasConfiguredCompilationInputs())
-        candidates.push_back(hintedRoot->getSyntaxTree(ctx));
-    if (candidates.empty()) {
+    const auto index = m_currentConfiguredTrees.empty() ? nullptr : getConfiguredSourceIndex(ctx);
+    if (!index && (!hintedRoot || hasConfiguredCompilationInputs())) {
         if (hasConfiguredCompilationInputs()) {
             handled = true;
             addExplicitContextError(uri, "Configured compilation contains no source context");
@@ -661,11 +894,11 @@ std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncl
         return {};
     }
     std::vector<PackageIncludeContext> matches;
-    for (const auto& tree : candidates) {
-        ctx.throwIfCancelled("during explicit owner selection");
-        if (!ownerChain.empty() && !containsPath(sm, *tree, ownerChain.back()))
-            continue;
-        for (auto buffer : packageIncludes(sm, *tree, targetPath)) {
+    auto collectMatches = [&](const std::shared_ptr<syntax::SyntaxTree>& tree,
+                              auto&& includes,
+                              std::span<const BufferID> sources,
+                              std::optional<PackageIncludeMetadata>* metadata) {
+        for (auto buffer : packageIncludes(sm, *tree, includes, nullptr, false, metadata, &ctx)) {
             bool chainMatches = true;
             auto location = sm.getIncludedFrom(buffer);
             for (const auto& ownerPath : ownerChain) {
@@ -681,13 +914,43 @@ std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncl
                 matches.push_back({tree, buffer});
         }
         if (!ownerChain.empty())
-            continue;
-        for (auto buffer : tree->getSourceBufferIds())
+            return;
+        for (auto buffer : sources)
             if (sm.getFullPath(buffer) == targetPath &&
                 std::none_of(matches.begin(), matches.end(), [&](const auto& match) {
                     return match.tree == tree && match.buffer == buffer;
                 }))
                 matches.push_back({tree, buffer});
+    };
+    if (index) {
+        std::span<const ConfiguredSourceIndex::Occurrences> ownerUnits;
+        if (!ownerChain.empty()) {
+            if (auto owner = index->byPath.find(ownerChain.back()); owner != index->byPath.end())
+                ownerUnits = owner->second;
+        }
+        if (auto candidates = index->byPath.find(targetPath); candidates != index->byPath.end()) {
+            for (const auto& candidate : candidates->second) {
+                ctx.checkpoint("during configured source owner candidate");
+                if (!ownerChain.empty()) {
+                    auto owner = std::ranges::lower_bound(
+                        ownerUnits, candidate.unit, {}, &ConfiguredSourceIndex::Occurrences::unit);
+                    if (owner == ownerUnits.end() || owner->unit != candidate.unit ||
+                        owner->sources.empty())
+                        continue;
+                }
+                const auto& tree = index->trees[candidate.unit];
+                collectMatches(tree, candidate.includes, candidate.sources,
+                               &index->packageMetadata[tree.get()]);
+            }
+        }
+    }
+    else {
+        auto tree = hintedRoot->getSyntaxTree(ctx);
+        ctx.checkpoint("during configured source owner candidate");
+        if (ownerChain.empty() || containsPath(sm, *tree, ownerChain.back())) {
+            auto includes = matchingIncludes(sm, *tree, targetPath);
+            collectMatches(tree, includes, tree->getSourceBufferIds(), nullptr);
+        }
     }
     if (matches.size() > 1) {
         handled = true;
@@ -712,17 +975,35 @@ std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncl
     handled = true;
     m_explicitContexts.insert(uri);
     auto selected = matches.front();
-    bool directDesign = false;
-    for (const auto& [node, _] : selected.tree->getMetadata().nodeMeta) {
-        auto location = sm.getFullyExpandedLoc(node->header->name.location());
-        if (node->kind != syntax::SyntaxKind::PackageDeclaration && location.valid() &&
-            sm.getFullPath(location.buffer()) == targetPath)
-            directDesign = true;
-    }
-    if (!directDesign)
+    if (!hasDirectDesignDeclaration(sm, *selected.tree, targetPath))
         m_packageOnlyContexts.insert(uri);
     return selected;
 }
+
+struct ServerDriver::ConfiguredPackageIndex {
+    struct Declaration {
+        SourceLocation location;
+        size_t unit;
+    };
+    struct Providers {
+        size_t count = 0;
+        size_t lastUnit = 0;
+    };
+    struct PackageSources {
+        SmallVector<Declaration, 2> declarations;
+        std::optional<flat_hash_map<std::filesystem::path, Providers>> paths;
+    };
+    struct ContextUnit {
+        const SourceContextImportHints* hints;
+        std::vector<std::string_view> duplicateReferences;
+    };
+    flat_hash_map<std::string_view, PackageSources> packages;
+    // Declaration names borrow from these exact ordered trees.
+    std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+    // Bound hints live in the driver's weak-keyed cache. The trees above
+    // keep the corresponding entries alive until this index is released.
+    std::vector<ContextUnit> contextUnits;
+};
 
 std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getExplicitDependencies(
     const std::shared_ptr<syntax::SyntaxTree>&, const URI& target, bool& handled,
@@ -731,35 +1012,95 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getExplicitDepend
     if (!handled)
         return {};
     refreshConfiguredUnits(ctx);
-    std::map<std::string, size_t> packageCounts;
-    std::map<std::string, std::filesystem::path> packageHints;
-    for (const auto& unit : m_currentConfiguredTrees)
-        for (const auto& [node, _] : unit->getMetadata().nodeMeta)
-            if (node->kind == syntax::SyntaxKind::PackageDeclaration)
-                ++packageCounts[std::string(node->header->name.valueText())];
-    for (const auto& tree : m_currentConfiguredTrees) {
+    if (!m_configuredPackageIndex) {
+        auto index = std::make_shared<ConfiguredPackageIndex>();
+        index->trees = m_currentConfiguredTrees;
+        bool hasDuplicate = false;
+        for (size_t unit = 0; unit < index->trees.size(); ++unit) {
+            ctx.checkpoint("during configured package declaration indexing");
+            for (const auto& [node, _] : index->trees[unit]->getMetadata().nodeMeta) {
+                if (node->kind != syntax::SyntaxKind::PackageDeclaration)
+                    continue;
+                auto& declarations =
+                    index->packages[node->header->name.valueText()].declarations;
+                hasDuplicate |= !declarations.empty();
+                declarations.push_back({node->header->name.location(), unit});
+            }
+        }
+        flat_hash_set<std::string_view> seen;
+        for (const auto& tree : index->trees) {
+            ctx.checkpoint("during configured source hint indexing");
+            std::vector<std::string_view> duplicates;
+            if (hasDuplicate) {
+                tree->getMetadata().visitReferencedSymbols([&](auto name) {
+                    auto package = index->packages.find(name);
+                    if (package != index->packages.end() && package->second.declarations.size() > 1 &&
+                        seen.insert(name).second)
+                        duplicates.push_back(name);
+                });
+            }
+            const auto& hints = getImportHints(tree, ctx);
+            if (!duplicates.empty() || !hints.imports.empty() || !hints.issues.empty())
+                index->contextUnits.push_back({&hints, std::move(duplicates)});
+        }
+        if (index->trees == m_currentConfiguredTrees)
+            m_configuredPackageIndex = std::move(index);
+        else
+            throw lsp::RequestFailed("Configured syntax changed during dependency discovery");
+    }
+    const auto index = m_configuredPackageIndex;
+    flat_hash_map<std::string_view, std::filesystem::path> packageHints;
+    flat_hash_map<std::filesystem::path, std::filesystem::path> resolvedPaths;
+    auto countProviders = [&](std::string_view name, const std::filesystem::path& path) -> size_t {
+        auto found = index->packages.find(name);
+        if (found == index->packages.end())
+            return 0;
+        auto& package = found->second;
+        if (!package.paths) {
+            ctx.checkpoint("before indexing configured package source paths");
+            flat_hash_map<std::filesystem::path, ConfiguredPackageIndex::Providers> paths;
+            for (const auto& declaration : package.declarations) {
+                ctx.throwIfCancelled("during configured package source ancestry");
+                for (auto location = sm.getFullyExpandedLoc(declaration.location); location.valid();
+                     location = sm.getIncludedFrom(location.buffer())) {
+                    auto& providers = paths[sm.getFullPath(location.buffer())];
+                    // A unit counts once even if several declarations or
+                    // include ancestors in it produce the same provider path.
+                    if (!providers.count || providers.lastUnit != declaration.unit) {
+                        ++providers.count;
+                        providers.lastUnit = declaration.unit;
+                    }
+                }
+            }
+            package.paths.emplace(std::move(paths));
+        }
+        auto providers = package.paths->find(path);
+        return providers == package.paths->end() ? 0 : providers->second.count;
+    };
+    for (const auto& unit : index->contextUnits) {
         ctx.checkpoint("during configured dependency traversal");
-        tree->getMetadata().visitReferencedSymbols([&](std::string_view name) {
-            if (packageCounts[std::string(name)] > 1)
-                addExplicitContextError(target,
-                                        "Configured compilation declares multiple packages named " +
-                                            std::string(name));
-        });
-        const auto& imports = getImportHints(tree, ctx);
+        for (auto name : unit.duplicateReferences)
+            addExplicitContextError(target,
+                                    "Configured compilation declares multiple packages named " +
+                                        std::string(name));
+        const auto& imports = *unit.hints;
         for (const auto& issue : imports.issues)
             addExplicitContextError(target, issue.message, issue.range);
         for (const auto& item : imports.imports) {
-            auto path = normalized(sm.getFullPath(BufferID{item.range.bufferId, ""}).parent_path() /
-                                   item.path);
+            auto requested = sm.getFullPath(BufferID{item.range.bufferId, ""}).parent_path() /
+                             item.path;
+            auto [resolved, newPath] = resolvedPaths.try_emplace(std::move(requested));
+            if (newPath) {
+                ctx.checkpoint("before configured package source path resolution");
+                resolved->second = normalized(resolved->first);
+            }
+            const auto& path = resolved->second;
             auto [entry, inserted] = packageHints.emplace(item.packageName, path);
             if (!inserted && entry->second != path)
                 addExplicitContextError(
                     target, "Conflicting package source directives for " + item.packageName,
                     item.range);
-            size_t providers = 0;
-            for (const auto& candidate : m_currentConfiguredTrees)
-                providers += declaresPackageFrom(sm, *candidate, item.packageName, path);
-            if (providers != 1)
+            if (countProviders(item.packageName, path) != 1)
                 addExplicitContextError(target,
                                         "Package source directive is outside or ambiguous in the "
                                         "configured compilation: " +
@@ -767,18 +1108,17 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getExplicitDepend
                                         item.range);
         }
     }
-    return m_currentConfiguredTrees;
+    if (m_configuredPackageIndex != index)
+        throw lsp::RequestFailed("Configured syntax changed during dependency discovery");
+    return index->trees;
 }
 
 std::shared_ptr<syntax::SyntaxTree> ServerDriver::getHintedPackageTree(
-    const std::shared_ptr<syntax::SyntaxTree>& tree, std::string_view name, const URI& target,
-    bool& handled, const lsp::RequestContext& ctx) {
+    const std::shared_ptr<syntax::SyntaxTree>& tree, const SourceContextImportHints& imports,
+    std::string_view name, const URI& target, bool& handled, const lsp::RequestContext& ctx) {
     handled = false;
     std::optional<std::filesystem::path> selected;
     std::optional<SourceContextHintRange> range;
-    const auto& imports = getImportHints(tree, ctx);
-    for (const auto& issue : imports.issues)
-        addExplicitContextError(target, issue.message, issue.range);
     for (const auto& item : imports.imports) {
         if (item.packageName != name)
             continue;

@@ -13,6 +13,7 @@
 
 #include "ast/ServerCompilationAnalysis.h"
 
+#include "ast/ProjectedInstanceHierarchy.h"
 #include "ast/TrustedUvmLibrary.h"
 #include "util/Logging.h"
 #include "util/ModelOwnerTrace.h"
@@ -77,8 +78,29 @@ public:
 ServerCompilationAnalysis::ServerCompilationAnalysis(
     const std::unordered_map<std::string, std::shared_ptr<SlangDoc>>& documents, Bag& options,
     SourceManager& sourceManager, const lsp::RequestContext& ctx, bool allowDisposableRoot,
-    std::shared_ptr<const void> sourceOwner) :
-    m_compilationOwner(std::make_shared<slang::ast::Compilation>(options)),
+    std::shared_ptr<const void> sourceOwner, bool postponeInstanceIndex) :
+    ServerCompilationAnalysis(
+        options,
+        [&] {
+            UvmPhaseTrace phases;
+            std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
+            trees.reserve(documents.size());
+            for (const auto& [_, doc] : documents) {
+                ctx.checkpoint("during full-model syntax discovery");
+                trees.push_back(doc->getSyntaxTree(ctx));
+            }
+            phases.mark("model-syntax-discovery");
+            return trees;
+        }(),
+        sourceManager, ctx, allowDisposableRoot, std::move(sourceOwner), postponeInstanceIndex) {
+}
+
+ServerCompilationAnalysis::ServerCompilationAnalysis(
+    Bag& options, std::vector<std::shared_ptr<syntax::SyntaxTree>> trees,
+    SourceManager& sourceManager, const lsp::RequestContext& ctx, bool allowDisposableRoot,
+    std::shared_ptr<const void> sourceOwner, bool postponeInstanceIndex,
+    std::shared_ptr<ast::Compilation> nativePlan) :
+    m_compilationOwner(nativePlan ? std::move(nativePlan) : std::make_shared<ast::Compilation>(options)),
     compilation(*m_compilationOwner),
     m_analysisOptions(options.getOrDefault<slang::analysis::AnalysisOptions>()),
     m_parallelOptions(options.getOrDefault<ParallelDiagnosticOptions>()) {
@@ -93,60 +115,72 @@ ServerCompilationAnalysis::ServerCompilationAnalysis(
                             compilation.getTotalBytesAllocated());
     });
     UvmPhaseTrace phases;
-    std::vector<BufferID> bufferIds;
-    std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
-    trees.reserve(documents.size());
-    for (auto& [_, doc] : documents) {
-        ctx.checkpoint("during full-model syntax discovery");
-        trees.push_back(doc->getSyntaxTree(ctx));
-    }
-    phases.mark("model-syntax-discovery");
+    const bool reusedNativePlan = !compilation.getSyntaxTrees().empty();
+    ctx.checkpoint("before full-model library import");
+    const auto* librarySetting = options.get<TrustedUvmImport>();
+    const bool trusted = certifyTrustedUvmImport(librarySetting, sourceManager, trees,
+                                                  &m_libraryImportStatus);
     // Establish isolation before binding, never by retaining the mutable source
     // namespace after elaboration. Initial selected scopes can retain this
     // model directly; contextual dependencies still keep the compact route.
     auto* modelSources = &sourceManager;
     auto modelOptions = options;
-    struct InitialSourceOwner {
+    struct IndependentSourceOwner {
         std::shared_ptr<SourceManager> sources;
         std::shared_ptr<TrustedUvmLibrary> library;
     };
     if (auto bodySetting = options.get<ScopeBodyImport>()) {
         m_scopeBodyCache = bodySetting->cache;
         auto cache = bodySetting->cache.lock();
-        auto librarySetting = options.get<TrustedUvmImport>();
-        if (cache && cache->wantsInitialModel() && librarySetting && librarySetting->enabled &&
-            librarySetting->library) {
+        const bool initial = trusted && cache && cache->wantsInitialModel();
+        const bool bindFallback = trusted && cache && !initial && cache->wantsBindFallbackModel(trees);
+        if (bindFallback) {
+            if (allowDisposableRoot && postponeInstanceIndex &&
+                ctx.method() == "textDocument/definition") {
+                m_pendingBindInputs = trees;
+                phases.mark("scope-bind-owner-preparation-deferred");
+            }
+            else {
+                cache->prepareForDefinitionBind(trees, ctx);
+            }
+        }
+        if (initial || bindFallback) {
             std::vector<BufferID> required;
             for (const auto& tree : trees)
                 for (auto id : tree->getSourceBufferIds())
                     required.push_back(id);
             auto isolated = sourceManager.forkRetainedNamespace(required);
-            cache->trackInitialSources(isolated);
-            auto lease = std::make_shared<InitialSourceOwner>(isolated, librarySetting->library);
+            cache->trackRetainedSources(isolated);
+            auto lease = std::make_shared<IndependentSourceOwner>(isolated, librarySetting->library);
             auto import = *librarySetting;
             import.sourceOwner = lease;
             modelOptions.set(std::move(import));
             auto bodies = *bodySetting;
             bodies.sourceLibraries = lease;
-            bodies.independentInitial = true;
+            bodies.independentModel = true;
             modelOptions.set(std::move(bodies));
+            m_originalSyntax.reserve(trees.size());
             for (auto& tree : trees) {
+                m_originalSyntax.emplace_back(tree);
                 auto parseOptions = tree->options();
                 parseOptions.set(*modelOptions.get<TrustedUvmImport>());
                 tree = syntax::SyntaxTree::sharedPrefixView(tree, *isolated, &parseOptions);
             }
             modelSources = isolated.get();
             sourceOwner = lease;
-            compilation.enableInstanceBodyReferenceTracking(/* complete */ true);
-            m_independentInitialBodyModel = true;
+            cache->trackRetainedBodyReferences(compilation, bindFallback);
+            m_independentBodyModel = true;
         }
     }
     if (modelOwnerTraceEnabled())
         traceModelOwner("full-syntax-discovered", &compilation, nullptr,
                         compilation.getTotalBytesAllocated());
-    ctx.checkpoint("before full-model library import");
-    const bool trusted = importTrustedUvm(compilation, *modelSources, modelOptions, trees,
-                                         &m_libraryImportStatus);
+    // Isolation copies the certified trees' nodes, parser metadata and native
+    // source locations into another owner without changing the input graph.
+    if (trusted)
+        installCertifiedTrustedUvm(compilation, *modelSources,
+                                    *modelOptions.get<TrustedUvmImport>(), modelOptions,
+                                    &m_libraryImportStatus);
     // Native models need the same namespace lifetime guarantee as imported views.
     // Keep only the SourceLifetime (sources + library identities), never the driver.
     if (sourceOwner && !compilation.getSourceOwnerLease())
@@ -159,13 +193,14 @@ ServerCompilationAnalysis::ServerCompilationAnalysis(
     std::unordered_set<BufferID> seenBuffers;
 
     for (auto& tree : trees) {
-        ctx.checkpoint("before full-model syntax installation");
-        compilation.addSyntaxTree(tree, trusted);
-        ctx.checkpoint("after full-model syntax installation");
-
+        if (!reusedNativePlan) {
+            ctx.checkpoint("before full-model syntax installation");
+            compilation.addSyntaxTree(tree, trusted);
+            ctx.checkpoint("after full-model syntax installation");
+        }
         for (auto bufferId : tree->getSourceBufferIds()) {
             if (seenBuffers.insert(bufferId).second)
-                bufferIds.push_back(bufferId);
+                m_inputSourceBuffers.push_back(bufferId);
         }
     }
 
@@ -174,27 +209,37 @@ ServerCompilationAnalysis::ServerCompilationAnalysis(
         traceModelOwner("full-syntax-installed", &compilation, nullptr,
                         compilation.getTotalBytesAllocated());
     // Retain buffer data to prevent deallocation while this compilation exists
-    m_retainedBuffers = modelSources->retainBuffers(bufferIds);
+    m_retainedBuffers = modelSources->retainBuffers(m_inputSourceBuffers);
 
     // reset and rebuild indexed info
     ctx.checkpoint("before full-model root binding");
-    const bool disposableRoot = ctx && allowDisposableRoot;
-    RootBindingTrace rootTrace(disposableRoot);
-    auto checkpointRoot = [&] {
-        rootTrace.checkpoint();
-        ctx.checkpoint("during private root binding");
-    };
-    auto& root = disposableRoot ? compilation.getDisposableRoot(checkpointRoot)
-                                : compilation.getRoot();
-    rootTrace.finish(true);
+    auto& root = [&]() -> decltype(auto) {
+        if (reusedNativePlan) {
+            phases.mark("model-native-scope-plan-reused");
+            return compilation.getRoot();
+        }
+        const bool disposableRoot = ctx && allowDisposableRoot;
+        RootBindingTrace rootTrace(disposableRoot);
+        auto checkpointRoot = [&] {
+            rootTrace.checkpoint();
+            ctx.checkpoint("during private root binding");
+        };
+        auto& result = disposableRoot ? compilation.getDisposableRoot(checkpointRoot)
+                                      : compilation.getRoot();
+        rootTrace.finish(true);
+        return result;
+    }();
     ctx.checkpoint("after full-model root binding");
     phases.mark("model-root-binding");
     if (modelOwnerTraceEnabled())
         traceModelOwner("full-root-bound", &compilation, nullptr,
                         compilation.getTotalBytesAllocated());
-    instances.reset(&root, [&] { ctx.checkpoint("during full-model instance indexing"); });
-    ctx.checkpoint("after full-model instance indexing");
-    phases.mark("model-instance-indexing");
+    if (!postponeInstanceIndex) {
+        instances.reset(&root, [&] { ctx.checkpoint("during full-model instance indexing"); },
+                        allowDisposableRoot && compilation.getOptions().errorLimit == 0);
+        ctx.checkpoint("after full-model instance indexing");
+        phases.mark("model-instance-indexing");
+    }
 
     // symbol references are not indexed until cone tracing is requested
     m_references.reset();
@@ -203,10 +248,27 @@ ServerCompilationAnalysis::ServerCompilationAnalysis(
         traceModelOwner("full-ready", &compilation, nullptr, compilation.getTotalBytesAllocated());
 }
 
+void ServerCompilationAnalysis::buildInstanceIndex(const lsp::RequestContext& ctx, bool deferLeaves) {
+    InstanceIndexer candidate;
+    candidate.reset(&compilation.getRoot(), [&] {
+        ctx.checkpoint("during full-model instance indexing");
+    }, deferLeaves);
+    ctx.checkpoint("after full-model instance indexing");
+    instances = std::move(candidate);
+    UvmPhaseTrace().mark("model-instance-indexing");
+}
+
 ServerCompilationAnalysis::~ServerCompilationAnalysis() {
     if (modelOwnerTraceEnabled())
         traceModelOwner("full-release", &compilation, nullptr, compilation.getTotalBytesAllocated(),
                         analysisMemoryBytes());
+}
+
+bool ServerCompilationAnalysis::matchesInputSyntax(
+    std::span<const std::shared_ptr<syntax::SyntaxTree>> trees) const {
+    if (!m_originalSyntax.empty())
+        return std::ranges::equal(m_originalSyntax, trees, {}, &std::weak_ptr<syntax::SyntaxTree>::lock);
+    return std::ranges::equal(compilation.getSyntaxTrees(), trees);
 }
 
 bool ServerCompilationAnalysis::releaseRecomputableCaches() {
@@ -223,7 +285,20 @@ bool ServerCompilationAnalysis::releaseRecomputableCaches() {
     return released;
 }
 
+void ServerCompilationAnalysis::prepareDeferredBindOwner(const lsp::RequestContext& ctx) {
+    if (m_pendingBindInputs.empty())
+        return;
+    // The first semantic walk can import bodies, whether it starts for
+    // background diagnostics or for a foreground driver query.
+    ctx.checkpoint("before deferred bind owner preparation");
+    if (auto cache = m_scopeBodyCache.lock())
+        cache->prepareForDefinitionBind(m_pendingBindInputs, ctx);
+    m_pendingBindInputs.clear();
+    UvmPhaseTrace().mark("scope-bind-owner-prepared-before-diagnostics");
+}
+
 void ServerCompilationAnalysis::prepareDisposableDiagnostics(const lsp::RequestContext& ctx) {
+    prepareDeferredBindOwner(ctx);
     UvmPhaseTrace phases;
     ctx.checkpoint("before private full-design semantics");
     (void)compilation.getDisposableSemanticDiagnostics(
@@ -250,16 +325,21 @@ slang::analysis::AnalysisManager& ServerCompilationAnalysis::getProcedureReuseBa
 
 slang::analysis::AnalysisManager& ServerCompilationAnalysis::getAnalysisManager(
     const lsp::RequestContext& ctx) {
+    // A declined import cannot replay or publish frozen bodies. Keep the weak
+    // cache reference for reclamation, but leave it out of native diagnostics.
+    const auto cache = m_libraryImportStatus.status == "imported" ? m_scopeBodyCache.lock()
+                                                                  : nullptr;
     if (!m_driverAnalysis) {
+        prepareDeferredBindOwner(ctx);
         m_importedProcedureReplay = false;
-        if (m_independentInitialBodyModel || compilation.hasImportedInstanceBodies())
+        if (m_independentBodyModel || compilation.hasImportedInstanceBodies())
             m_analysisOptions.flags |= slang::analysis::AnalysisFlags::RetainProcedureSummaries;
         // A query can refresh the design before the save-triggered diagnostic
         // pass. Complete elaboration before freezing it for driver analysis.
         ctx.throwIfCancelled("before full-design semantics");
         (void)compilation.getSemanticDiagnostics();
         ctx.throwIfCancelled("after full-design semantics");
-        if (!m_independentInitialBodyModel)
+        if (cache && (!m_independentBodyModel || compilation.hasImportedInstanceBodies()))
             compilation.offerInstanceBodies(m_compilationOwner);
         ctx.throwIfCancelled("before full-design dataflow");
         // Analyze a private candidate. Cancellation must neither cache a partial
@@ -313,17 +393,16 @@ slang::analysis::AnalysisManager& ServerCompilationAnalysis::getAnalysisManager(
             return result;
         };
         auto analysis = makeManager(pool);
-        if (!pool)
-            if (auto cache = m_scopeBodyCache.lock())
-                if (auto baseline = cache->analysisFor(compilation)) {
-                    try {
-                        analysis->setImportedBodyProcedureReuse(std::move(baseline));
-                        m_importedProcedureReplay = true;
-                    }
-                    catch (const std::invalid_argument&) {
-                        // Changed analysis settings keep the Native route.
-                    }
+        if (!pool && cache)
+            if (auto baseline = cache->analysisFor(compilation)) {
+                try {
+                    analysis->setImportedBodyProcedureReuse(std::move(baseline));
+                    m_importedProcedureReplay = true;
                 }
+                catch (const std::invalid_argument&) {
+                    // Changed analysis settings keep the Native route.
+                }
+            }
         std::shared_ptr<slang::analysis::AnalysisManager> intrinsic;
         compilation.freeze();
         {
@@ -364,22 +443,21 @@ slang::analysis::AnalysisManager& ServerCompilationAnalysis::getAnalysisManager(
         }
         ctx.throwIfCancelled("after full-design dataflow");
         m_intrinsicAnalysis = std::move(intrinsic);
-        if (m_importedProcedureReplay)
-            if (auto cache = m_scopeBodyCache.lock()) {
-                const auto [reused, recomputed] = analysis->getProcedureReuseCounts();
-                cache->noteProcedureReuse(reused, recomputed);
-            }
+        if (m_importedProcedureReplay) {
+            const auto [reused, recomputed] = analysis->getProcedureReuseCounts();
+            cache->noteProcedureReuse(reused, recomputed);
+        }
         m_driverAnalysis = std::move(analysis);
         if (modelOwnerTraceEnabled())
             traceModelOwner("full-dataflow", &compilation, nullptr,
                             compilation.getTotalBytesAllocated(),
                             analysisMemoryBytes(), weak_from_this().use_count());
     }
-    // Publish only after required dataflow completes. An initial retained graph
-    // must not escape while its editing analysis is still populating it.
-    if (m_independentInitialBodyModel)
-        compilation.offerInstanceBodies(m_compilationOwner);
-    if (auto cache = m_scopeBodyCache.lock()) {
+    // A graph that can be retained directly must not escape while dataflow
+    // is still populating it.
+    if (cache) {
+        if (m_independentBodyModel)
+            compilation.offerInstanceBodies(m_compilationOwner);
         if (!m_importedProcedureReplay)
             cache->retainAnalysis(m_compilationOwner,
                                   m_intrinsicAnalysis ? m_intrinsicAnalysis : m_driverAnalysis);
@@ -387,9 +465,10 @@ slang::analysis::AnalysisManager& ServerCompilationAnalysis::getAnalysisManager(
     return *m_driverAnalysis;
 }
 
-void ServerCompilationAnalysis::issueDiagnosticsTo(
+slang::Diagnostics ServerCompilationAnalysis::issueDiagnosticsTo(
     slang::DiagnosticEngine& diagEngine, const lsp::RequestContext& ctx,
     const std::function<void(size_t, const slang::Diagnostic&)>& issue) {
+    prepareDeferredBindOwner(ctx);
     UvmPhaseTrace phases;
     ctx.throwIfCancelled("before full-design semantics");
     // Semantic diagnostics from compilation
@@ -405,7 +484,7 @@ void ServerCompilationAnalysis::issueDiagnosticsTo(
     // Driver analysis diagnostics (multi-driven, unused, etc)
     auto& driverAnalysis = getAnalysisManager(ctx);
     phases.mark("diagnostic-full-dataflow");
-    const auto diagnostics = driverAnalysis.getDiagnostics();
+    auto diagnostics = driverAnalysis.getDiagnostics();
     INFO("Driver analysis found {} diagnostics", diagnostics.size());
     for (const auto& diag : diagnostics) {
         if (issue)
@@ -413,6 +492,7 @@ void ServerCompilationAnalysis::issueDiagnosticsTo(
         else
             diagEngine.issue(diag);
     }
+    return diagnostics;
 }
 
 std::vector<const slang::analysis::ValueDriver*> ServerCompilationAnalysis::getDrivers(

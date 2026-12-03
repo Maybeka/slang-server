@@ -38,6 +38,15 @@ TEST_CASE("Independent document edits retain negotiated Unicode coordinates", "[
     CHECK(apply("", {partial(0, 0, 0, "😀")}) == "😀");
 }
 
+TEST_CASE("Independent document ranges follow paired and repeated newlines", "[document-edits]") {
+    const Change acrossLines = lsp::TextDocumentContentChangePartial{
+        .range = {{1, 1}, {3, 0}}, .text = "!"};
+    CHECK(apply("ab\r\ncd\n\ref\rgh\n", {acrossLines, partial(2, 0, 0, "tail")}) ==
+          "ab\r\nc!gh\ntail");
+    CHECK(apply("a\r\rb\n\n", {partial(1, 0, 0, "empty"), partial(4, 0, 0, "last")}, true) ==
+          "a\rempty\rb\n\nlast");
+}
+
 TEST_CASE("Independent document edits leave the source untouched after an invalid later range",
           "[document-edits]") {
     std::string input = "abc";

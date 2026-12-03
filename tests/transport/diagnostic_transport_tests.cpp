@@ -12,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <poll.h>
@@ -32,6 +33,7 @@ using namespace std::chrono_literals;
 using isolated_diagnostics::DiagnosticProcess;
 using isolated_diagnostics::Job;
 using isolated_diagnostics::Limits;
+using isolated_diagnostics::RequestFrame;
 using isolated_diagnostics::Result;
 using Clock = std::chrono::steady_clock;
 
@@ -81,13 +83,18 @@ void publishPid(const std::string& path) {
     auto text = std::to_string(::getpid()) + "\n";
     writeAll(fd.value, text.data(), text.size());
 }
+std::string readRequest(uint64_t maxBytes = Limits{}.maxInputBytes) {
+    isolated_diagnostics::DiagnosticRequestBuffer frame(maxBytes);
+    return {std::istreambuf_iterator<char>(&frame), std::istreambuf_iterator<char>()};
+}
+
 int worker(bool persistent = false) {
     std::unique_ptr<isolated_diagnostics::DiagnosticParentGuard> guard;
     if (persistent)
         guard = std::make_unique<isolated_diagnostics::DiagnosticParentGuard>(::getppid());
     bool keepAlive = false;
     do {
-        const std::string input = isolated_diagnostics::readDiagnosticRequest();
+        const std::string input = readRequest();
         auto separator = input.find('\n');
         const auto mode = input.substr(0, separator);
         const auto payload = separator == std::string::npos ? std::string()
@@ -323,13 +330,13 @@ struct EncoderGate {
         require(state->changed.wait_for(lock, 5000ms, [&] { return state->entered; }),
                 "Encoder did not enter gate");
     }
-    std::function<std::string()> encoder() {
+    std::function<RequestFrame()> encoder() {
         return [state = state] {
             std::unique_lock lock(state->mutex);
             state->entered = true;
             state->changed.notify_all();
             state->changed.wait(lock, [&] { return state->released; });
-            return std::string("echo\nobsolete encoder");
+            return RequestFrame{"echo\nobsolete encoder", {}, {}};
         };
     }
 };
@@ -387,7 +394,7 @@ int helperCase(const std::string& mode) {
         writeAll(peer.value, "ab", 2);
     ::shutdown(peer.value, SHUT_WR);
     try {
-        (void)isolated_diagnostics::readDiagnosticRequest(32);
+        (void)readRequest(32);
     }
     catch (const std::runtime_error&) {
         return 0;
@@ -461,7 +468,7 @@ int parentWatchCase(const std::string& stage, int64_t ownerPid, int reporting) {
     writeAll(reporting, "R", 1);
     if (stage == "before-frame") {
         try {
-            (void)isolated_diagnostics::readDiagnosticRequest();
+            (void)readRequest();
         }
         catch (const std::runtime_error&) {
             writeAll(reporting, "X", 1);
@@ -736,11 +743,23 @@ int main(int argc, char** argv) {
             session.submit("echo\n12345");
             expectError(session.await(), "input exceeds limit");
         });
+        test("segmented encoder preserves frame bytes", [&] {
+            Session session(executable);
+            auto bytes = std::make_shared<const std::string>(80 * 1024, '\0');
+            auto length = frameHeader(bytes->size());
+            const auto expected = std::string(length.data(), length.size()) + *bytes;
+            require(session.process.submit(Job{17, 31, "", [bytes, length] {
+                        return RequestFrame{"echo\n", {{length, *bytes}}, bytes};
+                    }}),
+                    "segmented encoder submit failed");
+            bytes.reset();
+            expectSuccess(session.await(), expected, 17, 31);
+        });
         test("encoder exceptions remain recoverable", [&] {
             Session session(executable);
             require(session.process.submit(
                         Job{17, 31, "",
-                            []() -> std::string { throw std::runtime_error("encoder sentinel"); }}),
+                            []() -> RequestFrame { throw std::runtime_error("encoder sentinel"); }}),
                     "encoder submit failed");
             expectError(session.await(), "encoder sentinel");
             session.submit("echo\nafter encoder", 18, 32);
@@ -783,7 +802,7 @@ int main(int argc, char** argv) {
             require(session.process.submit(Job{3, 3, "",
                                                [obsoleteRan] {
                                                    *obsoleteRan = true;
-                                                   return "echo\nobsolete pending";
+                                                   return RequestFrame{"echo\nobsolete pending", {}, {}};
                                                }}),
                     "obsolete pending submit failed");
             session.submit("echo\nnewest", 4, 4);

@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: MIT
 //------------------------------------------------------------------------------
 #pragma once
+#include "slang/util/Function.h"
 
 #include "lsp/LspTypes.h"
 #include <cstddef>
@@ -73,9 +74,11 @@ lsp::Location toOriginalLocation(const SourceRange& range, const SourceManager& 
 lsp::Range toRange(const SourceLocation& loc, const SourceManager& sourceManager,
                    const size_t length);
 
-lsp::Location toLocation(const SourceRange& range, const SourceManager& sourceManager);
+lsp::Location toLocation(const SourceRange& range, const SourceManager& sourceManager,
+                         slang::function_ref<URI(BufferID)> sourceUri = {});
 
-lsp::Location toLocation(const SourceLocation& loc, const SourceManager& sourceManager);
+lsp::Location toLocation(const SourceLocation& loc, const SourceManager& sourceManager,
+                         slang::function_ref<URI(BufferID)> sourceUri = {});
 
 lsp::SymbolKind toSymbolKind(const slang::syntax::SyntaxKind& kind);
 

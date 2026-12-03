@@ -104,14 +104,55 @@ ServerDiagClient::Update::Update(ServerDiagClient& client) : client(client) {
     client.m_update = this;
 }
 
-void ServerDiagClient::Update::remember(const URI& uri) {
-    if (previous.contains(uri))
-        return;
-    auto found = client.m_diagnostics.find(uri);
-    previous.emplace(uri,
-                     Previous{found == client.m_diagnostics.end() ? std::nullopt
-                                                                  : std::optional{found->second},
-                              client.getVersion(uri), client.m_dirtyUris.contains(uri)});
+void ServerDiagClient::Update::remember(const URI& uri, bool beforeReplacement) {
+    auto saved = previous.find(uri);
+    if (saved == previous.end()) {
+        auto found = client.m_diagnostics.find(uri);
+        Previous state{std::nullopt, std::nullopt, client.getVersion(uri),
+                       client.m_dirtyUris.contains(uri)};
+        if (found != client.m_diagnostics.end()) {
+            if (found->second.isSealed())
+                state.diagnostics.emplace(found->second);
+            else
+                state.originalSize = found->second.size();
+        }
+        saved = previous.try_emplace(uri, std::move(state)).first;
+    }
+    // Appending leaves the old prefix in place. Before replacing the bucket,
+    // discard any speculative suffix and move the original into the record.
+    auto& state = saved->second;
+    if (beforeReplacement && state.originalSize) {
+        auto& current = client.m_diagnostics.at(uri);
+        current.truncate(*state.originalSize);
+        state.diagnostics.emplace(std::move(current));
+        state.originalSize.reset();
+    }
+}
+
+DiagnosticBucket::Lease ServerDiagClient::sealRendered(const URI& routed) {
+    auto& bucket = m_diagnostics.at(routed);
+    if (!m_update)
+        return bucket.seal();
+    const auto found = m_update->previous.find(routed);
+    if (found == m_update->previous.end() || !found->second.originalSize)
+        return bucket.seal();
+
+    auto& state = found->second;
+    const auto originalSize = *state.originalSize;
+    SLANG_ASSERT(originalSize <= bucket.size());
+    if (originalSize == bucket.size()) {
+        auto lease = bucket.seal();
+        state.diagnostics.emplace(bucket);
+        state.originalSize.reset();
+        return lease;
+    }
+    // Preserve the original prefix before exposing an appended draft as
+    // immutable. The rollback destructor can restore it without allocating.
+    const auto& values = bucket.values();
+    state.diagnostics.emplace(DiagnosticBucket::Values(
+        values.begin(), values.begin() + originalSize));
+    state.originalSize.reset();
+    return bucket.seal();
 }
 
 void ServerDiagClient::Update::commit() {
@@ -126,6 +167,8 @@ ServerDiagClient::Update::~Update() {
         client.setVersion(uri, state.version);
         if (state.diagnostics)
             client.m_diagnostics.insert_or_assign(uri, std::move(*state.diagnostics));
+        else if (state.originalSize)
+            client.m_diagnostics.at(uri).truncate(*state.originalSize);
         else
             client.m_diagnostics.erase(uri);
         if (state.dirty)
@@ -134,6 +177,23 @@ ServerDiagClient::Update::~Update() {
             client.m_dirtyUris.erase(uri);
     }
     client.m_update = nullptr;
+}
+
+URI ServerDiagClient::physicalSourceUri(BufferID buffer, const SourceManager& sources) const {
+    const auto& path = sources.getFullPath(buffer);
+    // The compiler labels temporary option inputs with a line directive.
+    // Their physical anonymous names vary with analysis history.
+    if (path.native().starts_with("<unnamed_buffer") &&
+        sources.getFileName(SourceLocation(buffer, 0)) == "<command-line>")
+        return URI::fromFile("<command-line>");
+    // Relative names depend on the current directory. Only cache encodings
+    // whose meaning is independent of that context, and resolve aliases later.
+    if (!m_update || !path.is_absolute())
+        return URI::fromFile(path);
+    auto& uris = m_update->physicalUris;
+    if (auto found = uris.find(path); found != uris.end())
+        return found->second;
+    return uris.try_emplace(path, URI::fromFile(path)).first->second;
 }
 
 lsp::DiagnosticSeverity convertSeverity(slang::DiagnosticSeverity severity) {
@@ -180,7 +240,46 @@ bool isUnusedCode(DiagCode code) {
     return false;
 }
 
+void ServerDiagClient::addDiagnosticCode(lsp::Diagnostic& value, DiagCode code) const {
+    auto details = [&]() -> Update::CodeDetails {
+        // Option names are backed by slang's generated diagnostic table.
+        const auto name = engine->getOptionName(code);
+        if (name.empty())
+            return {};
+        return {name, URI::fromWeb("sv-lang.com/warning-ref.html#" + std::string(name)),
+                isUnusedCode(code)};
+    };
+    auto apply = [&](const Update::CodeDetails& info) {
+        if (info.optionName.empty())
+            return;
+        value.code = {std::string(info.optionName)};
+        value.codeDescription = lsp::CodeDescription{.href = info.help};
+        if (info.unused)
+            value.tags = {lsp::DiagnosticTag::Unnecessary};
+    };
+    if (!m_update) {
+        apply(details());
+        return;
+    }
+    auto& codes = m_update->codeDetails;
+    auto found = codes.find(code);
+    if (found == codes.end())
+        found = codes.try_emplace(code, details()).first;
+    apply(found->second);
+}
+
 void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
+    reportDiagnostic(diag, *engine, m_sourceManager);
+}
+
+void ServerDiagClient::reportWithEngine(const slang::ReportedDiagnostic& diag,
+                                        const DiagnosticEngine& reportingEngine) {
+    reportDiagnostic(diag, reportingEngine, reportingEngine.getSourceManager());
+}
+
+void ServerDiagClient::reportDiagnostic(const slang::ReportedDiagnostic& diag,
+                                        const DiagnosticEngine& reportingEngine,
+                                        const SourceManager& reportingSources) {
 
     // Ignore this- happens all the time in explore mode, for example when looking at include files
     if (diag.originalDiagnostic.code == slang::diag::NoTopModules) {
@@ -218,7 +317,7 @@ void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
     // TODO: show hierarchy? Maybe also set the hierarchy when clicking on it?
     // Print out the hierarchy where the diagnostic occurred, if we know it.
     // auto& od = diag.originalDiagnostic;
-    // auto& symbolPathCB = engine->getSymbolPathCB();
+    // auto& symbolPathCB = reportingEngine.getSymbolPathCB();
     // if (od.symbol && symbolPathCB && (od.coalesceCount)) {
     //     if (!od.coalesceCount || od.coalesceCount == 1u)
     //         buffer->append("  in instance: "sv);
@@ -235,15 +334,16 @@ void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
     // range range (in ranges)
     // But LSP diags just have a range, so we need to combine them.
 
+    auto sourceUri = [&](BufferID buffer) { return physicalSourceUri(buffer, reportingSources); };
     auto getLocation = [&](SourceLocation loc, std::span<const SourceRange> ranges,
-                           std::string_view message) -> std::optional<lsp::Location> {
+                           const auto& describe) -> std::optional<lsp::Location> {
         bool hasLocation = loc.buffer() != SourceLocation::NoLocation.buffer();
         if (ranges.empty()) {
             if (hasLocation) {
-                return toLocation(loc, m_sourceManager);
+                return toLocation(loc, reportingSources, sourceUri);
             }
             else {
-                ERROR("Diagnostic has no ranges and no location: {}", message);
+                ERROR("Diagnostic has no ranges and no location: {}", describe());
             }
         }
         else {
@@ -251,7 +351,7 @@ void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
             SourceRange totalRange = ranges[0];
             for (auto& range : ranges.subspan(1)) {
                 if (range.start().buffer() != totalRange.start().buffer()) {
-                    ERROR("Diagnostic has ranges in multiple buffers: {}", message);
+                    ERROR("Diagnostic has ranges in multiple buffers: {}", describe());
                 }
                 else {
                     totalRange.start() = std::min(totalRange.start(), range.start());
@@ -260,23 +360,24 @@ void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
             }
             if (hasLocation) {
                 if (loc.buffer() != totalRange.start().buffer()) {
-                    ERROR("Diagnostic location and ranges are in different buffers: {}", message);
+                    ERROR("Diagnostic location and ranges are in different buffers: {}", describe());
                 }
                 else {
                     totalRange.start() = std::min(totalRange.start(), loc);
                     totalRange.end() = std::max(totalRange.end(), loc);
                 }
             }
-            return toLocation(totalRange, m_sourceManager);
+            return toLocation(totalRange, reportingSources, sourceUri);
         }
         return std::nullopt;
     };
 
     // Code similar to TextDiagnosticClient::report
     SmallVector<SourceRange> mappedRanges;
-    engine->mapSourceRanges(diag.location, diag.ranges, mappedRanges);
+    if (!diag.ranges.empty())
+        reportingEngine.mapSourceRanges(diag.location, diag.ranges, mappedRanges);
 
-    auto mainLoc = getLocation(diag.location, mappedRanges, diag.formattedMessage);
+    auto mainLoc = getLocation(diag.location, mappedRanges, [&] { return diag.formattedMessage; });
     if (!mainLoc) {
         return;
     }
@@ -284,12 +385,12 @@ void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
     std::vector<lsp::DiagnosticRelatedInformation> related;
     for (auto it = diag.expansionLocs.rbegin(); it != diag.expansionLocs.rend(); it++) {
         SourceLocation loc = *it;
-        auto original = sourceManager->getFullyOriginalLoc(loc);
+        auto original = reportingSources.getFullyOriginalLoc(loc);
         // Command-line definitions live in generated source buffers. Their
         // internal names are not editor documents and can disappear on replay.
         // Borrow the source's immutable name; ordinary macro notes need no extra
         // filesystem path or string allocation just to check addressability.
-        auto filename = sourceManager->getRawFileName(original.buffer());
+        auto filename = reportingSources.getRawFileName(original.buffer());
 #ifdef _WIN32
         auto separator = filename.find_last_of("/\\");
 #else
@@ -307,17 +408,17 @@ void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
         if (filename.empty() || generated)
             continue;
 
-        std::string name(sourceManager->getMacroName(loc));
-        if (name.empty())
-            name = "expanded from here";
-        else
-            name = fmt::format("expanded from macro '{}'", name);
         SmallVector<SourceRange> macroRanges;
-        engine->mapSourceRanges(loc, diag.ranges, macroRanges);
-        auto relatedLoc = getLocation(original, macroRanges, name);
+        if (!diag.ranges.empty())
+            reportingEngine.mapSourceRanges(loc, diag.ranges, macroRanges);
+        auto relatedLoc = getLocation(original, macroRanges, [&]() -> std::string {
+            const auto name = reportingSources.getMacroName(loc);
+            return name.empty() ? "expanded from here"
+                                : fmt::format("expanded from macro '{}'", name);
+        });
         if (relatedLoc && relatedLoc->uri != URI{}) {
             related.emplace_back(lsp::DiagnosticRelatedInformation{
-                .location = *relatedLoc, .message = std::string{diag.formattedMessage}});
+                .location = std::move(*relatedLoc), .message = std::string{diag.formattedMessage}});
         }
     }
     // end of text diag related code
@@ -339,56 +440,49 @@ void ServerDiagClient::report(const slang::ReportedDiagnostic& diag) {
             if (note.code.showNoteWithNoLocation()) {
                 related.emplace_back(lsp::DiagnosticRelatedInformation{
                     .location = {physicalUri, mainLoc->range},
-                    .message = engine->formatMessage(note),
+                    .message = reportingEngine.formatMessage(note),
                 });
             }
             else {
-                WARN("Diagnostic note has no location: {}", engine->formatMessage(note));
+                WARN("Diagnostic note has no location: {}", reportingEngine.formatMessage(note));
             }
         }
         else {
             related.emplace_back(lsp::DiagnosticRelatedInformation{
-                .location = toLocation(note.location, m_sourceManager),
-                .message = engine->formatMessage(note),
+                .location = toLocation(note.location, reportingSources, sourceUri),
+                .message = reportingEngine.formatMessage(note),
             });
         }
     }
 
-    std::vector<URI> physicalRelated;
-    if (m_physicalReportObserver) {
-        physicalRelated.reserve(related.size());
-        for (const auto& information : related)
-            physicalRelated.push_back(information.location.uri);
-    }
-    for (auto& information : related)
-        information.location.uri = resolveUri(information.location.uri);
-    m_diagnostics[uri].push_back(lsp::Diagnostic{
+    lsp::Diagnostic value{
         .range = mainLoc->range,
         .severity = convertSeverity(diag.severity),
         .message = std::string{diag.formattedMessage},
-        .relatedInformation = related.empty() ? std::nullopt : std::optional{related},
-    });
+        .relatedInformation = related.empty() ? std::nullopt : std::optional{std::move(related)},
+    };
 
-    // Add diag code link if any
-    std::string_view optionName = engine->getOptionName(diag.originalDiagnostic.code);
-    if (!optionName.empty()) {
-        m_diagnostics[uri].back().code = {std::string(optionName)};
-        m_diagnostics[uri].back().codeDescription = lsp::CodeDescription{
-            .href = URI::fromWeb("sv-lang.com/warning-ref.html#" + std::string(optionName))};
-
-        if (isUnusedCode(diag.originalDiagnostic.code)) {
-            m_diagnostics[uri].back().tags = {lsp::DiagnosticTag::Unnecessary};
+    addDiagnosticCode(value, diag.originalDiagnostic.code);
+    // Capture the physical form before routing notes to current editor aliases.
+    std::optional<lsp::Diagnostic> physical;
+    if (m_physicalReportObserver)
+        physical.emplace(value);
+    std::optional<lsp::Diagnostic> detached;
+    if (value.relatedInformation) {
+        for (auto& information : *value.relatedInformation) {
+            auto routed = resolveUri(information.location.uri);
+            if (m_nativeRouteObserver && !detached && routed != information.location.uri)
+                detached.emplace(value);
+            information.location.uri = std::move(routed);
         }
     }
-    if (m_physicalReportObserver) {
-        auto physical = m_diagnostics[uri].back();
-        if (physical.relatedInformation)
-            for (size_t i = 0; i < physicalRelated.size(); ++i)
-                (*physical.relatedInformation)[i].location.uri = physicalRelated[i];
-        m_physicalReportObserver(physicalUri, std::move(physical));
-    }
-    if (m_reportObserver)
-        m_reportObserver(physicalUri);
+    auto& bucket = m_diagnostics[uri];
+    const auto slot = m_nativeRouteObserver ? bucket.size() : 0;
+    bucket.append(std::move(value));
+    if (m_nativeRouteObserver)
+        m_nativeRouteObserver(physicalUri, uri, slot, std::move(detached));
+    if (physical)
+        m_physicalReportObserver(physicalUri, std::move(*physical));
 }
 
 void ServerDiagClient::appendPhysicalRendered(const URI& physical, lsp::Diagnostic value) {
@@ -400,19 +494,17 @@ void ServerDiagClient::appendPhysicalRendered(const URI& physical, lsp::Diagnost
         m_update->remember(uri);
     m_versions.erase(uri);
     m_dirtyUris.emplace(uri);
-    m_diagnostics[uri].push_back(std::move(value));
-    if (m_reportObserver)
-        m_reportObserver(physical);
+    m_diagnostics[uri].append(std::move(value));
 }
 
 bool ServerDiagClient::replaceRenderedIfChanged(URI uri, std::vector<lsp::Diagnostic> diagnostics) {
     uri = resolveUri(uri);
     auto current = m_diagnostics.find(uri);
     if (current != m_diagnostics.end() &&
-        std::ranges::equal(current->second, diagnostics, sameDiagnostic))
+        std::ranges::equal(current->second.values(), diagnostics, sameDiagnostic))
         return false;
     if (m_update)
-        m_update->remember(uri);
+        m_update->remember(uri, true);
     m_diagnostics.insert_or_assign(uri, std::move(diagnostics));
     m_dirtyUris.emplace(uri);
     return true;
@@ -423,7 +515,7 @@ bool ServerDiagClient::replaceRenderedViewsIfChanged(
     uri = resolveUri(uri);
     auto current = m_diagnostics.find(uri);
     if (current != m_diagnostics.end() &&
-        std::ranges::equal(current->second, diagnostics,
+        std::ranges::equal(current->second.values(), diagnostics,
                            [](const auto& a, const auto* b) { return sameDiagnostic(a, *b); }))
         return false;
     std::vector<lsp::Diagnostic> owned;
@@ -431,20 +523,21 @@ bool ServerDiagClient::replaceRenderedViewsIfChanged(
     for (const auto* diagnostic : diagnostics)
         owned.push_back(*diagnostic);
     if (m_update)
-        m_update->remember(uri);
+        m_update->remember(uri, true);
     m_diagnostics.insert_or_assign(uri, std::move(owned));
     m_dirtyUris.emplace(uri);
     return true;
 }
 
-void ServerDiagClient::clear(URI uri) {
+void ServerDiagClient::clear(URI uri, bool publishNewEmpty) {
     uri = resolveUri(uri);
-    if (m_update)
-        m_update->remember(uri);
     auto it = m_diagnostics.find(uri);
-    if (it != m_diagnostics.end()) {
+    if (!publishNewEmpty && it == m_diagnostics.end() && !m_publications->nonempty.contains(uri))
+        return;
+    if (m_update)
+        m_update->remember(uri, true);
+    if (it != m_diagnostics.end())
         m_diagnostics.erase(it);
-    }
     m_dirtyUris.emplace(uri);
 }
 
@@ -452,7 +545,7 @@ void ServerDiagClient::adoptDocumentUri(const URI& physical, const URI& opened) 
     if (physical == opened)
         return;
     if (m_update)
-        m_update->remember(physical);
+        m_update->remember(physical, true);
     m_diagnostics.erase(physical);
     m_versions.erase(physical);
     m_dirtyUris.erase(physical);
@@ -463,6 +556,8 @@ void ServerDiagClient::adoptDocumentUri(const URI& physical, const URI& opened) 
 }
 
 void ServerDiagClient::publish(const URI& uri, const std::vector<lsp::Diagnostic>& diagnostics) {
+    if (m_suppressedPublications.contains(uri))
+        return;
     auto version = getVersion(uri);
     if (m_deltaPublishing) {
         auto previous = m_publications->published.find(uri);
@@ -519,6 +614,9 @@ void ServerDiagClient::clearAndPush() {
     for (auto& uri : m_dirtyUris) {
         publish(uri, {});
     }
+    if (m_update)
+        for (const auto& [uri, _] : m_diagnostics)
+            m_update->remember(uri, true);
     m_diagnostics.clear();
     m_dirtyUris.clear();
 }
@@ -526,6 +624,8 @@ void ServerDiagClient::clearAndPush() {
 void ServerDiagClient::clear() {
     // Add all URIs to dirty set to notify client on next publish
     for (const auto& [uri, _] : m_diagnostics) {
+        if (m_update)
+            m_update->remember(uri, true);
         m_dirtyUris.emplace(uri);
     }
     m_diagnostics.clear();
@@ -549,7 +649,7 @@ void ServerDiagClient::pushDiags(const URI& priorityUri) {
     pushClearedDiags();
     auto it = m_diagnostics.find(priorityUri);
     if (it != m_diagnostics.end()) {
-        publish(priorityUri, it->second);
+        publish(priorityUri, it->second.values());
     }
     else if (m_dirtyUris.contains(priorityUri)) {
         publish(priorityUri, {});
@@ -563,7 +663,7 @@ void ServerDiagClient::pushDiags() {
     for (auto& uri : m_dirtyUris) {
         auto it = m_diagnostics.find(uri);
         if (it != m_diagnostics.end()) {
-            publish(uri, it->second);
+            publish(uri, it->second.values());
         }
         else {
             publish(uri, {});

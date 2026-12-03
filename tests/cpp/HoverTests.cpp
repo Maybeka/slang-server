@@ -2,11 +2,51 @@
 // SPDX-License-Identifier: MIT
 
 #include "ast/ServerCompilation.h"
+#include "document/ShallowAnalysis.h"
 #include "utils/GoldenTest.h"
 #include "utils/ServerHarness.h"
 #include <catch2/generators/catch_generators.hpp>
 #include <cstdlib>
 #include <rfl/from_generic.hpp>
+#include <slang/ast/symbols/VariableSymbols.h>
+#include <slang/syntax/SyntaxTree.h>
+
+TEST_CASE("Shallow indexing preserves parameterized instances under nested definitions") {
+    using namespace slang;
+    constexpr std::string_view query =
+        "module target #(parameter int W=1)(); logic [W-1:0] watched; endmodule";
+    constexpr std::string_view rtl = R"(
+module outer;
+    module inner;
+        target #(.W(7)) t();
+    endmodule
+    inner i();
+endmodule
+module top;
+    outer o();
+endmodule
+)";
+    auto widths = [&](bool cooperative) {
+        SourceManager sources;
+        const auto doc = sources.assignText("nested-view.sv", query);
+        const auto design = sources.assignText("nested-rtl.sv", rtl);
+        server::ShallowAnalysis analysis(
+            sources, doc.id, syntax::SyntaxTree::fromBuffer(doc, sources),
+            Bag{server::ShallowQueryViewOptions{cooperative}},
+            {syntax::SyntaxTree::fromBuffer(design, sources)});
+        const auto* token = analysis.getWordTokenAt(SourceLocation(doc.id, query.find("watched")));
+        REQUIRE(token);
+        std::vector<bitwidth_t> result;
+        for (const auto* symbol : analysis.getSymbolsAtToken(token))
+            if (const auto* variable = symbol->as_if<ast::VariableSymbol>())
+                result.push_back(variable->getType().getBitWidth());
+        return result;
+    };
+
+    const auto expected = widths(false);
+    REQUIRE(std::ranges::find(expected, 7) != expected.end());
+    CHECK(widths(true) == expected);
+}
 
 TEST_CASE("Macro hover views distinguish source and generated code", "[macro-hover]") {
     using View = Config::HoverConfig::MacroView;

@@ -7,13 +7,14 @@ using namespace slang;
 using diagnostic_identity::rawDiagnosticHash;
 using diagnostic_identity::scalarDiagnosticEqual;
 
-// The immutable rendering index borrows only from the cache's retained snapshot.
+// The immutable rendering index borrows from the retained snapshot and compilation.
 // This unit performs no binding, dataflow or transport publication.
 void BodyDiagnosticCache::prepareFormatted(const lsp::RequestContext& ctx) {
     if (formattedPrepared || !formattedPublication)
         return;
     ctx.checkpoint("before immutable diagnostic rendering index");
-    const auto& raw = formattedPublication->diagnostics;
+    const auto raw = formattedPublication->rawDiagnostics(
+        retainedAnalysis.compilation()->getSemanticDiagnostics());
     const auto path = driver.sm.getFullPath(driver.getDocument(uri)->getBuffer()).generic_string();
     auto targetUri = [&](const URI& value) { return value.getPath() == path; };
     auto touchesTarget = [&](auto&& self, const Diagnostic& value) -> bool {
@@ -55,8 +56,8 @@ void BodyDiagnosticCache::prepareFormatted(const lsp::RequestContext& ctx) {
                 continue;
             const auto& value = rendered[i].values.front();
             bool sensitive = targetUri(value.uri);
-            if (value.value.relatedInformation)
-                for (const auto& note : *value.value.relatedInformation)
+            if (formattedPublication->value(value).relatedInformation)
+                for (const auto& note : *formattedPublication->value(value).relatedInformation)
                     sensitive |= targetUri(note.location.uri);
             if (sensitive)
                 continue;

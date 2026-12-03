@@ -34,6 +34,9 @@
 #include "slang/syntax/SyntaxTree.h"
 #include "slang/text/SourceLocation.h"
 #include "slang/text/SourceManager.h"
+namespace slang {
+class DiagnosticEngine;
+}
 namespace server {
 using namespace slang;
 
@@ -61,7 +64,8 @@ public:
                     std::shared_ptr<slang::syntax::SyntaxTree> tree, slang::Bag options,
                     const std::vector<std::shared_ptr<slang::syntax::SyntaxTree>>& allTrees = {},
                     const ServerCompilation* design = nullptr, const lsp::RequestContext& ctx = {},
-                    bool packageOnly = false);
+                    bool packageOnly = false,
+                    std::optional<slang::SourceLocation> queryLocation = {});
 
     /// @brief Retrieves document symbols for LSP outline view, called right after open
     /// @return Tree of LSP document symbols representing the document CST structure
@@ -204,7 +208,6 @@ public:
                          const slang::syntax::DefineDirectiveSyntax*>
         macroUsageDefinitions;
 
-    friend class SemanticDiagnosticBatch;
     friend class DocumentHandle;
     friend class InlayHintCollector;
 
@@ -237,7 +240,7 @@ public:
 
     /// @brief Runs analysis on the shallow compilation and returns diagnostics
     /// @return The analysis diagnostics (owned by internal AnalysisManager)
-    Diagnostics getAnalysisDiags() { return m_shallowCompilation->getAnalysisDiags(); }
+    const Diagnostics& getAnalysisDiags() { return m_shallowCompilation->getAnalysisDiags(); }
 
 private:
     /// Reference to the source manager. Not const because we may need to parse macro args.
@@ -335,18 +338,39 @@ public:
     struct Statistics {
         uint64_t computations = 0;
         uint64_t hits = 0;
+        uint64_t indexedDiagnostics = 0;
+        uint64_t bufferValidations = 0;
     };
     explicit SemanticDiagnosticBatch(Statistics& statistics) : m_statistics(statistics) {}
+    // The detached worker has already matched every input tree to this replay
+    // snapshot. The manager must stay on that snapshot for this entire batch.
+    SemanticDiagnosticBatch(Statistics& statistics, const SourceManager& verifiedSnapshot) :
+        m_statistics(statistics), m_verifiedSnapshot(&verifiedSnapshot) {}
     struct Result {
         const Diagnostics& diagnostics;
         bool reused;
+        std::span<const Diagnostic* const> attributed = {};
+
+        // Pass the buffer of the analysis given to collect().
+        void issueForBuffer(DiagnosticEngine& engine, const SourceManager& manager,
+                            BufferID buffer) const;
     };
     Result collect(const std::shared_ptr<ShallowAnalysis>& analysis);
+    Result collect(const std::shared_ptr<ShallowCompilation>& compilation, BufferID buffer);
 
 private:
-    static bool eligible(ShallowAnalysis& analysis);
+    using DiagnosticBuckets = slang::flat_hash_map<BufferID, std::vector<const Diagnostic*>>;
+    struct Producer {
+        std::shared_ptr<ShallowCompilation> model;
+        std::optional<DiagnosticBuckets> buckets;
+    };
+    bool eligible(const ShallowCompilation& model);
+    bool hasValidBuffers(const ShallowCompilation& model);
+    Result reuseProducer(Producer& producer, BufferID buffer);
     Statistics& m_statistics;
-    std::vector<std::shared_ptr<ShallowAnalysis>> m_producers;
+    const SourceManager* m_verifiedSnapshot = nullptr;
+    slang::flat_hash_map<const slang::syntax::SyntaxTree*,
+                         slang::SmallVector<Producer, 2>> m_producers;
 };
 
 } // namespace server
