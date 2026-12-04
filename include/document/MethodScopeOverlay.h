@@ -52,6 +52,8 @@ public:
     std::optional<std::vector<lsp::LocationLink>> define(const lsp::DefinitionParams&,
                                                          const Config&, const lsp::RequestContext&);
     // Outer nullopt requests native fallback; inner nullopt is a valid empty hover.
+    std::optional<std::optional<lsp::SignatureHelp>> signatureHelp(
+        const lsp::SignatureHelpParams&, const Config&, const lsp::RequestContext&);
     std::optional<std::optional<lsp::Hover>> hover(
         const URI&, const lsp::Position&, const Config&, const lsp::RequestContext&,
         std::optional<Config::HoverConfig::MacroView> = {});

@@ -151,7 +151,7 @@ macromodule m3;
 
         case (v) matches
             tagged Invalid &&& ~w : $display ("v is Invalid");
-            tagged Valid .n : $display ("v is Valid with value %d", n);
+            tagged Valid .n : $display (/*format:*/ "v is Valid with value %d", n);
         endcase
 
         case (instr) matches
@@ -490,7 +490,7 @@ module m6;
         randsequence(main)
             main : first second;
             first : add | dec := (1 + 1);
-            second : repeat($urandom_range(2, 6)) first;
+            second : repeat($urandom_range(/*maxval:*/ 2, /*minval:*/ 6)) first;
             add : if (depth < 2) first else second;
             dec : case (depth & 7)
                 0 : add;

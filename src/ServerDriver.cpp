@@ -49,6 +49,7 @@
 #include "slang/ast/Symbol.h"
 #include "slang/ast/SystemSubroutine.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
+#include "slang/ast/symbols/CoverSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/SubroutineSymbols.h"
@@ -3082,6 +3083,10 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
 
         using Kind = DefinitionInfo::SystemSubroutineTarget::Kind;
         auto kind = sub->kind == ast::SubroutineKind::Task ? Kind::Task : Kind::Function;
+        if (sysDoc->signature.starts_with("task "))
+            kind = Kind::Task;
+        else if (sysDoc->signature.starts_with("function "))
+            kind = Kind::Function;
         return DefinitionInfo{sm, DefinitionInfo::SystemSubroutineTarget{*declTok, sysDoc, kind}};
     }
     auto symbolsEquivalent = [&](const ast::Symbol* left, const ast::Symbol* right) {
@@ -3147,18 +3152,13 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
 
     auto localSymbols = analysis->getSymbolsAtToken(declTok);
     if (localSymbols.empty()) {
-        const auto* dot = analysis->syntaxes.getTokenBefore(declTok->location());
-        if (dot && dot->kind == parsing::TokenKind::Dot) {
-            auto* type = analysis->getMemberReceiverType(*dot, false);
-            if (type) {
-                const auto* method = analysis->getCompilation()->getSystemMethod(
-                    type->getCanonicalType().kind, declTok->valueText());
-                if (auto* doc = method ? getSystemTaskDoc(method->knownNameId) : nullptr) {
-                    using Kind = DefinitionInfo::SystemSubroutineTarget::Kind;
-                    return DefinitionInfo{sm, DefinitionInfo::SystemSubroutineTarget{
-                                                  *declTok, doc, Kind::Method}};
-                }
-            }
+        if (const auto* doc = analysis->getBuiltinCallDoc(*declTok)) {
+            using Kind = DefinitionInfo::SystemSubroutineTarget::Kind;
+            auto kind = doc->signature.starts_with("function ") &&
+                                declTok->valueText() == "randomize"
+                            ? Kind::Function
+                            : Kind::Method;
+            return DefinitionInfo{sm, DefinitionInfo::SystemSubroutineTarget{*declTok, doc, kind}};
         }
     }
     for (auto* symbol : localSymbols) {
@@ -3284,6 +3284,10 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
     auto makeSyntaxTarget =
         [&](const ast::Symbol* symbol) -> std::optional<DefinitionInfo::SyntaxTarget> {
         auto* symSyntax = symbol->getSyntax();
+        if (auto* point = symbol->as_if<ast::CoverpointSymbol>(); point && !point->getSyntax()) {
+            if (const auto* origin = point->declaredType.getInitializerSyntax())
+                return DefinitionInfo::SyntaxTarget::fromNode(origin, origin->getFirstToken(), sm);
+        }
         if (!symSyntax) {
             if (auto* typeParam = symbol->as_if<ast::TypeParameterSymbol>())
                 symSyntax = typeParam->getTypeAlias().getSyntax();
@@ -3341,25 +3345,30 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
             for (auto* scope = symbol->getParentScope(); scope;
                  scope = scope->asSymbol().getParentScope()) {
                 auto kind = scope->asSymbol().kind;
-                if (kind == ast::SymbolKind::CovergroupBody) {
+                // An implicit coverpoint has a source anchor in its cross expression.
+                if (symbol->kind != ast::SymbolKind::Coverpoint &&
+                    (kind == ast::SymbolKind::CovergroupBody ||
+                     kind == ast::SymbolKind::CoverCross || kind == ast::SymbolKind::Coverpoint)) {
                     hasBuiltinHover = true;
                     break;
                 }
                 if (kind != ast::SymbolKind::UnpackedStructType)
                     break;
             }
-            if (auto* method = symbol->as_if<ast::SubroutineSymbol>()) {
-                auto* owner = method->getParentScope();
-                auto* package = owner ? owner->asSymbol().getParentScope() : nullptr;
-                hasBuiltinHover |= owner && owner->asSymbol().kind == ast::SymbolKind::ClassType &&
-                                   package && &package->asSymbol() ==
-                                                  &method->getCompilation().getStdPackage();
+            auto* owner = symbol->getParentScope();
+            const auto* stdPackage = owner ? &owner->getCompilation().getStdPackage() : nullptr;
+            for (auto* scope = owner; scope; scope = scope->asSymbol().getParentScope()) {
+                if (&scope->asSymbol() == stdPackage) {
+                    hasBuiltinHover = true;
+                    break;
+                }
+                auto kind = scope->asSymbol().kind;
+                if (kind != ast::SymbolKind::ClassType && kind != ast::SymbolKind::EnumType)
+                    break;
             }
-            else if (symbol->kind == ast::SymbolKind::ClassType ||
-                     symbol->kind == ast::SymbolKind::GenericClassDef) {
-                const auto* package = symbol->getParentScope();
-                hasBuiltinHover |= package && &package->asSymbol() ==
-                                                 &package->getCompilation().getStdPackage();
+            if (auto* method = symbol->as_if<ast::SubroutineSymbol>()) {
+                hasBuiltinHover |= owner && owner->asSymbol().kind == ast::SymbolKind::ClassType &&
+                                   method->flags.has(ast::MethodFlags::BuiltIn);
             }
         }
         if (!hasBuiltinHover) {
@@ -3449,6 +3458,76 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
     if (targets.empty())
         return {};
     return DefinitionInfo{sm, std::move(targets)};
+}
+
+std::optional<lsp::SignatureHelp> ServerDriver::getDocSignatureHelp(
+    const URI& uri, const lsp::Position& position, const lsp::RequestContext& ctx,
+    std::shared_ptr<ShallowAnalysis> analysis) {
+    if (!analysis) {
+        auto doc = getDocument(uri);
+        if (!doc)
+            return {};
+        analysis = doc->getAnalysis(ctx);
+    }
+    const auto& sm = analysis->getSourceManager();
+    auto location = toSourceLocation(analysis->getBuffer(), position, sm);
+    if (!location)
+        return {};
+
+    auto resolve = [&](const parsing::Token& name, const auto& args,
+                       const parsing::Token& open, const parsing::Token& close)
+        -> std::optional<lsp::SignatureHelp> {
+        if (name.isMissing() || open.isMissing() || open.location() >= *location ||
+            (!close.isMissing() && close.location() < *location))
+            return {};
+        auto target = getDefinitionInfoAt(uri, toPosition(name.location(), sm), ctx, analysis);
+        if (!target)
+            return {};
+
+        size_t active = 0;
+        std::string_view named;
+        for (size_t i = 0; i < args.getChildCount(); i++) {
+            auto child = args.getChild(i);
+            if (child.isToken()) {
+                if (child.token().kind == parsing::TokenKind::Comma &&
+                    child.token().location() < *location)
+                    active++;
+            }
+            else if (auto* argument = child.node()->template as_if<syntax::NamedArgumentSyntax>();
+                     argument && argument->sourceRange().contains(*location)) {
+                named = argument->name.valueText();
+            }
+        }
+        const bool closedEmpty = !close.isMissing() && args.empty();
+        return target->getSignatureHelp(active, named, closedEmpty);
+    };
+
+    const auto* token = analysis->syntaxes.getTokenBefore(*location);
+    auto* node = token ? analysis->syntaxes.getTokenParent(token)
+                       : analysis->syntaxes.getSyntaxAt(*location);
+    for (; node; node = node->parent) {
+        ctx.throwIfCancelled("during signature help");
+        if (const auto* list = node->as_if<syntax::ArgumentListSyntax>()) {
+            const auto* parent = list->parent.get();
+            if (const auto* call = parent ? parent->as_if<syntax::InvocationExpressionSyntax>()
+                                          : nullptr) {
+                if (auto help = resolve(call->left->getLastToken(), list->parameters,
+                                        list->openParen, list->closeParen))
+                    return help;
+            }
+            else if (const auto* ctor = parent ? parent->as_if<syntax::NewClassExpressionSyntax>()
+                                              : nullptr) {
+                if (auto help = resolve(ctor->scopedNew->getLastToken(), list->parameters,
+                                        list->openParen, list->closeParen))
+                    return help;
+            }
+        }
+        else if (const auto* timing = node->as_if<syntax::SystemTimingCheckSyntax>()) {
+            if (auto help = resolve(timing->name, timing->args, timing->openParen, timing->closeParen))
+                return help;
+        }
+    }
+    return {};
 }
 
 std::optional<lsp::Hover> ServerDriver::getDocHover(

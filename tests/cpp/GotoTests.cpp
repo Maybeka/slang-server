@@ -220,6 +220,7 @@ module top;
     initial begin
         group_h.set_inst_name("group_h");
         group_h.sample(1);
+        void'(sample_group::point_a::get_coverage());
     end
 endmodule
 )");
@@ -250,6 +251,12 @@ endmodule
         CHECK(std::ranges::any_of(items,
                                   [&](const auto& item) { return item.m_item.label == name; }));
     }
+    auto coverage = doc.after("sample_group::point_a::");
+    auto hover = doc.getHoverAt(coverage.m_offset);
+    REQUIRE(hover);
+    CHECK(rfl::get<lsp::MarkupContent>(hover->contents).value.starts_with(
+        "**Built-in method** `get_coverage` in `top.sample_group.point_a`"));
+    CHECK(coverage.getDefinitions().empty());
 }
 
 TEST_CASE("Embedded covergroup references navigate to the covergroup declaration") {
@@ -286,6 +293,298 @@ endmodule
     CHECK(content.find("**Built-in method** `sample` in `A::cg`") != std::string::npos);
     CHECK(content.find("function void sample()") != std::string::npos);
     CHECK(sample.getDefinitions().empty());
+}
+
+TEST_CASE("Coverage declarations distinguish sampled variables from implicit coverpoints") {
+    ServerHarness server;
+    auto doc = server.openFile("coverage_navigation.sv", R"(
+class A;
+    int a = 0;
+    int b = 0;
+    int c = 0;
+    covergroup cg;
+        coverpoint a;
+        first: cross b, c;
+        second: cross a, b;
+    endgroup
+    function new(); cg = new(); endfunction
+endclass
+module top;
+    initial begin
+        automatic A h = new();
+        h.cg.sample();
+        void'(h.cg.b.get_inst_coverage());
+        void'(h.cg.c.get_inst_coverage());
+        h.cg.a.stop();
+        h.cg.first.stop();
+        h.cg.option.weight = 1;
+    end
+endmodule
+)");
+    CHECK(doc.getDiagnostics().empty());
+
+    auto checkDefinition = [&](auto cursor, auto expected) {
+        auto links = cursor.getDefinitions();
+        REQUIRE(links.size() == 1);
+        CHECK(links.front().targetSelectionRange.start == expected.getPosition());
+    };
+    checkDefinition(doc.after("coverpoint "), doc.before("a = 0"));
+    checkDefinition(doc.after("first: cross "), doc.before("b = 0"));
+    checkDefinition(doc.after("first: cross b, "), doc.before("c = 0"));
+    checkDefinition(doc.after("second: cross "), doc.after("coverpoint "));
+    checkDefinition(doc.after("second: cross a, "), doc.after("first: cross "));
+    checkDefinition(doc.before("b.get_inst_coverage"), doc.after("first: cross "));
+    checkDefinition(doc.before("c.get_inst_coverage"), doc.after("first: cross b, "));
+
+    auto checkHover = [&](auto cursor, std::string_view header) {
+        auto hover = doc.getHoverAt(cursor.m_offset);
+        REQUIRE(hover);
+        CHECK(rfl::get<lsp::MarkupContent>(hover->contents).value.starts_with(header));
+    };
+    checkHover(doc.after("coverpoint "), "**ClassProperty** `a` in `A`");
+    checkHover(doc.after("h.cg.b."), "**Built-in method** `get_inst_coverage` in `A::cg.b`");
+    checkHover(doc.after("h.cg.a."), "**Built-in method** `stop` in `A::cg.a`");
+    checkHover(doc.after("h.cg.first."), "**Built-in method** `stop` in `A::cg.first`");
+    checkHover(doc.after("h.cg.option."), "**Field** `weight` in `A::cg`");
+    CHECK(doc.after("h.cg.a.").getDefinitions().empty());
+    CHECK(doc.after("h.cg.first.").getDefinitions().empty());
+}
+
+TEST_CASE("Class randomization methods have built-in hovers without source definitions") {
+    ServerHarness server;
+    auto doc = server.openFile("class_randomization.sv", R"(
+class A;
+    rand int value;
+    constraint positive { value > 0; }
+    function void pre_randomize();
+        value = 1;
+    endfunction
+endclass
+module top;
+    initial begin
+        automatic A a = new();
+        void'(a.randomize(value));
+        a.srandom(7);
+        a.rand_mode(0);
+        a.constraint_mode(0);
+        a.pre_randomize();
+    end
+endmodule
+)");
+    CHECK(doc.getDiagnostics().empty());
+    for (const auto& [call, method, signature] : {
+             std::tuple{"a.randomize(value)", "randomize", "function int randomize([variable_list])"},
+             std::tuple{"a.srandom(7)", "srandom", "function void srandom(input int seed)"},
+             std::tuple{"a.rand_mode(0)", "rand_mode", "function void rand_mode(input bit"},
+             std::tuple{"a.constraint_mode(0)", "constraint_mode", "function void constraint_mode(input bit"},
+         }) {
+        CAPTURE(call);
+        auto cursor = doc.before(call);
+        cursor.m_offset += 2;
+        auto hover = doc.getHoverAt(cursor.m_offset);
+        REQUIRE(hover);
+        const auto& content = rfl::get<lsp::MarkupContent>(hover->contents).value;
+        CHECK(content.starts_with(std::string("**Built-in method** `") + method + "` in `A`"));
+        CHECK(content.find(signature) != std::string::npos);
+        CHECK(cursor.getDefinitions().empty());
+    }
+    auto call = doc.before("a.pre_randomize()");
+    call.m_offset += 2;
+    auto links = call.getDefinitions();
+    REQUIRE(links.size() == 1);
+    CHECK(links.front().targetSelectionRange.start == doc.after("function void ").getPosition());
+}
+
+TEST_CASE("Mode methods on constraints and random properties have built-in hovers") {
+    ServerHarness server;
+    auto doc = server.openFile("member_modes.sv", R"(
+class A;
+    rand int value;
+    rand int values[2];
+    constraint positive { value > 0; }
+endclass
+module top;
+    initial begin
+        automatic A a = new();
+        void'(a.randomize());
+        a.positive.constraint_mode(0);
+        $display("%0d", a.positive.constraint_mode());
+        a.value.rand_mode(0);
+        $display("%0d", a.value.rand_mode());
+        a.values[0].rand_mode(0);
+        $display("%0d", a.values[0].rand_mode());
+    end
+endmodule
+)");
+    CHECK(doc.getDiagnostics().empty());
+
+    for (auto [call, method] : {
+             std::pair{"positive.constraint_mode(0)", "constraint_mode"},
+             std::pair{"positive.constraint_mode()", "constraint_mode"},
+             std::pair{"value.rand_mode(0)", "rand_mode"},
+             std::pair{"value.rand_mode()", "rand_mode"},
+             std::pair{"values[0].rand_mode(0)", "rand_mode"},
+             std::pair{"values[0].rand_mode()", "rand_mode"},
+         }) {
+        CAPTURE(call);
+        auto cursor = doc.before(call);
+        cursor.m_offset += std::string_view(call).find('.') + 1;
+        auto hover = doc.getHoverAt(cursor.m_offset);
+        REQUIRE(hover);
+        const auto& content = rfl::get<lsp::MarkupContent>(hover->contents).value;
+        CHECK(content.starts_with(std::string("**Built-in method**  `") + method + "`"));
+        CHECK(content.find(std::string("function void ") + method + "(bit on_off)") !=
+              std::string::npos);
+        CHECK(content.find(std::string("function int  ") + method + "()") != std::string::npos);
+        CHECK(cursor.getDefinitions().empty());
+    }
+
+    auto checkReceiver = [&](auto use, auto declaration) {
+        auto links = use.getDefinitions();
+        REQUIRE(links.size() == 1);
+        CHECK(links.front().targetSelectionRange.start == declaration.getPosition());
+    };
+    checkReceiver(doc.before("positive.constraint_mode(0)"), doc.after("constraint "));
+    checkReceiver(doc.before("value.rand_mode(0)"), doc.before("value;"));
+    auto completions = doc.after("a.values[0].").getCompletions(".");
+    CHECK(std::ranges::any_of(completions, [](const auto& item) {
+        return item.m_item.label == "rand_mode";
+    }));
+}
+
+TEST_CASE("Signature help chooses the enclosing call and active parameter") {
+    ServerHarness server;
+    auto doc = server.openFile("signature_help.sv", R"(
+module top;
+    function void report(int count, string message); endfunction
+    string message = "hello";
+    initial begin
+        report($clog2(16), message);
+        report(.message(message), .count(1));
+        $display("%s", message);
+        message.substr(1, 2);
+    end
+endmodule
+)");
+    auto helpAt = [&](auto cursor) {
+        return server.getDocSignatureHelp(
+            {.textDocument = {.uri = doc.m_uri}, .position = cursor.getPosition()});
+    };
+    auto nested = helpAt(doc.after("$clog2("));
+    REQUIRE(nested);
+    CHECK(nested->signatures.front().label.find("$clog2") != std::string::npos);
+    CHECK(nested->activeParameter == 0);
+
+    auto outer = helpAt(doc.after("report($clog2(16),"));
+    REQUIRE(outer);
+    CHECK(outer->signatures.front().label == "function void report(input int count, input string message)");
+    CHECK(outer->activeParameter == 1);
+
+    auto named = helpAt(doc.after("report(.message(m"));
+    REQUIRE(named);
+    CHECK(named->activeParameter == 1);
+
+    auto system = helpAt(doc.after(R"sv($display("%s",)sv"));
+    REQUIRE(system);
+    CHECK(system->signatures.front().label.starts_with("task $display("));
+    CHECK(system->activeParameter == 1);
+
+    auto method = helpAt(doc.after("message.substr(1,"));
+    REQUIRE(method);
+    CHECK(method->signatures.front().label.find("string.substr") != std::string::npos);
+    CHECK(method->activeParameter == 1);
+    CHECK_FALSE(helpAt(doc.after("message.substr(1, 2)")));
+
+    auto incomplete = server.openFile("draft_signature.sv", R"(
+module draft;
+    function void report(int count, string message); endfunction
+    initial report(1,
+)");
+    auto pending = server.getDocSignatureHelp(
+        {.textDocument = {.uri = incomplete.m_uri},
+         .position = incomplete.after("report(1,").getPosition()});
+    REQUIRE(pending);
+    CHECK(pending->activeParameter == 1);
+}
+
+TEST_CASE("Shared names show documentation for the bound built-in receiver") {
+    ServerHarness server;
+    auto doc = server.openFile("builtin_receivers.sv", R"(
+module top;
+    typedef enum {RED, GREEN} Color;
+    Color color = RED;
+    int data[$];
+    event ev;
+    std::process proc;
+    int result;
+    initial begin
+        color = color.next();
+        data = data.unique();
+        if (ev.triggered) result = std::process::RUNNING;
+        void'(std::randomize(result));
+    end
+endmodule
+)");
+    for (auto [prefix, text] : {
+             std::pair{"color.", "enum.next"},
+             std::pair{"data.", "unique"},
+             std::pair{"ev.", "event.triggered"},
+             std::pair{"std::process::", "RUNNING"},
+             std::pair{"void'(std::", "randomize"},
+         }) {
+        auto cursor = doc.after(prefix);
+        auto hover = doc.getHoverAt(cursor.m_offset);
+        REQUIRE(hover);
+        CHECK(rfl::get<lsp::MarkupContent>(hover->contents).value.find(text) != std::string::npos);
+        CHECK(cursor.getDefinitions().empty());
+    }
+}
+
+TEST_CASE("Built-in calls supply inline parameter names and member completions") {
+    ServerHarness server;
+    auto doc = server.openFile("builtin_editor_hints.sv", R"(
+module top(input logic clk);
+    sequence seq; @(posedge clk) 1; endsequence
+    typedef enum {RED, BLUE} Color;
+    Color color;
+    event e;
+    int q[$];
+    int result;
+    initial begin
+        result = $urandom_range(10, 1);
+        q.insert(0, 1);
+        color = color.next();
+        if (e.triggered) q.delete();
+        if (seq.placeholder) q.delete();
+        q = q.find with (item.placeholder > 0);
+        q = q.find(entry) with (entry.placeholder > 0);
+    end
+endmodule
+)");
+    auto hints = server.getDocInlayHint(
+        {.textDocument = {.uri = doc.m_uri},
+         .range = {.start = {}, .end = doc.after("endmodule").getPosition()}});
+    REQUIRE(hints);
+    for (std::string_view name : {"maxval:", "minval:", "index:", "value:"}) {
+        CAPTURE(name);
+        CHECK(std::ranges::any_of(*hints, [&](const auto& hint) {
+            const auto* label = rfl::get_if<std::string>(&hint.label);
+            return label && *label == name;
+        }));
+    }
+
+    for (auto [prefix, name] : {
+             std::pair{"color.", "next"},
+             std::pair{"e.", "triggered"},
+             std::pair{"seq.", "matched"},
+             std::pair{"item.", "index"},
+             std::pair{"entry.", "index"},
+         }) {
+        auto completions = doc.after(prefix).getCompletions(".");
+        CAPTURE(prefix);
+        CHECK(std::ranges::any_of(completions,
+                                 [&](const auto& item) { return item.m_item.label == name; }));
+    }
 }
 
 TEST_CASE("Nested array with clauses preserve the enclosing iterator and constraint context") {

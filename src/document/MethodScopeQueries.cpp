@@ -100,6 +100,26 @@ catch (const std::exception&) {
     return {};
 }
 
+std::optional<std::optional<lsp::SignatureHelp>> MethodScopeOverlay::signatureHelp(
+    const lsp::SignatureHelpParams& params, const Config& config,
+    const lsp::RequestContext& ctx) try {
+    if (!generalBody || !accepted || params.textDocument.uri != uri ||
+        !validForWork(config, ctx) || !generalSite(params.position))
+        return {};
+    ensureGeneralBinding(config, ctx);
+    ast::BodyQueryEvaluationGuard guard(bodyBlocked, bodyBlockedSyntax);
+    auto result = driver->getDocSignatureHelp(uri, params.position, ctx, miniAnalysis);
+    if (optimizedCertification(config) && !valid(config, ctx))
+        return {};
+    return std::optional<std::optional<lsp::SignatureHelp>>(std::in_place, std::move(result));
+}
+catch (const lsp::RequestCancelled&) {
+    throw;
+}
+catch (const std::exception&) {
+    return {};
+}
+
 std::optional<std::optional<lsp::Hover>> MethodScopeOverlay::hover(
     const URI& target, const lsp::Position& position, const Config& config,
     const lsp::RequestContext& ctx, std::optional<Config::HoverConfig::MacroView> view) try {

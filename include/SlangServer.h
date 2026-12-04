@@ -319,6 +319,9 @@ public:
     std::optional<lsp::Hover> getDocHover(const lsp::HoverParams&,
                                           lsp::RequestContext ctx = {}) override;
 
+    std::optional<lsp::SignatureHelp> getDocSignatureHelp(
+        const lsp::SignatureHelpParams&, lsp::RequestContext ctx = {}) override;
+
     /// Code Actions (quick fixes, refactoring)
     std::optional<std::vector<rfl::Variant<lsp::Command, lsp::CodeAction>>> getDocCodeAction(
         const lsp::CodeActionParams&, lsp::RequestContext ctx = {}) override;

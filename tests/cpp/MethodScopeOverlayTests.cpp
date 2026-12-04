@@ -2378,6 +2378,32 @@ TEST_CASE("Unchanged method signature hover reuses certified current binding",
             {.textDocument = {.uri = oracle.m_uri}, .position = oracle.getPosition(probes[i])})));
 }
 
+TEST_CASE("Signature help preserves the certified method view", "[method-body][signature-help]") {
+    Workspace workspace;
+    bodyConfig(workspace);
+    const std::string original =
+        "package p; function automatic int run(input int arg);\n"
+        "    return $clog2(arg + 1);\n"
+        "endfunction endpackage\n";
+    workspace.write("item.svh", original);
+    ServerHarness server(workspace.params());
+    auto doc = server.openFile("item.svh", original);
+    doc.doc->getAnalysis();
+
+    auto updated = original;
+    updated.replace(updated.find("arg + 1"), 7, "arg + 2");
+    change(server, doc.m_uri, 2, updated);
+    doc.m_text = updated;
+    REQUIRE(state(server).active);
+    const auto offset = updated.find("$clog2(") + std::string_view("$clog2(").size();
+    auto help = server.getDocSignatureHelp(
+        {.textDocument = {.uri = doc.m_uri}, .position = doc.getPosition(offset)});
+    REQUIRE(help);
+    CHECK(help->signatures.front().label.starts_with("function int $clog2("));
+    CHECK(state(server).active);
+    CHECK_FALSE(doc.doc->hasAnalysis());
+}
+
 TEST_CASE("Local hover preserves local type and field values in package functions and module tasks",
           "[method-body][general-body][body-hover]") {
     for (int context : {0, 1, 2}) {

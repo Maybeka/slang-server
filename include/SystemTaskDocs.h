@@ -5,8 +5,12 @@
 
 #include <span>
 #include <string_view>
+#include <string>
+#include <vector>
 
 #include "slang/parsing/KnownSystemName.h"
+
+namespace slang::ast { enum class SymbolKind; }
 
 namespace server {
 
@@ -26,6 +30,19 @@ struct SystemTaskDoc {
 /// @returns the documentation for the given slang `KnownSystemName`, or
 /// nullptr if `name` is `Unknown` or the entry is not yet documented.
 const SystemTaskDoc* getSystemTaskDoc(slang::parsing::KnownSystemName name);
+
+/// Receiver-specific documentation for methods sharing the same name.
+const SystemTaskDoc* getSystemMethodDoc(slang::parsing::KnownSystemName name,
+                                      slang::ast::SymbolKind receiverKind);
+
+struct SystemParameter {
+    std::string label;
+    std::string name;
+};
+
+/// Parse the parameter descriptions of a single documented signature.
+std::vector<SystemParameter> getSystemParameters(std::string_view name,
+                                                 std::string_view signature);
 
 /// @returns the complete documentation table, indexed by `KnownSystemName`.
 std::span<const SystemTaskDoc> getSystemTaskDocs();

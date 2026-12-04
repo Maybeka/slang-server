@@ -21,6 +21,7 @@
 
 #include "slang/analysis/ValueDriver.h"
 #include "slang/ast/Expression.h"
+#include "slang/ast/expressions/LiteralExpressions.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/CoverSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
@@ -606,10 +607,12 @@ void renderSymbolHeader(markup::Paragraph& infoPg, const ast::Symbol& symbol,
                         const SourceManager& sm, std::string_view kindOverride = {}) {
     // <Kind/Type> <Name> in <Scope>
     auto* parent = symbol.getParentScope();
-    const bool covergroupMethod = symbol.kind == ast::SymbolKind::Subroutine && !symbol.getSyntax() &&
-                                  parent && parent->asSymbol().kind == ast::SymbolKind::CovergroupBody;
-    if (covergroupMethod)
-        kindOverride = "Built-in method";
+    if (auto* method = symbol.as_if<ast::SubroutineSymbol>();
+        method && !method->getSyntax() && method->flags.has(ast::MethodFlags::BuiltIn)) {
+        kindOverride = parent && parent->asSymbol().kind == ast::SymbolKind::Package
+                           ? "Built-in function"
+                           : "Built-in method";
+    }
     renderSymbolHeaderName(infoPg, symbol, kindOverride);
 
     if (!parent) {
@@ -618,17 +621,29 @@ void renderSymbolHeader(markup::Paragraph& infoPg, const ast::Symbol& symbol,
     }
     auto& parentSym = parent->asSymbol();
     auto lexicalPath = bodyQueryLexicalPath(parentSym, sm);
-    const auto* covergroupScope = covergroupMethod ? parentSym.getParentScope() : nullptr;
-    if (covergroupScope && covergroupScope->asSymbol().name.empty()) {
-        // Embedded covergroup types are anonymous; the source declares the property name.
-        const auto* declaration = covergroupScope->asSymbol().getSyntax();
-        if (const auto* group = declaration ? declaration->as_if<syntax::CovergroupDeclarationSyntax>()
+    for (const auto* scope = parent; scope; scope = scope->asSymbol().getParentScope()) {
+        const auto& owner = scope->asSymbol();
+        if (owner.kind == ast::SymbolKind::CovergroupType) {
+            // Embedded covergroup types are anonymous; reinsert the property's declared name
+            // before any named coverpoint or cross in the lexical path.
+            const auto* declaration = owner.getSyntax();
+            const auto* group = declaration ? declaration->as_if<syntax::CovergroupDeclarationSyntax>()
                                             : nullptr;
-            group && !group->name.valueText().empty()) {
-            if (!lexicalPath.empty())
-                lexicalPath += "::";
-            lexicalPath += group->name.valueText();
+            if (owner.name.empty() && group && !group->name.valueText().empty()) {
+                const auto prefix = bodyQueryLexicalPath(owner, sm);
+                if (lexicalPath.starts_with(prefix)) {
+                    lexicalPath.insert(prefix.size(), group->name.valueText());
+                    if (!prefix.empty())
+                        lexicalPath.insert(prefix.size(), "::");
+                }
+            }
+            break;
         }
+        if (owner.kind != ast::SymbolKind::CovergroupBody &&
+            owner.kind != ast::SymbolKind::Coverpoint && owner.kind != ast::SymbolKind::CoverCross &&
+            owner.kind != ast::SymbolKind::CoverCrossBody &&
+            owner.kind != ast::SymbolKind::UnpackedStructType)
+            break;
     }
     if (parentSym.isType()) {
         const auto& type = parentSym.as<ast::Type>();
@@ -668,6 +683,40 @@ const ast::Symbol& getDriverSymbol(const DefinitionInfo::SymbolTarget& target) {
     return *target.symbol;
 }
 
+std::string formatFormal(const ast::FormalArgumentSymbol& argument) {
+    auto result = fmt::format("{} {} {}", portString(argument.direction),
+                              getTypeString(argument.getType()), argument.name);
+    if (const auto* value = argument.getDefaultValue()) {
+        if (value->getConstant())
+            result += " = " + value->getConstant()->toString();
+        else if (const auto* literal = value->as_if<ast::IntegerLiteral>())
+            result += " = " + literal->getValue().toString();
+        else if (value->syntax)
+            result += " = " + value->syntax->toString();
+    }
+    return result;
+}
+
+lsp::SignatureInformation formatSubroutine(const ast::SubroutineSymbol& method) {
+    lsp::SignatureInformation result;
+    result.label = subroutineString(method.subroutineKind);
+    if (method.subroutineKind == ast::SubroutineKind::Function &&
+        !method.flags.has(ast::MethodFlags::Constructor)) {
+        result.label += " " + getTypeString(method.getReturnType());
+    }
+    result.label += fmt::format(" {}(", method.name);
+    result.parameters.emplace();
+    for (auto* argument : method.getArguments()) {
+        if (!result.parameters->empty())
+            result.label += ", ";
+        auto formal = formatFormal(*argument);
+        result.label += formal;
+        result.parameters->push_back({.label = std::move(formal)});
+    }
+    result.label += ")";
+    return result;
+}
+
 void renderSymbolSyntaxes(markup::Document& doc, const DefinitionInfo::SymbolTarget& target,
                           const SourceManager& sm, const Config::HoverConfig& hovers) {
     appendSyntaxTargets(doc, target.syntaxes, sm, hovers);
@@ -677,23 +726,14 @@ void renderSymbolSyntaxes(markup::Document& doc, const DefinitionInfo::SymbolTar
     if (!method)
         return;
 
-    auto signature = subroutineString(method->subroutineKind);
-    if (method->subroutineKind == ast::SubroutineKind::Function &&
-        !method->flags.has(ast::MethodFlags::Constructor)) {
-        signature += " " + getTypeString(method->getReturnType());
+    if (method->flags.has(ast::MethodFlags::Randomize)) {
+        if (const auto* info = getSystemTaskDoc(parsing::KnownSystemName::Randomize)) {
+            doc.addParagraph().appendCodeBlock(info->signature);
+            return;
+        }
     }
-    signature += fmt::format(" {}(", method->name);
-    bool first = true;
-    for (auto* argument : method->getArguments()) {
-        if (!std::exchange(first, false))
-            signature += ", ";
-        signature += fmt::format("{} {} {}", portString(argument->direction),
-                                 getTypeString(argument->getType()), argument->name);
-        if (auto* value = argument->getDefaultValue(); value && value->getConstant())
-            signature += " = " + value->getConstant()->toString();
-    }
-    signature += ")";
-    doc.addParagraph().appendCodeBlock(signature);
+
+    doc.addParagraph().appendCodeBlock(formatSubroutine(*method).label);
 }
 
 struct RenderedSymbolHover {
@@ -948,6 +988,62 @@ void renderMacroHeader(markup::Paragraph& infoPg, const DefinitionInfo::MacroTar
 }
 
 } // namespace
+
+std::optional<lsp::SignatureHelp> DefinitionInfo::getSignatureHelp(
+    size_t activeArgument, std::string_view namedArgument, bool closedEmpty) const {
+    lsp::SignatureHelp result;
+    const SystemTaskDoc* docs = nullptr;
+    auto name = nameToken().valueText();
+    if (auto* builtin = systemSubroutine()) {
+        docs = builtin->doc;
+    }
+    else if (const auto* target = symbol()) {
+        if (const auto* method = target->as_if<ast::SubroutineSymbol>()) {
+            name = method->name;
+            if (method->flags.has(ast::MethodFlags::Randomize))
+                docs = getSystemTaskDoc(parsing::KnownSystemName::Randomize);
+            if (!docs) {
+                result.signatures.push_back(formatSubroutine(*method));
+                for (size_t i = 0; i < method->getArguments().size(); i++) {
+                    if (!namedArgument.empty() && method->getArguments()[i]->name == namedArgument)
+                        activeArgument = i;
+                }
+            }
+        }
+    }
+
+    if (docs) {
+        auto signatures = docs->signature;
+        while (!signatures.empty()) {
+            const auto end = signatures.find('\n');
+            const auto label = signatures.substr(0, end);
+            auto parameters = getSystemParameters(name, label);
+            lsp::SignatureInformation signature{.label = std::string(label),
+                                                .parameters = std::vector<lsp::ParameterInformation>{}};
+            if (!docs->description.empty())
+                signature.documentation = std::string(docs->description);
+            for (auto& param : parameters)
+                signature.parameters->push_back({.label = std::move(param.label)});
+            result.signatures.push_back(std::move(signature));
+            if (end == std::string_view::npos)
+                break;
+            signatures.remove_prefix(end + 1);
+        }
+    }
+    if (result.signatures.empty())
+        return std::nullopt;
+    auto activeSignature = std::ranges::find_if(result.signatures, [&](const auto& signature) {
+        return closedEmpty ? signature.parameters->empty()
+                           : signature.parameters->size() > activeArgument;
+    });
+    if (activeSignature == result.signatures.end())
+        activeSignature = result.signatures.begin();
+    result.activeSignature = lsp::uint(activeSignature - result.signatures.begin());
+    const auto& parameters = *activeSignature->parameters;
+    if (!parameters.empty())
+        result.activeParameter = lsp::uint(std::min(activeArgument, parameters.size() - 1));
+    return result;
+}
 
 DefinitionInfo::SyntaxTarget DefinitionInfo::SyntaxTarget::fromNode(
     const syntax::SyntaxNode* node, parsing::Token nameToken, const SourceManager& sourceManager) {

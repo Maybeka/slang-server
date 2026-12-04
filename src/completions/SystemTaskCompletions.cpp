@@ -469,18 +469,52 @@ void addSystemSubroutineCompletions(std::vector<lsp::CompletionItem>& results,
 }
 
 void addBuiltinMethodCompletions(std::vector<lsp::CompletionItem>& results,
-                                 const ast::Compilation& compilation, const ast::Type& type) {
-    if (!type.isUnpackedArray() && !type.isEnum() && !type.isString())
-        return;
-    const auto kind = type.getCanonicalType().kind;
+                                 const ast::Compilation& compilation, ast::SymbolKind kind) {
+    using Kind = ast::SymbolKind;
+    switch (kind) {
+        case Kind::StringType:
+        case Kind::EnumType:
+        case Kind::QueueType:
+        case Kind::DynamicArrayType:
+        case Kind::AssociativeArrayType:
+        case Kind::FixedSizeUnpackedArrayType:
+        case Kind::EventType:
+        case Kind::SequenceType:
+        case Kind::Iterator:
+        case Kind::ClassProperty:
+        case Kind::ConstraintBlock:
+            break;
+        default:
+            return;
+    }
     for (auto name : parsing::KnownSystemName_traits::values) {
         auto label = parsing::toString(name);
         if (label.empty() || label.starts_with('$'))
             continue;
         if (auto* method = compilation.getSystemMethod(kind, label);
             method && method->knownNameId == name)
-            results.push_back(getSystemSubroutineCompletion(name, *method));
+            results.push_back(systemCompletion(std::string(label),
+                                               getSystemMethodDoc(name, kind),
+                                               method->kind == ast::SubroutineKind::Task));
     }
 }
 
 } // namespace server::completions
+
+namespace server {
+
+std::vector<SystemParameter> getSystemParameters(std::string_view name,
+                                                 std::string_view signature) {
+    auto args = completions::getSignatureArgs(name, SystemTaskDoc{signature, {}, {}});
+    std::vector<SystemParameter> result;
+    if (!args || args->kind != completions::SignatureArgs::Kind::CallArgs)
+        return result;
+    for (auto arg : completions::splitSignatureArgs(args->args)) {
+        auto label = completions::stripOptionalArgMarkers(arg);
+        if (auto formal = completions::getArgumentPlaceholder(arg); formal && !label.empty())
+            result.push_back({std::string(label), std::move(*formal)});
+    }
+    return result;
+}
+
+} // namespace server

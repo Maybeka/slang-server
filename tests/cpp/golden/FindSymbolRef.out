@@ -1582,21 +1582,21 @@ class C3;
 
         AxC: cross color, pixel_adr;
         ^^^ Sym AxC : CoverCross
-                   ^^^^^ Ref -> **Coverpoint** `color` in `C3`  \n\
-                          ^^^^^^^^^ Ref -> **Coverpoint** `pixel_adr` in `C3`  \n\
+                   ^^^^^ Ref -> **ClassProperty** `color` in `C3`  \n\Type: [`Enum enum{red, green, blue} (bit[31:0])`](<file:///tests/data/all.sv#L507,5>)  \n\Width: `32`  \n\\n\\n\---\n\\n\`enum {red, green, blue} color;`
+                          ^^^^^^^^^ Ref -> **ClassProperty** `pixel_adr` in `C3`  \n\Type: `bit[3:0]`  \n\Width: `4`  \n\\n\\n\---\n\\n\`bit [3:0] pixel_adr, pixel_offset, pixel_hue;`
 
         all: cross color, Hue, Offset;
         ^^^ Sym all : CoverCross
-                   ^^^^^ Ref -> **Coverpoint** `color` in `C3`  \n\
-                          ^^^ Ref -> **Coverpoint** `Hue` in `C3`  \n\\n\\n\---\n\\n\`Hue: coverpoint pixel_hue;`
-                               ^^^^^^ Ref -> **Coverpoint** `Offset` in `C3`  \n\\n\\n\---\n\\n\`Offset: coverpoint pixel_offset;`
+                   ^^^^^ Ref -> **Coverpoint** `color` in `C3::g2`  \n\\n\\n\---\n\\n\`color`
+                          ^^^ Ref -> **Coverpoint** `Hue` in `C3::g2`  \n\\n\\n\---\n\\n\`Hue: coverpoint pixel_hue;`
+                               ^^^^^^ Ref -> **Coverpoint** `Offset` in `C3::g2`  \n\\n\\n\---\n\\n\`Offset: coverpoint pixel_offset;`
 
 
 
         option.comment = instComment;
-        ^^^^^^ Ref -> **ClassProperty** `option` in `C3`  \n\Type: UnpackedStruct `struct{string name, int weight, int goal, string comment, ...}`  \n\
-               ^^^^^^^ Ref -> **Field** `comment` in `C3`  \n\Type: `string`  \n\
-                         ^^^^^^^^^^^ Ref -> **FormalArgument** `instComment` in `C3`  \n\Type: `string`  \n\\n\\n\---\n\\n\`string instComment`
+        ^^^^^^ Ref -> **ClassProperty** `option` in `C3::g2`  \n\Type: UnpackedStruct `struct{string name, int weight, int goal, string comment, ...}`  \n\
+               ^^^^^^^ Ref -> **Field** `comment` in `C3::g2`  \n\Type: `string`  \n\
+                         ^^^^^^^^^^^ Ref -> **FormalArgument** `instComment` in `C3::g2`  \n\Type: `string`  \n\\n\\n\---\n\\n\`string instComment`
 
 
 
@@ -1606,6 +1606,8 @@ class C3;
                              ^^^ Ref -> **ClassProperty** `clk` in `C3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic clk, x, y, c;`
 
             option.weight = 2;
+            ^^^^^^ Ref -> **ClassProperty** `option` in `C3::g2.e`  \n\Type: UnpackedStruct `struct{int weight, int goal, string comment, int at_least, ...}`  \n\
+                   ^^^^^^ Ref -> **Field** `weight` in `C3::g2.e`  \n\Type: `int`  \n\Width: `32`  \n\
 
             wildcard bins a = { [0:63],65 };
                           ^ Sym a : CoverageBin
@@ -1639,10 +1641,12 @@ class C3;
         }
 
         cross e, y {
-              ^ Ref -> **Coverpoint** `e` in `C3`  \n\\n\\n\---\n\\n\`e: coverpoint x iff (clk) {\n\    option.weight = 2;\n\    wildcard bins a = { [0:63],65 };\n\    bins b[] = { [127:150],[148:191] }; // note overlapping values\n\    bins c[] = { 200,201,202 };\n\    bins d = { [1000:$] };\n\    bins others[] = default;\n\    bins sa = (4 => 5 => 6), ([7:9],10 => 11,12);\n\    bins sb[] = (12 => 3 [* 1]);\n\    bins sc = (12 => 3 [-> 1]);\n\    bins sd = (12 => 3 [= 1:2]);\n\}`
-                 ^ Ref -> **Coverpoint** `y` in `C3`  \n\
+              ^ Ref -> **Coverpoint** `e` in `C3::g2`  \n\\n\\n\---\n\\n\`e: coverpoint x iff (clk) {\n\    option.weight = 2;\n\    wildcard bins a = { [0:63],65 };\n\    bins b[] = { [127:150],[148:191] }; // note overlapping values\n\    bins c[] = { 200,201,202 };\n\    bins d = { [1000:$] };\n\    bins others[] = default;\n\    bins sa = (4 => 5 => 6), ([7:9],10 => 11,12);\n\    bins sb[] = (12 => 3 [* 1]);\n\    bins sc = (12 => 3 [-> 1]);\n\    bins sd = (12 => 3 [= 1:2]);\n\}`
+                 ^ Ref -> **ClassProperty** `y` in `C3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic clk, x, y, c;`
 
             option.weight = c;
+            ^^^^^^ Ref -> **ClassProperty** `option` in `C3::g2`  \n\Type: UnpackedStruct `struct{int weight, int goal, string comment, int at_least, ...}`  \n\
+                   ^^^^^^ Ref -> **Field** `weight` in `C3::g2`  \n\Type: `int`  \n\Width: `32`  \n\
                             ^ Ref -> **ClassProperty** `c` in `C3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic clk, x, y, c;`
 
             bins one = '{ '{1,2}, '{3,4}, '{5,6} };
@@ -1650,17 +1654,17 @@ class C3;
 
             ignore_bins others = (!binsof(e.a) || !binsof(y) intersect {1}) with (e > 10);
                         ^^^^^^ Sym others : CoverageBin
-                                          ^ Ref -> **Coverpoint** `e` in `C3`  \n\\n\\n\---\n\\n\`e: coverpoint x iff (clk) {\n\    option.weight = 2;\n\    wildcard bins a = { [0:63],65 };\n\    bins b[] = { [127:150],[148:191] }; // note overlapping values\n\    bins c[] = { 200,201,202 };\n\    bins d = { [1000:$] };\n\    bins others[] = default;\n\    bins sa = (4 => 5 => 6), ([7:9],10 => 11,12);\n\    bins sb[] = (12 => 3 [* 1]);\n\    bins sc = (12 => 3 [-> 1]);\n\    bins sd = (12 => 3 [= 1:2]);\n\}`
-                                            ^ Ref -> **CoverageBin** `a` in `C3.e`  \n\\n\\n\---\n\\n\`wildcard bins a = { [0:63],65 };`
-                                                          ^ Ref -> **Coverpoint** `y` in `C3`  \n\
-                                                                                  ^ Ref -> **Coverpoint** `e` in `C3`  \n\\n\\n\---\n\\n\`e: coverpoint x iff (clk) {\n\    option.weight = 2;\n\    wildcard bins a = { [0:63],65 };\n\    bins b[] = { [127:150],[148:191] }; // note overlapping values\n\    bins c[] = { 200,201,202 };\n\    bins d = { [1000:$] };\n\    bins others[] = default;\n\    bins sa = (4 => 5 => 6), ([7:9],10 => 11,12);\n\    bins sb[] = (12 => 3 [* 1]);\n\    bins sc = (12 => 3 [-> 1]);\n\    bins sd = (12 => 3 [= 1:2]);\n\}`
+                                          ^ Ref -> **Coverpoint** `e` in `C3::g2`  \n\\n\\n\---\n\\n\`e: coverpoint x iff (clk) {\n\    option.weight = 2;\n\    wildcard bins a = { [0:63],65 };\n\    bins b[] = { [127:150],[148:191] }; // note overlapping values\n\    bins c[] = { 200,201,202 };\n\    bins d = { [1000:$] };\n\    bins others[] = default;\n\    bins sa = (4 => 5 => 6), ([7:9],10 => 11,12);\n\    bins sb[] = (12 => 3 [* 1]);\n\    bins sc = (12 => 3 [-> 1]);\n\    bins sd = (12 => 3 [= 1:2]);\n\}`
+                                            ^ Ref -> **CoverageBin** `a` in `C3::g2.e`  \n\\n\\n\---\n\\n\`wildcard bins a = { [0:63],65 };`
+                                                          ^ Ref -> **Coverpoint** `y` in `C3::g2`  \n\\n\\n\---\n\\n\`y`
+                                                                                  ^ Ref -> **Coverpoint** `e` in `C3::g2`  \n\\n\\n\---\n\\n\`e: coverpoint x iff (clk) {\n\    option.weight = 2;\n\    wildcard bins a = { [0:63],65 };\n\    bins b[] = { [127:150],[148:191] }; // note overlapping values\n\    bins c[] = { 200,201,202 };\n\    bins d = { [1000:$] };\n\    bins others[] = default;\n\    bins sa = (4 => 5 => 6), ([7:9],10 => 11,12);\n\    bins sb[] = (12 => 3 [* 1]);\n\    bins sc = (12 => 3 [-> 1]);\n\    bins sd = (12 => 3 [= 1:2]);\n\}`
 
         }
 
         b: cross y, x;
         ^ Sym b : CoverCross
-                 ^ Ref -> **Coverpoint** `y` in `C3`  \n\
-                    ^ Ref -> **Coverpoint** `x` in `C3`  \n\
+                 ^ Ref -> **Coverpoint** `y` in `C3::g2`  \n\\n\\n\---\n\\n\`y`
+                    ^ Ref -> **ClassProperty** `x` in `C3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic clk, x, y, c;`
 
     endgroup
 

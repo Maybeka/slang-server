@@ -8,6 +8,6 @@ typedef packet #(/*WIDTH:*/ 16, /*MAX_SIZE:*/ 1024) my_packet_t;
 
 module top;
     initial begin
-        my_packet_t pkt = new(42, 256, 16'hABCD);
+        my_packet_t pkt = new(/*id:*/ 42, /*size:*/ 256, /*data:*/ 16'hABCD);
     end
 endmodule

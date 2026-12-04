@@ -35,6 +35,6 @@ void addSystemSubroutineCompletions(std::vector<lsp::CompletionItem>& results,
 
 void addBuiltinMethodCompletions(std::vector<lsp::CompletionItem>& results,
                                  const slang::ast::Compilation& compilation,
-                                 const slang::ast::Type& type);
+                                 slang::ast::SymbolKind receiverKind);
 
 } // namespace server::completions

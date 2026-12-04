@@ -279,18 +279,27 @@ public:
                         const CompletionContext& context) const final {
         if (!dot)
             return;
-        const ast::Symbol* symbol = context.analysis->getMemberReceiverType(*dot, true);
+        const auto* receiver = context.analysis->getMemberReceiver(*dot, true);
+        const ast::Symbol* symbol = receiver ? receiver->type.get() : nullptr;
         auto* receiverToken = symbol ? dot
                                      : context.analysis->syntaxes.getTokenBefore(dot->location());
         if (!receiverToken)
             return;
         if (!symbol)
             symbol = context.analysis->getSymbolAtToken(receiverToken);
-        if (!symbol && (receiverToken->kind == parsing::TokenKind::CloseParenthesis ||
-                        receiverToken->kind == parsing::TokenKind::CloseBracket)) {
-            symbol = context.analysis->getMemberReceiverType(*dot, false);
-            if (symbol)
+        if (!receiver && (receiverToken->kind == parsing::TokenKind::CloseParenthesis ||
+                          receiverToken->kind == parsing::TokenKind::CloseBracket)) {
+            const auto* bound = context.analysis->getMemberReceiver(*dot, false);
+            if (bound && (!symbol || !bound->bad())) {
+                receiver = bound;
+                symbol = receiver->type.get();
                 receiverToken = dot;
+            }
+        }
+        if (!symbol && context.analysis->isArrayIteratorReceiver(*dot)) {
+            addBuiltinMethodCompletions(results, *context.analysis->getCompilation(),
+                                        ast::SymbolKind::Iterator);
+            return;
         }
         if (!symbol) {
             WARN("No symbol found for token {}, checking index.", receiverToken->valueText());
@@ -324,15 +333,24 @@ public:
         }
 
         auto* targetScope = context.analysis->getScopeFromSym(symbol);
+        const auto* type = symbol->as_if<ast::Type>();
+        if (auto* value = symbol->as_if<ast::ValueSymbol>())
+            type = &value->getType();
+        auto kind = type ? type->getCanonicalType().kind : symbol->kind;
+        if (symbol->kind == ast::SymbolKind::Iterator)
+            kind = ast::SymbolKind::Iterator;
+        else if (symbol->kind == ast::SymbolKind::Sequence)
+            kind = ast::SymbolKind::SequenceType;
+        if (!targetScope || kind == ast::SymbolKind::EnumType || kind == ast::SymbolKind::Iterator ||
+            kind == ast::SymbolKind::ConstraintBlock || kind == ast::SymbolKind::SequenceType)
+            addBuiltinMethodCompletions(results, *context.analysis->getCompilation(), kind);
+        const auto* receiverSymbol = receiver ? receiver->getSymbolReference() : symbol;
+        if (receiverSymbol && receiverSymbol->getRandMode() != ast::RandMode::None)
+            addBuiltinMethodCompletions(results, *context.analysis->getCompilation(),
+                                        ast::SymbolKind::ClassProperty);
         if (!targetScope) {
-            const auto* type = symbol->as_if<ast::Type>();
-            if (auto* value = symbol->as_if<ast::ValueSymbol>())
-                type = &value->getType();
-            if (type) {
-                addBuiltinMethodCompletions(results, *context.analysis->getCompilation(), *type);
-                if (!results.empty())
-                    return;
-            }
+            if (!results.empty())
+                return;
             WARN("No scope found for sym {}: {}", symbol->getHierarchicalPath(),
                  toString(symbol->kind));
             return;
