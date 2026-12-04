@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "document/InlayHintCollector.h"
+#include "SystemTaskDocs.h"
 
 #include "document/ShallowAnalysis.h"
 #include "lsp/LspTypes.h"
@@ -26,7 +27,7 @@ using namespace slang::syntax;
 namespace server {
 using namespace slang;
 
-static SourceLocation getArgumentHintLoc(const ArgumentSyntax& syntax,
+static SourceLocation getArgumentHintLoc(const SyntaxNode& syntax,
                                          const ShallowAnalysis& analysis) {
     auto& sourceManager = analysis.getSourceManager();
     auto loc = syntax.sourceRange().start();
@@ -330,44 +331,56 @@ void InlayHintCollector::handle(const MacroUsageSyntax& syntax) {
     }
 }
 
-void InlayHintCollector::handle(const InvocationExpressionSyntax& syntax) {
-    if (m_funcArgNames <= 0 || !syntax.arguments)
+void InlayHintCollector::addArgumentHint(const SyntaxNode& argument, std::string_view name) {
+    if (name.empty())
         return;
-    auto lastToken = syntax.left->getLastTokenPtr();
-    if (!lastToken) {
-        return;
-    }
-    auto maybeSub = m_analysis.getSymbolAtToken(lastToken);
-    if (!maybeSub || maybeSub->kind != ast::SymbolKind::Subroutine) {
-        // TODO: Implement for system names
-        return;
-    }
+    auto location = getArgumentHintLoc(argument, m_analysis);
+    result.push_back(lsp::InlayHint{
+        .position = toPosition(location, m_analysis.m_sourceManager),
+        .label = fmt::format("{}:", name),
+        .kind = lsp::InlayHintKind::Parameter,
+        .paddingRight = true,
+    });
+}
 
-    // Check if we should show hints based on arg count
-    if (syntax.arguments->parameters.size() < static_cast<size_t>(m_funcArgNames)) {
+void InlayHintCollector::handle(const ArgumentListSyntax& syntax) {
+    if (m_funcArgNames <= 0 || syntax.parameters.size() < static_cast<size_t>(m_funcArgNames) ||
+        !syntax.parent)
         return;
-    }
 
-    auto argNames = maybeSub->as<ast::SubroutineSymbol>().getArguments();
-    // Iterate through minimum of actual and formal arguments
-    size_t numArgs = std::min(syntax.arguments->parameters.size(), argNames.size());
-    for (size_t i = 0; i < numArgs; i++) {
+    const auto* sub = m_analysis.getArgumentSubroutine(syntax);
+    const auto formalArgs = sub ? sub->getArguments() : decltype(sub->getArguments()){};
+    std::vector<SystemParameter> systemArgs;
+    if (!sub) {
+        const auto* call = syntax.parent->as_if<InvocationExpressionSyntax>();
+        const auto* name = call ? call->left->getLastTokenPtr() : nullptr;
+        const auto* docs = name ? m_analysis.getBuiltinCallDoc(*name) : nullptr;
+        if (!docs)
+            return;
+        systemArgs = getSystemParameters(name->valueText(), docs->signature);
+    }
+    const auto count = std::min(syntax.parameters.size(),
+                                sub ? formalArgs.size() : systemArgs.size());
+    for (size_t i = 0; i < count; i++) {
         m_ctx.checkpoint("during inlay hint collection");
-        auto arg = syntax.arguments->parameters[i];
-        if (arg->kind != slang::syntax::SyntaxKind::OrderedArgument) {
+        const auto& argument = *syntax.parameters[i];
+        if (argument.kind != SyntaxKind::OrderedArgument)
             break;
-        }
-        auto name = argNames[i]->name;
-        if (name.empty()) {
-            continue;
-        }
-        auto argLoc = getArgumentHintLoc(*arg, m_analysis);
-        result.push_back(lsp::InlayHint{
-            .position = toPosition(argLoc, m_analysis.m_sourceManager),
-            .label = fmt::format("{}:", name),
-            .kind = lsp::InlayHintKind::Parameter,
-            .paddingRight = true,
-        });
+        addArgumentHint(argument, sub ? formalArgs[i]->name : std::string_view(systemArgs[i].name));
+    }
+}
+
+void InlayHintCollector::handle(const SystemTimingCheckSyntax& syntax) {
+    if (m_funcArgNames <= 0 || syntax.args.size() < static_cast<size_t>(m_funcArgNames))
+        return;
+    const auto* docs = getTimingCheckDoc(syntax.name.valueText());
+    if (!docs)
+        return;
+    auto params = getSystemParameters(syntax.name.valueText(), docs->signature);
+    for (size_t i = 0, count = std::min(params.size(), syntax.args.size()); i < count; i++) {
+        m_ctx.checkpoint("during timing check inlay hint collection");
+        if (!syntax.args[i]->getFirstToken().isMissing())
+            addArgumentHint(*syntax.args[i], params[i].name);
     }
 }
 
@@ -495,8 +508,11 @@ void InlayHintCollector::collectHints() {
             case syntax::SyntaxKind::MacroUsage:
                 handle(it->second->as<MacroUsageSyntax>());
                 break;
-            case syntax::SyntaxKind::InvocationExpression:
-                handle(it->second->as<InvocationExpressionSyntax>());
+            case syntax::SyntaxKind::ArgumentList:
+                handle(it->second->as<ArgumentListSyntax>());
+                break;
+            case syntax::SyntaxKind::SystemTimingCheck:
+                handle(it->second->as<SystemTimingCheckSyntax>());
                 break;
             case syntax::SyntaxKind::ClassName:
                 handle(it->second->as<ClassNameSyntax>());

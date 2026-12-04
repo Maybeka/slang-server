@@ -136,6 +136,7 @@ lsp::InitializeResult SlangServer::getInitialize(const lsp::InitializeParams& pa
     // Doc Features
     registerDocDefinition();
     registerDocHover();
+    registerDocSignatureHelp();
     registerDocDocumentSymbol();
     registerDocDocumentLink();
     registerDocCompletion();
@@ -487,6 +488,8 @@ lsp::InitializeResult SlangServer::getInitialize(const lsp::InitializeParams& pa
                                                    .labelDetailsSupport = true,
                                                }},
                 .hoverProvider = true,
+                .signatureHelpProvider =
+                    lsp::SignatureHelpOptions{.triggerCharacters = std::vector<std::string>{"(", ","}},
                 .definitionProvider = true,
                 .referencesProvider = true,
                 .documentHighlightProvider = true,
@@ -1709,6 +1712,21 @@ std::optional<lsp::Hover> SlangServer::getDocHover(const lsp::HoverParams& param
         discardMethodScope();
     }
     return m_driver->getDocHover(params.textDocument.uri, params.position, ctx);
+}
+
+std::optional<lsp::SignatureHelp> SlangServer::getDocSignatureHelp(
+    const lsp::SignatureHelpParams& params, lsp::RequestContext ctx) {
+    const auto& uri = params.textDocument.uri;
+    m_driver->requireFixedScopeQueryCoordinates(uri);
+    recoverMethodInputs(ctx);
+    ensureMethodScopeDriver();
+    if (m_methodScope) {
+        if (auto local = m_methodScope->signatureHelp(params, m_config, ctx))
+            return std::move(*local);
+        certifyMethodInputs(ctx);
+        discardMethodScope();
+    }
+    return m_driver->getDocSignatureHelp(uri, params.position, ctx);
 }
 
 std::optional<lsp::Hover> SlangServer::previewHover(const PreviewHoverArgs& args,

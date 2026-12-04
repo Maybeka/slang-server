@@ -41,6 +41,7 @@ namespace server {
 using namespace slang;
 
 class DocumentHandle;
+struct SystemTaskDoc;
 
 /// Indexes and queries one source buffer within a shared shallow compilation.
 class ShallowAnalysis {
@@ -106,7 +107,10 @@ public:
         const syntax::ArgumentListSyntax& arguments) const;
 
     /// Bind the receiver of a written member access when symbol lookup is insufficient.
+    const ast::Expression* getMemberReceiver(const parsing::Token& dot, bool macroOnly) const;
     const ast::Type* getMemberReceiverType(const parsing::Token& dot, bool macroOnly) const;
+    const SystemTaskDoc* getBuiltinCallDoc(const parsing::Token& name) const;
+    bool isArrayIteratorReceiver(const parsing::Token& dot) const;
 
     /// @brief Gets the AST scope at a specific source location
     /// @param loc The source location to query
@@ -259,8 +263,8 @@ private:
 
     /// Symbol indexer for syntax->symbol mappings of definitions; Used for lookups
     mutable SymbolIndexer m_symbolIndexer;
-    mutable slang::flat_hash_map<const slang::parsing::Token*, const slang::ast::Type*>
-        m_memberReceiverTypes;
+    mutable slang::flat_hash_map<const slang::parsing::Token*, const slang::ast::Expression*>
+        m_memberReceivers;
 
     struct IncludeTargets {
         slang::flat_hash_map<slang::SourceLocation, slang::BufferID> byDirective;

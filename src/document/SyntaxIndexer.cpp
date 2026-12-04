@@ -99,7 +99,8 @@ void SyntaxIndexer::visit(const slang::syntax::SyntaxNode& root) {
                 }
                 break;
             }
-            case syntax::SyntaxKind::InvocationExpression:
+            case syntax::SyntaxKind::ArgumentList:
+            case syntax::SyntaxKind::SystemTimingCheck:
             case syntax::SyntaxKind::HierarchyInstantiation:
             case syntax::SyntaxKind::ClassName:
             case syntax::SyntaxKind::AssignmentPatternExpression:
@@ -306,6 +307,18 @@ const slang::parsing::Token* SyntaxIndexer::getWordTokenAt(slang::SourceLocation
 const parsing::Token* SyntaxIndexer::getNavigationTokenAt(SourceLocation loc) const {
     if (auto* token = getWordTokenAt(loc))
         return token;
+    auto isKeywordMethod = [&](const parsing::Token* token) {
+        if (!token)
+            return false;
+        using Kind = parsing::TokenKind;
+        if (token->kind != Kind::AndKeyword && token->kind != Kind::OrKeyword &&
+            token->kind != Kind::XorKeyword && token->kind != Kind::UniqueKeyword)
+            return false;
+        const auto* previous = getTokenBefore(token->location());
+        return previous && previous->kind == Kind::Dot;
+    };
+    if (const auto* token = getTokenAt(loc); isKeywordMethod(token))
+        return token;
     if (auto* token = getTokenAt(loc);
         token && (token->kind == parsing::TokenKind::VirtualKeyword ||
                   token->kind == parsing::TokenKind::InterfaceKeyword)) {
@@ -314,7 +327,8 @@ const parsing::Token* SyntaxIndexer::getNavigationTokenAt(SourceLocation loc) co
             return token;
     }
     auto* left = getTokenBefore(loc);
-    return left && isIdToken(left->kind) && left->range().end() == loc ? left : nullptr;
+    return left && left->range().end() == loc && (isIdToken(left->kind) || isKeywordMethod(left))
+               ? left : nullptr;
 }
 
 const slang::parsing::Token* SyntaxIndexer::getTokenAt(slang::SourceLocation loc) const {

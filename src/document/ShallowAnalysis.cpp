@@ -7,6 +7,8 @@
 //------------------------------------------------------------------------------
 
 #include "document/ShallowAnalysis.h"
+#include "SystemTaskDocs.h"
+#include "slang/ast/SystemSubroutine.h"
 
 #include "document/InlayHintCollector.h"
 #include "lsp/LspTypes.h"
@@ -1236,6 +1238,43 @@ slang::SmallVector<const ast::Symbol*, 2> ShallowAnalysis::getSymbolsAtToken(
         }
     }
 
+    if (auto* name = syntax->as_if<syntax::IdentifierNameSyntax>();
+        name && name->identifier == *declTok && name->parent) {
+        auto* pointSyntax = name->parent->as_if<syntax::CoverpointSyntax>();
+        auto* crossSyntax = name->parent->as_if<syntax::CoverCrossSyntax>();
+        const bool sampled = pointSyntax && pointSyntax->expr == name;
+        const bool crossed = crossSyntax && std::ranges::find(crossSyntax->items, name) !=
+                                               crossSyntax->items.end();
+        if (sampled || crossed) {
+            auto addSampledSymbol = [&](const ast::CoverpointSymbol& point) {
+                if (const auto* expr = point.declaredType.getInitializer())
+                    addSymbol(expr->getSymbolReference());
+            };
+            for (auto* scope :
+                 m_symbolIndexer.getScopesForSyntax(*name->parent, getCompilation().get())) {
+                const auto& owner = scope->asSymbol();
+                if (owner.getSyntax() != name->parent.get())
+                    continue;
+                if (auto* point = owner.as_if<ast::CoverpointSymbol>()) {
+                    addSampledSymbol(*point);
+                }
+                else if (auto* cross = owner.as_if<ast::CoverCrossSymbol>()) {
+                    const auto* target = cross->getParentScope()->find(declTok->valueText());
+                    const auto* point = target ? target->as_if<ast::CoverpointSymbol>() : nullptr;
+                    if (point && !point->getSyntax() &&
+                        point->declaredType.getInitializerSyntax() == name) {
+                        // The same token introduces the coverpoint and references its source.
+                        addSampledSymbol(*point);
+                    }
+                    else {
+                        addSymbol(target);
+                    }
+                }
+            }
+            return symbols;
+        }
+    }
+
     auto* virtualType = syntax->as_if<syntax::VirtualInterfaceTypeSyntax>();
     const bool interfaceName =
         virtualType && (*declTok == virtualType->name || *declTok == virtualType->virtualKeyword ||
@@ -1658,8 +1697,8 @@ const ast::Symbol* ShallowAnalysis::getSymbolAt(SourceLocation loc) const {
     return getSymbolAtToken(node);
 }
 
-const ast::Type* ShallowAnalysis::getMemberReceiverType(const parsing::Token& dot,
-                                                       bool macroOnly) const {
+const ast::Expression* ShallowAnalysis::getMemberReceiver(const parsing::Token& dot,
+                                                         bool macroOnly) const {
     auto* parent = syntaxes.getTokenParent(&dot);
     if (!parent)
         return nullptr;
@@ -1672,14 +1711,107 @@ const ast::Type* ShallowAnalysis::getMemberReceiverType(const parsing::Token& do
                       !m_sourceManager.isMacroLoc(receiver->getLastToken().location())))
         return nullptr;
 
-    if (auto it = m_memberReceiverTypes.find(&dot); it != m_memberReceiverTypes.end())
+    if (auto it = m_memberReceivers.find(&dot); it != m_memberReceivers.end())
         return it->second;
     auto* scope = getScopeAt(dot.location());
     if (!scope)
         return nullptr;
     auto& expression = ast::Expression::bind(*receiver,
                                              ast::ASTContext(*scope, ast::LookupLocation::max));
-    return m_memberReceiverTypes.emplace(&dot, expression.type).first->second;
+    return m_memberReceivers.emplace(&dot, &expression).first->second;
+}
+
+const ast::Type* ShallowAnalysis::getMemberReceiverType(const parsing::Token& dot,
+                                                       bool macroOnly) const {
+    const auto* receiver = getMemberReceiver(dot, macroOnly);
+    return receiver ? receiver->type.get() : nullptr;
+}
+
+bool ShallowAnalysis::isArrayIteratorReceiver(const parsing::Token& dot) const {
+    const auto* token = syntaxes.getTokenBefore(dot.location());
+    if (!token || token->kind != parsing::TokenKind::Identifier)
+        return false;
+    for (auto* node = syntaxes.getTokenParent(&dot); node; node = node->parent) {
+        if (syntax::StatementSyntax::isKind(node->kind) || syntax::MemberSyntax::isKind(node->kind))
+            break;
+        const auto* clause = node->as_if<syntax::ParenExpressionListSyntax>();
+        const auto* call = clause && node->parent
+                               ? node->parent->as_if<syntax::ArrayOrRandomizeMethodExpressionSyntax>()
+                               : nullptr;
+        if (!call || call->args != clause)
+            continue;
+        const auto* invocation = call->method->as_if<syntax::InvocationExpressionSyntax>();
+        const auto& method = invocation ? *invocation->left : *call->method;
+        auto iteratorName = "item"sv;
+        if (invocation && invocation->arguments && !invocation->arguments->parameters.empty()) {
+            const auto* arg = invocation->arguments->parameters[0]->as_if<syntax::OrderedArgumentSyntax>();
+            if (!arg || arg->expr->getFirstToken().kind != parsing::TokenKind::Identifier ||
+                arg->expr->getFirstToken() != arg->expr->getLastToken())
+                return false;
+            iteratorName = arg->expr->getFirstToken().valueText();
+        }
+        if (token->valueText() != iteratorName)
+            return false;
+        const auto methodToken = method.getLastToken();
+        const auto* separator = syntaxes.getTokenBefore(methodToken.location());
+        if (!separator || separator->kind != parsing::TokenKind::Dot)
+            return false;
+        const auto* type = getMemberReceiverType(*separator, false);
+        if (!type)
+            return false;
+        const auto* builtin = getCompilation()->getSystemMethod(type->getCanonicalType().kind,
+                                                                methodToken.valueText());
+        return builtin && builtin->withClauseMode == ast::SystemSubroutine::WithClauseMode::Iterator;
+    }
+    return false;
+}
+
+const SystemTaskDoc* ShallowAnalysis::getBuiltinCallDoc(const parsing::Token& name) const {
+    const auto* parent = syntaxes.getTokenParent(&name);
+    if (name.kind == parsing::TokenKind::SystemIdentifier) {
+        if (parent && parent->kind == syntax::SyntaxKind::SystemTimingCheck)
+            return getTimingCheckDoc(name.valueText());
+        auto known = name.systemName();
+        return getCompilation()->getSystemSubroutine(known) ? getSystemTaskDoc(known) : nullptr;
+    }
+
+    const auto* separator = syntaxes.getTokenBefore(name.location());
+    if (!separator)
+        return nullptr;
+    if (separator->kind == parsing::TokenKind::DoubleColon &&
+        name.valueText() == "randomize") {
+        const auto* qualifier = syntaxes.getTokenBefore(separator->location());
+        if (qualifier && qualifier->valueText() == "std")
+            return getSystemTaskDoc(parsing::KnownSystemName::Randomize);
+    }
+    if (separator->kind != parsing::TokenKind::Dot)
+        return nullptr;
+
+    const auto methodName = name.valueText();
+    const auto* receiverToken = syntaxes.getTokenBefore(separator->location());
+    const auto* receiverSymbol = [&]() {
+        return receiverToken && (methodName == "constraint_mode" || methodName == "index")
+                   ? getSymbolAtToken(receiverToken)
+                   : nullptr;
+    }();
+    auto kind = ast::SymbolKind::Unknown;
+    if (receiverSymbol && (receiverSymbol->kind == ast::SymbolKind::ConstraintBlock ||
+                           receiverSymbol->kind == ast::SymbolKind::Iterator)) {
+        kind = receiverSymbol->kind;
+    }
+    else if (methodName == "index" && !receiverSymbol && isArrayIteratorReceiver(*separator)) {
+        kind = ast::SymbolKind::Iterator;
+    }
+    else if (const auto* receiver = getMemberReceiver(*separator, false)) {
+        kind = receiver->type->getCanonicalType().kind;
+        if (methodName == "rand_mode") {
+            if (const auto* symbol = receiver->getSymbolReference();
+                symbol && symbol->getRandMode() != ast::RandMode::None)
+                kind = ast::SymbolKind::ClassProperty;
+        }
+    }
+    const auto* method = getCompilation()->getSystemMethod(kind, methodName);
+    return method ? getSystemMethodDoc(method->knownNameId, kind) : nullptr;
 }
 
 const ast::Scope* ShallowAnalysis::getArrayIteratorScope(const syntax::SyntaxNode& syntax,

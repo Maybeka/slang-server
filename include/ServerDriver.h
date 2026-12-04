@@ -351,6 +351,10 @@ public:
         const URI& uri, const lsp::Position& position, const lsp::RequestContext& ctx = {},
         std::shared_ptr<ShallowAnalysis> analysis = {});
 
+    std::optional<lsp::SignatureHelp> getDocSignatureHelp(
+        const URI& uri, const lsp::Position& position, const lsp::RequestContext& ctx,
+        std::shared_ptr<ShallowAnalysis> analysis = {});
+
     /// @brief Gets hover information for a symbol at an LSP position
     /// @param uri The URI of the document
     /// @param position The LSP position to query

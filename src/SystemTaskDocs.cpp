@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "SystemTaskDocs.h"
+#include "slang/ast/Symbol.h"
 
 #include <array>
 
@@ -14,16 +15,8 @@ namespace {
 
 constexpr std::size_t kNumKsn = slang::parsing::KnownSystemName_traits::values.size();
 
-// `KnownSystemName` covers two distinct categories of names:
-//   - $-prefixed system tasks/functions ($display, $bits, $fopen, ...) —
-//     reachable from `getDefinitionInfoAt` today via SystemIdentifier tokens
-//     carrying a `KnownSystemName`.
-//   - Built-in *method* names on queues, strings, enums, dynamic/associative
-//     arrays (pop_back, len, name, find, ...) — invoked as `q.pop_back()`,
-//     not as `$pop_back`. The current resolver path doesn't reach these, so
-//     their entries here are forward-compatible: when method-call hover
-//     resolution lands, the docs are already populated. Keeping them in the
-//     same table is what lets the static_assert below cover *every* enum value.
+// System identifiers and built-in method names share the KnownSystemName table.
+// Receiver-specific method signatures are selected by getSystemMethodDoc below.
 constexpr std::array<SystemTaskDoc, kNumKsn> buildDocs() {
     std::array<SystemTaskDoc, kNumKsn> d{};
 
@@ -1046,6 +1039,39 @@ const SystemTaskDoc* getSystemTaskDoc(KnownSystemName name) {
 }
 
 /// For completions
+const SystemTaskDoc* getSystemMethodDoc(KnownSystemName name, slang::ast::SymbolKind receiverKind) {
+    using Kind = slang::ast::SymbolKind;
+    if (receiverKind == Kind::EnumType) {
+        static constexpr SystemTaskDoc first{"function E enum.first()", "First value of the enum.", "6.19.5"};
+        static constexpr SystemTaskDoc last{"function E enum.last()", "Last value of the enum.", "6.19.5"};
+        static constexpr SystemTaskDoc next{"function E enum.next(int unsigned N = 1)", "Advance by N enum values, wrapping around.", "6.19.5"};
+        static constexpr SystemTaskDoc prev{"function E enum.prev(int unsigned N = 1)", "Go back by N enum values, wrapping around.", "6.19.5"};
+        static constexpr SystemTaskDoc num{"function int enum.num()", "Number of values in the enum.", "6.19.5"};
+        switch (name) {
+            case KSN::First: return &first;
+            case KSN::Last: return &last;
+            case KSN::Next: return &next;
+            case KSN::Prev: return &prev;
+            case KSN::Num: return &num;
+            default: break;
+        }
+    }
+    if (name == KSN::Triggered) {
+        static constexpr SystemTaskDoc event{"bit event.triggered", "True for the rest of the time step after the event triggers.", "15.5.3"};
+        static constexpr SystemTaskDoc sequence{"bit sequence.triggered", "True when the sequence reaches an end point in the current time step.", "16.13"};
+        return receiverKind == Kind::EventType ? &event : &sequence;
+    }
+    if (name == KSN::Index && receiverKind == Kind::Iterator) {
+        static constexpr SystemTaskDoc index{"function index_type item.index([int dimension])", "Returns the index of the current array iterator element.", "7.12"};
+        return &index;
+    }
+    if (name == KSN::Delete && receiverKind == Kind::DynamicArrayType) {
+        static constexpr SystemTaskDoc clear{"function void array.delete()", "Empties the dynamic array.", "7.5.3"};
+        return &clear;
+    }
+    return getSystemTaskDoc(name);
+}
+
 std::span<const SystemTaskDoc> getSystemTaskDocs() {
     return DOCS;
 }

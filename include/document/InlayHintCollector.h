@@ -57,8 +57,9 @@ private:
     void handle(const slang::syntax::HierarchyInstantiationSyntax& syntax);
     void handle(const slang::syntax::ParameterDeclarationSyntax& syntax);
 
-    /// Handle function calls- will show argument names for calls with more than one arg
-    void handle(const slang::syntax::InvocationExpressionSyntax& syntax);
+    void handle(const slang::syntax::ArgumentListSyntax& syntax);
+    void handle(const slang::syntax::SystemTimingCheckSyntax& syntax);
+    void addArgumentHint(const slang::syntax::SyntaxNode& argument, std::string_view name);
 
     /// Handle macro usages- will show argument names for calls with more than one arg
     void handle(const slang::syntax::MacroUsageSyntax& syntax);

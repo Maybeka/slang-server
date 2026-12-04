@@ -1540,17 +1540,17 @@ class C3;
           ^^^ Refs[1]
                ^^^^^ Refs[1]
                       ^^^^ Refs[1]
-                            ^^^^^ Refs[1]
+                            ^^^^^ Refs[2]
 
     bit [3:0] pixel_adr, pixel_offset, pixel_hue;
-              ^^^^^^^^^ Refs[1]
+              ^^^^^^^^^ Refs[2]
                          ^^^^^^^^^^^^ Refs[2]
                                        ^^^^^^^^^ Refs[2]
 
     logic clk, x, y, c;
           ^^^ Refs[3]
-               ^ Refs[2]
-                  ^ Refs[1]
+               ^ Refs[3]
+                  ^ Refs[2]
                      ^ Refs[2]
 
 
@@ -1570,11 +1570,11 @@ class C3;
         AxC: cross color, pixel_adr;
         ^^^ Refs[1]
                    ^^^^^ Refs[2]
-                          ^^^^^^^^^ Refs[1]
+                          ^^^^^^^^^ Refs[2]
 
         all: cross color, Hue, Offset;
         ^^^ Refs[1]
-                   ^^^^^ Refs[2]
+                   ^^^^^ Refs[1]
                           ^^^ Refs[2]
                                ^^^^^^ Refs[2]
 
@@ -1587,7 +1587,7 @@ class C3;
 
         e: coverpoint x iff (clk) {
         ^ Refs[4]
-                      ^ Refs[2]
+                      ^ Refs[3]
                              ^^^ Refs[3]
 
             option.weight = 2;
@@ -1625,7 +1625,7 @@ class C3;
 
         cross e, y {
               ^ Refs[4]
-                 ^ Refs[3]
+                 ^ Refs[2]
 
             option.weight = c;
                             ^ Refs[2]
@@ -1637,15 +1637,15 @@ class C3;
                         ^^^^^^ Refs[1]
                                           ^ Refs[4]
                                             ^ Refs[2]
-                                                          ^ Refs[3]
+                                                          ^ Refs[2]
                                                                                   ^ Refs[4]
 
         }
 
         b: cross y, x;
         ^ Refs[1]
-                 ^ Refs[3]
-                    ^ Refs[1]
+                 ^ Refs[2]
+                    ^ Refs[3]
 
     endgroup
 

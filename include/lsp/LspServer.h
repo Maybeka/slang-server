@@ -370,7 +370,7 @@ protected:
             rfl::Variant<Definition, std::vector<DefinitionLink>, std::monostate>,
             &Impl::getDocTypeDefinition>("textDocument/typeDefinition");
     };
-    virtual std::optional<SignatureHelp> getDocSignatureHelp(const SignatureHelpParams&) {
+    virtual std::optional<SignatureHelp> getDocSignatureHelp(const SignatureHelpParams&, RequestContext = {}) {
         return std::optional<SignatureHelp>{};
     }
 

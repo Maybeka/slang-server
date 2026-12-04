@@ -238,6 +238,10 @@ struct DefinitionInfo {
     /// Render the hover markup for this definition.
     lsp::MarkupContent getHover(slang::BufferID docBuffer, const Config::HoverConfig& hovers) const;
 
+    std::optional<lsp::SignatureHelp> getSignatureHelp(size_t activeArgument,
+                                                     std::string_view namedArgument,
+                                                     bool closedEmpty) const;
+
     /// Resolve and deduplicate goto-definition links for every target and declaration site.
     std::vector<lsp::LocationLink> getDefinitionLspLinks() const;
 
