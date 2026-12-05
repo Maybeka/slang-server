@@ -671,8 +671,9 @@ endmodule
 
     auto content = rfl::get<lsp::MarkupContent>(hover->contents);
     CAPTURE(content.value);
-    CHECK(content.value.find("**TypeAlias** `T`") != std::string::npos);
+    CHECK(content.value.find("**TypeParameter** `T`") != std::string::npos);
     CHECK(content.value.find("Value: `byte`") != std::string::npos);
+    CHECK(content.value.find("Resolved Width: `8`") != std::string::npos);
 }
 
 TEST_CASE("HoverAndGotoImplicitPortShowBothSides") {

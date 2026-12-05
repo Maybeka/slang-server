@@ -8,6 +8,7 @@
 #include "util/SyntaxSourceLease.h"
 #include "util/UvmPhaseTrace.h"
 #include <algorithm>
+#include <iterator>
 #include <ranges>
 #include <set>
 #include <unordered_set>
@@ -766,6 +767,146 @@ std::shared_ptr<ServerDriver::ConfiguredSourceIndex> ServerDriver::getConfigured
         m_configuredSourceIndex = std::move(candidate);
     }
     return m_configuredSourceIndex;
+}
+
+std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getMacroTraceContext(
+    const ShallowAnalysis& analysis, const lsp::RequestContext& ctx) {
+    PackageIncludeContext current{analysis.getSyntaxTree(), analysis.getBuffer()};
+    if (m_configuredUnits.empty() || (comp && !m_designUsesConfiguredUnits))
+        return current;
+
+    refreshConfiguredUnits(ctx);
+    if (m_nativeInputsFailed)
+        return {};
+    const auto index = getConfiguredSourceIndex(ctx);
+    auto entries = index->byPath.find(sm.getFullPath(current.buffer));
+    if (entries == index->byPath.end())
+        return current;
+
+    std::optional<PackageIncludeContext> only;
+    bool ambiguous = false;
+    for (const auto& entry : entries->second) {
+        ctx.checkpoint("during nested macro source occurrence lookup");
+        const auto& tree = index->trees[entry.unit];
+        for (auto buffers : {std::span<const BufferID>(entry.sources),
+                             std::span<const BufferID>(entry.includes)}) {
+            for (auto id : buffers) {
+                if (tree == current.tree && id == current.buffer)
+                    return current;
+                if (!only)
+                    only = PackageIncludeContext{tree, id};
+                else if (only->tree != tree || only->buffer != id)
+                    ambiguous = true;
+            }
+        }
+    }
+    if (ambiguous || !only || sm.getSourceText(only->buffer) != sm.getSourceText(current.buffer))
+        return {};
+    return only;
+}
+
+bool ServerDriver::addCompilationUnitReferences(std::vector<lsp::Location>& references,
+                                               const ShallowAnalysis& analysis,
+                                               const ast::Scope& unit,
+                                               SourceLocation declaration,
+                                               std::string_view name,
+                                               bool forRename,
+                                               const lsp::RequestContext& ctx) {
+    auto isOwningTree = [&](const std::shared_ptr<syntax::SyntaxTree>& tree) {
+        const auto* root = &tree->root();
+        while (root->parent)
+            root = root->parent;
+        return root == unit.asSymbol().getSyntax();
+    };
+    const auto trees = unit.getCompilation().getSyntaxTrees();
+    auto owning = std::ranges::find_if(trees, isOwningTree);
+    auto tree = owning == trees.end() ? nullptr : *owning;
+
+    std::shared_ptr<ConfiguredSourceIndex> index;
+    if (!m_configuredUnits.empty() && (!comp || m_designUsesConfiguredUnits)) {
+        refreshConfiguredUnits(ctx);
+        if (m_nativeInputsFailed)
+            return false;
+        index = getConfiguredSourceIndex(ctx);
+        const auto buffer = sm.getFullyExpandedLoc(declaration).buffer();
+        if (auto candidates = index->byPath.find(sm.getFullPath(buffer));
+            candidates != index->byPath.end()) {
+            auto exact = std::ranges::find_if(candidates->second, [&](const auto& entry) {
+                return isOwningTree(index->trees[entry.unit]);
+            });
+            if (exact != candidates->second.end())
+                tree = index->trees[exact->unit];
+            else if (candidates->second.size() == 1)
+                tree = index->trees[candidates->second.front().unit];
+            else
+                return false;
+        }
+    }
+    if (!hasValidBuffers(sm, tree))
+        return false;
+
+    std::shared_ptr<ShallowCompilation> owner;
+    if (analysis.getSyntaxTree() == tree)
+        owner = analysis.getShallowCompilation();
+
+    // Index only buffers in this unit that actually spell the requested name. The local
+    // collector considers physical tokens, so expansion-only names need no extra scan here.
+    std::vector<lsp::Location> matches;
+    auto collect = [&](const ShallowAnalysis& source) {
+        const auto first = matches.size();
+        source.addLocalReferences(matches, declaration, name, ctx);
+        if (!forRename || !index || first == matches.size())
+            return true;
+
+        // Editing a header shared by distinct units can affect a different same-name
+        // declaration. An exact reference in this unit is insufficient to edit that file.
+        const auto occurrences = index->byPath.find(sm.getFullPath(source.getBuffer()));
+        return occurrences == index->byPath.end() || occurrences->second.size() == 1;
+    };
+    for (auto buffer : tree->getSourceBufferIds()) {
+        ctx.checkpoint("during compilation-unit reference collection");
+        if (sm.getSourceText(buffer).find(name) == std::string_view::npos)
+            continue;
+        if (analysis.getSyntaxTree() == tree && analysis.getBuffer() == buffer) {
+            if (!collect(analysis))
+                return false;
+            continue;
+        }
+        if (auto document = docs.find(URI::fromFile(sm.getFullPath(buffer)));
+            document != docs.end() && document->second->getCachedAnalysisTree() == tree) {
+            auto other = document->second->getAnalysis(ctx);
+            if (other->getSyntaxTree() == tree && other->getBuffer() == buffer) {
+                if (!collect(*other))
+                    return false;
+                continue;
+            }
+        }
+        if (!owner) {
+            auto root = URI::fromFile(sm.getFullPath(tree->getSourceBufferIds().front()));
+            if (auto document = tryGetDocument(root)) {
+                auto rootAnalysis = document->getAnalysis(ctx);
+                if (rootAnalysis->getSyntaxTree() == tree)
+                    owner = rootAnalysis->getShallowCompilation();
+            }
+            if (!owner) {
+                owner = std::make_shared<ShallowCompilation>(sm, tree, tree->options(),
+                    getDependentTrees(tree, &root, ctx), comp.get(), ctx);
+            }
+        }
+        ShallowAnalysis other(buffer, owner, ctx);
+        if (!collect(other))
+            return false;
+    }
+    if (!hasValidBuffers(sm, tree))
+        return false;
+    const auto key = [](const lsp::Location& match) {
+        return std::pair{match.uri.getPath(), match.range};
+    };
+    std::ranges::sort(matches, {}, key);
+    auto duplicates = std::ranges::unique(matches, {}, key);
+    references.insert(references.end(), std::make_move_iterator(matches.begin()),
+                      std::make_move_iterator(duplicates.begin()));
+    return true;
 }
 
 std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncludeContext(

@@ -30,6 +30,8 @@ namespace server {
 
 struct SystemTaskDoc;
 
+std::string formatAssertionFormal(const slang::ast::AssertionPortSymbol& formal);
+
 namespace markup {
 class Document;
 class Paragraph;
@@ -115,10 +117,12 @@ struct DefinitionInfo {
         slang::parsing::Token nameToken;
         // For command-line defines: the config/build file that defined this directive.
         std::string defineSourceFile;
+        slang::SourceRange definitionRange = slang::SourceRange::NoLocation;
 
         bool operator==(const CommandLineDefineTarget& other) const {
             return nameToken.location() == other.nameToken.location() &&
-                   defineSourceFile == other.defineSourceFile;
+                   defineSourceFile == other.defineSourceFile &&
+                   definitionRange == other.definitionRange;
         }
     };
 
@@ -163,12 +167,19 @@ struct DefinitionInfo {
         slang::parsing::Token token;
         const SystemTaskDoc* doc;
         Kind kind;
+        std::optional<lsp::SignatureInformation> boundSignature;
+        slang::parsing::Token declaration;
 
         const slang::parsing::Token& nameToken() const { return token; }
 
         bool operator==(const SystemSubroutineTarget& other) const {
+            auto signature = [](const auto& target) -> std::string_view {
+                return target.boundSignature ? std::string_view(target.boundSignature->label)
+                                              : std::string_view{};
+            };
             return token.location() == other.token.location() && doc == other.doc &&
-                   kind == other.kind;
+                   kind == other.kind && signature(*this) == signature(other) &&
+                   declaration.location() == other.declaration.location();
         }
 
         markup::Document getHover(const slang::SourceManager& sm, slang::BufferID docBuffer,
@@ -192,8 +203,53 @@ struct DefinitionInfo {
         std::vector<lsp::LocationLink> getDefinition(const slang::SourceManager& sm) const;
     };
 
+    /// A nested expansion definition captured from a private replay. Only editor coordinates
+    /// and source text escape that replay's source manager and syntax arena.
+    struct NestedMacroTarget {
+        slang::parsing::Token reference;
+        lsp::LocationLink definition;
+        std::string text;
+
+        const slang::parsing::Token& nameToken() const { return reference; }
+        bool operator==(const NestedMacroTarget& other) const {
+            return reference == other.reference && text == other.text &&
+                   definition.targetUri == other.definition.targetUri &&
+                   definition.targetRange == other.definition.targetRange &&
+                   definition.targetSelectionRange == other.definition.targetSelectionRange &&
+                   definition.originSelectionRange == other.definition.originSelectionRange;
+        }
+        markup::Document getHover(const slang::SourceManager&, slang::BufferID,
+                                  const Config::HoverConfig&) const;
+        std::vector<lsp::LocationLink> getDefinition(const slang::SourceManager&) const {
+            return {definition};
+        }
+    };
+
+    struct LibraryTarget {
+        SyntaxTarget declaration;
+
+        const slang::parsing::Token& nameToken() const { return declaration.nameToken; }
+        bool operator==(const LibraryTarget&) const = default;
+
+        markup::Document getHover(const slang::SourceManager& sm, slang::BufferID docBuffer,
+                                  const Config::HoverConfig& hovers) const;
+        std::vector<lsp::LocationLink> getDefinition(const slang::SourceManager& sm) const;
+    };
+
+    struct MacroFormalTarget {
+        SyntaxTarget declaration;
+
+        const slang::parsing::Token& nameToken() const { return declaration.nameToken; }
+        bool operator==(const MacroFormalTarget&) const = default;
+
+        markup::Document getHover(const slang::SourceManager& sm, slang::BufferID docBuffer,
+                                  const Config::HoverConfig& hovers) const;
+        std::vector<lsp::LocationLink> getDefinition(const slang::SourceManager& sm) const;
+    };
+
     using Target = std::variant<SymbolTarget, PortConnectionTarget, MacroTarget,
-                                SystemSubroutineTarget, IncludeTarget>;
+                                SystemSubroutineTarget, IncludeTarget, LibraryTarget,
+                                NestedMacroTarget, MacroFormalTarget>;
 
     // The things this token resolves to, in semantic / elaboration order.
     std::vector<Target> targets;

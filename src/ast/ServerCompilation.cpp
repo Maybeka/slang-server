@@ -30,6 +30,7 @@
 #include "slang/ast/Compilation.h"
 #include "slang/ast/RetiredScopeNameStorage.h"
 #include "slang/ast/symbols/PortSymbols.h"
+#include "slang/parsing/LexerFacts.h"
 #include "slang/syntax/AllSyntax.h"
 #include "slang/text/SourceManager.h"
 #include "slang/util/ScopeGuard.h"
@@ -180,17 +181,30 @@ void setActiveGenerateScopes(
     }
 }
 
+slang::ast::LookupResult lookupHierarchyPath(slang::ast::Compilation& compilation,
+                                             std::string_view path) {
+    slang::ast::LookupResult result;
+    if (path.empty())
+        return result;
+
+    slang::Diagnostics diagnostics;
+    const auto& name = compilation.tryParseName(path, diagnostics);
+    if (!diagnostics.empty())
+        return result;
+
+    slang::ast::ASTContext context(compilation.getRoot(), ast::LookupLocation::max);
+    slang::ast::Lookup::name(name, context, ast::LookupFlags::AllowUnnamedGenerate, result);
+    // An unqualified package name is not found by ordinary scoped lookup.
+    if (!result.found && name.kind == syntax::SyntaxKind::IdentifierName) {
+        const auto identifier = name.as<syntax::IdentifierNameSyntax>().identifier;
+        result.found = compilation.getPackage(identifier.valueText());
+    }
+    return result;
+}
+
 const slang::ast::Symbol* lookupHierSymbol(slang::ast::Compilation& compilation,
                                            std::string_view path) {
-    if (path.empty()) {
-        return nullptr;
-    }
-
-    slang::ast::LookupResult result;
-    slang::ast::ASTContext context(compilation.getRoot(), ast::LookupLocation::max);
-    slang::ast::Lookup::name(compilation.parseName(path), context,
-                             ast::LookupFlags::AllowUnnamedGenerate, result);
-    return result.found;
+    return lookupHierarchyPath(compilation, path).found;
 }
 
 const ast::InstanceSymbol* lookupIndexedInstance(ast::Compilation& compilation,
@@ -459,11 +473,7 @@ std::vector<hier::HierItem_t> getChildrenForScopeSymbol(const slang::ast::Symbol
 // trailing segment doesn't exist (e.g. "top.foo[0].missing" yields [top, foo, foo[0]]).
 std::vector<const slang::ast::Symbol*> lookupScopeChain(slang::ast::Compilation& compilation,
                                                         std::string_view hierPath) {
-    slang::ast::LookupResult lookup;
-    slang::ast::ASTContext context(compilation.getRoot(), ast::LookupLocation::max);
-    slang::ast::Lookup::name(compilation.parseName(hierPath), context,
-                             ast::LookupFlags::AllowUnnamedGenerate, lookup);
-
+    auto lookup = lookupHierarchyPath(compilation, hierPath);
     std::vector<const slang::ast::Symbol*> chain;
     auto push = [&](const slang::ast::Symbol* sym) {
         if (!sym || !isHierarchicalScope(*sym)) {
@@ -506,10 +516,6 @@ std::optional<std::vector<hier::HierItem_t>> tryGetScopeChildren(
         }
         ERROR("Unknown symbol kind for getScope: {}", toString(sym->kind));
         return std::nullopt;
-    }
-
-    if (auto* pkg = compilation.getPackage(hierPath)) {
-        return hier::getScopeChildren(*pkg, sourceManager, ctx);
     }
 
     ERROR("Failed to find symbol at path {}", hierPath);
@@ -624,10 +630,7 @@ ServerCompilation::ServerCompilation(std::vector<std::shared_ptr<SlangDoc>> docu
     m_disposableRoot(disposableRoot), m_top(std::move(top)), m_sourceManager(sourceManager),
     m_client(client) {
 
-    m_documents.reserve(documents.size());
-    for (auto& doc : documents) {
-        m_documents.emplace(doc->getPath(), std::move(doc));
-    }
+    invalidateDocuments(documents);
 
     if (m_top) {
         m_options.insertOrGet<slang::ast::CompilationOptions>().topModules = {*m_top};
@@ -657,7 +660,7 @@ ServerCompilation::ServerCompilation(std::vector<std::shared_ptr<SlangDoc>> docu
 void ServerCompilation::collectModuleDocTrees(
     const lsp::RequestContext& ctx, std::vector<std::shared_ptr<syntax::SyntaxTree>>& trees,
     std::span<const std::shared_ptr<syntax::SyntaxTree>> discovered) {
-    for (const auto& [_, doc] : m_documents) {
+    for (const auto& doc : m_documents) {
         ctx.checkpoint("during full-model module indexing");
         ctx.checkpoint("during full-model syntax discovery");
         trees.push_back(discovered.empty() ? doc->getSyntaxTree(ctx) : discovered[trees.size()]);
@@ -669,7 +672,7 @@ ServerCompilation::ModuleDocIndex ServerCompilation::buildModuleDocIndex(
     SLANG_ASSERT(trees.size() >= m_documents.size());
     ModuleDocIndex modules;
     auto tree = trees.begin();
-    for (const auto& [_, doc] : m_documents) {
+    for (const auto& doc : m_documents) {
         ctx.throwIfCancelled("during shallow hierarchy owner indexing");
         const auto& input = *tree++;
         if (input)
@@ -814,7 +817,7 @@ ServerCompilation::CurrentSyntaxInputs ServerCompilation::getCurrentSyntaxTrees(
             return {std::move(trees), true};
     std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
     trees.reserve(m_documents.size());
-    for (const auto& [_, doc] : m_documents) {
+    for (const auto& doc : m_documents) {
         ctx.checkpoint("during full-design syntax discovery");
         trees.push_back(doc->getSyntaxTree(ctx));
     }
@@ -873,11 +876,10 @@ void ServerCompilation::refreshImpl(
         if (trees.size() != m_documents.size())
             return false;
         auto tree = trees.begin();
-        return std::ranges::all_of(m_documents, [&](const auto& entry) {
+        return std::ranges::all_of(m_documents, [&](const auto& doc) {
             const auto& input = *tree++;
-            return (!requireNativeUnits || entry.second->isNativeCompilationUnit()) &&
-                   entry.second->getCachedSyntaxTree() == input &&
-                   hasValidBuffers(m_sourceManager, input);
+            return (!requireNativeUnits || doc->isNativeCompilationUnit()) &&
+                   doc->getCachedSyntaxTree() == input && hasValidBuffers(m_sourceManager, input);
         });
     };
     // Hierarchy and diagnostic routing can hand off the graph they already
@@ -887,8 +889,8 @@ void ServerCompilation::refreshImpl(
     const auto synchronized = reusedSynchronization ? std::optional{true}
                                                      : synchronizeNativeCompilationUnits(ctx);
     const bool nativeInputs = !m_documents.empty() &&
-                              std::ranges::all_of(m_documents, [](const auto& entry) {
-                                  return entry.second->isNativeCompilationUnit();
+                              std::ranges::all_of(m_documents, [](const auto& doc) {
+                                  return doc->isNativeCompilationUnit();
                               });
     indexedTrees.reserve(m_documents.size());
     if (!nativeInputs ||
@@ -938,15 +940,17 @@ void ServerCompilation::refreshImpl(
                        !std::ranges::equal(indexedTrees, nativePlan->getSyntaxTrees()))) {
         nativePlan.reset();
     }
-    auto analysis =
-        currentIndexedTrees
-            ? std::make_shared<ServerCompilationAnalysis>(m_options, std::move(indexedTrees),
-                                                          m_sourceManager, ctx, m_disposableRoot,
-                                                          m_sourceOwner, postponeInstanceIndex || deferIndex,
-                                                          std::move(nativePlan))
-            : std::make_shared<ServerCompilationAnalysis>(m_documents, m_options, m_sourceManager,
-                                                          ctx, m_disposableRoot, m_sourceOwner,
-                                                          postponeInstanceIndex || deferIndex);
+    if (!currentIndexedTrees) {
+        indexedTrees.clear();
+        for (const auto& doc : m_documents) {
+            ctx.checkpoint("during full-model syntax discovery");
+            indexedTrees.push_back(doc->getSyntaxTree(ctx));
+        }
+        syntaxPhases.mark("model-syntax-discovery");
+    }
+    auto analysis = std::make_shared<ServerCompilationAnalysis>(
+        m_options, std::move(indexedTrees), m_sourceManager, ctx, m_disposableRoot,
+        m_sourceOwner, postponeInstanceIndex || deferIndex, std::move(nativePlan));
     analysis->m_instanceIndexDeferred = deferIndex;
     if (completeDiagnostics)
         analysis->prepareDisposableDiagnostics(ctx);
@@ -1058,7 +1062,7 @@ std::optional<FrozenInstanceCache::Certificate> ServerCompilation::certifyFrozen
     // declines. The model verifies the identities and buffers before binding.
     discovered.reserve(m_documents.size());
     bool syntaxUnchanged = true;
-    for (const auto& [_, document] : m_documents) {
+    for (const auto& document : m_documents) {
         const auto previous = document->getCachedSyntaxTree();
         auto tree = document->getSyntaxTree(ctx);
         syntaxUnchanged &= document->isNativeCompilationUnit() && previous == tree;
@@ -1074,11 +1078,7 @@ bool ServerCompilation::matchesCurrentInputSyntax(
 
 bool ServerCompilation::matchesDocuments(
     std::span<const std::shared_ptr<SlangDoc>> documents) const {
-    return documents.size() == m_documents.size() &&
-           std::ranges::all_of(documents, [&](const auto& document) {
-               const auto found = m_documents.find(std::string(document->getPath()));
-               return found != m_documents.end() && found->second == document;
-           });
+    return std::ranges::equal(documents, m_documents);
 }
 
 std::optional<bool> ServerCompilation::synchronizeNativeCompilationUnits(
@@ -1087,7 +1087,7 @@ std::optional<bool> ServerCompilation::synchronizeNativeCompilationUnits(
         return std::nullopt;
     bool cachedTreesValidated = false;
     auto units =
-        m_documents.begin()->second->getNativeDesignCompilationUnits(ctx, cachedTreesValidated);
+        m_documents.front()->getNativeDesignCompilationUnits(ctx, cachedTreesValidated);
     if (!units)
         return std::nullopt;
     if (!matchesDocuments(*units))
@@ -1099,7 +1099,7 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerCompilation::collectCurre
     const lsp::RequestContext& ctx, bool cachedTreesValidated) const {
     std::vector<std::shared_ptr<syntax::SyntaxTree>> trees;
     trees.reserve(m_documents.size());
-    for (const auto& [_, doc] : m_documents) {
+    for (const auto& doc : m_documents) {
         // Do not run a callback between admission and collecting its exact trees.
         if (cachedTreesValidated)
             ctx.throwIfCancelled("during validated full-design syntax collection");
@@ -1141,9 +1141,16 @@ void ServerCompilation::refreshDocuments(const std::vector<std::shared_ptr<Slang
 void ServerCompilation::invalidateDocuments(
     const std::vector<std::shared_ptr<SlangDoc>>& documents) {
     m_dirty = true;
-    m_documents.clear();
-    for (const auto& document : documents)
-        m_documents.emplace(document->getPath(), document);
+    std::vector<std::shared_ptr<SlangDoc>> ordered;
+    std::unordered_map<std::string, size_t> indices;
+    ordered.reserve(documents.size());
+    indices.reserve(documents.size());
+    for (const auto& document : documents) {
+        if (indices.emplace(document->getPath(), ordered.size()).second)
+            ordered.push_back(document);
+    }
+    m_documents = std::move(ordered);
+    m_documentIndices = std::move(indices);
 }
 
 bool ServerCompilation::containsCurrentSource(const std::filesystem::path& path) const {
@@ -1665,25 +1672,26 @@ hier::HierarchySearchResult ServerCompilation::searchHierarchy(const std::string
         std::vector<hier::HierarchySearchItem> prepared;
         auto roots = tryGetScopeChildren(compilation, m_sourceManager, std::string_view{}, ctx);
         auto collect = [&](auto&& self, const std::vector<hier::HierItem_t>& items,
-                           std::string_view parentPath, bool concatenateNames,
-                           std::string_view containerName) -> void {
+                           std::string_view parentPath, std::string_view parentLabel,
+                           bool concatenateNames, std::string_view containerName) -> void {
             for (const auto& item : items) {
                 ctx.checkpoint("during hierarchy search index");
                 rfl::visit(
                     [&](const auto& entry) {
                         using Entry = std::decay_t<decltype(entry)>;
-                        std::string path;
-                        if (parentPath.empty()) {
-                            path = entry.instName;
-                        }
-                        else {
-                            path = fmt::format("{}{}{}", parentPath, concatenateNames ? "" : ".",
-                                               entry.instName);
-                        }
+                        std::string path(parentPath);
+                        if (!path.empty() && !concatenateNames)
+                            path += '.';
+                        if (!concatenateNames && parsing::LexerFacts::needsIdentifierEscape(
+                                                     entry.instName,
+                                                     parsing::KeywordVersion::v1800_2023))
+                            path += fmt::format("\\{} ", entry.instName);
+                        else
+                            path += entry.instName;
 
-                        auto labelStart = path.rfind('.');
-                        auto label = labelStart == std::string::npos ? path
-                                                                     : path.substr(labelStart + 1);
+                        const auto label = concatenateNames
+                                               ? fmt::format("{}{}", parentLabel, entry.instName)
+                                               : entry.instName;
                         std::optional<std::string> description;
                         if constexpr (std::is_same_v<Entry, hier::Var>) {
                             description = entry.type;
@@ -1698,7 +1706,7 @@ hier::HierarchySearchResult ServerCompilation::searchHierarchy(const std::string
                         }
 
                         prepared.push_back({
-                            .name = std::move(label),
+                            .name = label,
                             .path = path,
                             .kind = entry.kind,
                             .description = std::move(description),
@@ -1721,21 +1729,21 @@ hier::HierarchySearchResult ServerCompilation::searchHierarchy(const std::string
                                 }
                                 childContainerName += entry.instName;
                             }
-                            self(self, entry.children, path,
+                            self(self, entry.children, path, label,
                                  entry.kind == hier::SlangKind::ScopeArray ||
                                      entry.kind == hier::SlangKind::InterfacePortArray,
                                  childContainerName);
                         }
                         else if constexpr (std::is_same_v<Entry, hier::Instance>) {
                             if (!entry.children.empty()) {
-                                self(self, entry.children, path,
+                                self(self, entry.children, path, label,
                                      entry.kind == hier::SlangKind::InstanceArray, entry.declName);
                             }
                             else if (entry.hasChildren) {
                                 if (auto* symbol = lookupHierSymbol(compilation, path)) {
                                     auto children = getChildrenForScopeSymbol(*symbol,
                                                                               m_sourceManager, ctx);
-                                    self(self, children, path, false, entry.declName);
+                                    self(self, children, path, label, false, entry.declName);
                                 }
                             }
                         }
@@ -1744,7 +1752,7 @@ hier::HierarchySearchResult ServerCompilation::searchHierarchy(const std::string
             }
         };
         if (roots)
-            collect(collect, *roots, std::string_view{}, false, std::string_view{});
+            collect(collect, *roots, {}, {}, false, {});
         ctx.checkpoint("before hierarchy search index commit");
         m_hierarchySearchItems = std::move(prepared);
         m_hierarchySearchIndexed = true;
@@ -1814,13 +1822,6 @@ std::optional<lsp::Location> ServerCompilation::getHierLocation(const std::strin
     auto& comp = m_analysis->compilation;
     const slang::ast::Symbol* sym = lookupHierSymbol(comp, hierPath);
 
-    // Fallback: package names don't show up via Lookup::name.
-    if (!sym) {
-        if (auto* pkg = comp.getPackage(hierPath)) {
-            sym = &pkg->asSymbol();
-        }
-    }
-
     // A source can be open outside the configured full design. If it does not
     // resolve in the refreshed compilation, split the path at
     // the deepest dot-segment that still resolves to an instance and look up the
@@ -1847,12 +1848,12 @@ std::optional<lsp::Location> ServerCompilation::getHierLocation(const std::strin
             //   "<moduleName>.<remainder>"
             std::string remainder = hierPath.substr(dot + 1);
             auto modulePath = fmt::format("{}.{}", freshDef->name, remainder);
-            auto it = m_documents.find(
+            auto it = m_documentIndices.find(
                 m_sourceManager.getFullPath(freshDef->location.buffer()).string());
-            if (it == m_documents.end()) {
+            if (it == m_documentIndices.end()) {
                 break;
             }
-            auto& shallowComp = *it->second->getAnalysis(ctx)->getCompilation();
+            auto& shallowComp = *m_documents[it->second]->getAnalysis(ctx)->getCompilation();
             sym = lookupHierSymbol(shallowComp, modulePath);
             break;
         }
@@ -1904,12 +1905,12 @@ std::vector<std::string> ServerCompilation::getInstances(
     const lsp::TextDocumentPositionParams& params, const lsp::RequestContext& ctx) {
     ensureCurrent(ctx);
     auto path = std::string(params.textDocument.uri.getPath());
-    auto it = m_documents.find(path);
-    if (it == m_documents.end()) {
+    auto it = m_documentIndices.find(path);
+    if (it == m_documentIndices.end()) {
         ERROR("Unknown doc: {}", path);
         return {};
     }
-    auto& doc = it->second;
+    auto& doc = m_documents[it->second];
     auto location = toSourceLocation(doc->getBuffer(), params.position, m_sourceManager);
     if (location) {
         inst::InstanceVisitor visitor(*location, ctx);

@@ -14,6 +14,10 @@ The `flags` field has special merging behavior. Workspace flags override user fl
 
 The server watches these config files, .f files that are passed in via flags and `.f` build files for changes, automatically reloading when they are saved.
 
+The default language version is IEEE 1800-2017. To use IEEE 1800-2023, add
+`--std 1800-2023` to the workspace's `flags`. The current compiler also accepts
+`--std latest` for IEEE 1800-2023.
+
 ## Auto-configure
 
 Run **slang: Auto-configure** in VS Code to discover index and include directories and save them in `.slang/server.json`. Neovim and other LSP clients can invoke `slang.autoConfigure` through `workspace/executeCommand` with no arguments; no custom client handler is needed.

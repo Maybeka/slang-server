@@ -955,7 +955,7 @@ protected:
     ///
     /// @since 3.16.0
     virtual std::optional<std::vector<CallHierarchyOutgoingCall>> getCallHierarchyOutgoingCalls(
-        const CallHierarchyOutgoingCallsParams&) {
+        const CallHierarchyOutgoingCallsParams&, RequestContext = {}) {
         return std::optional<std::vector<CallHierarchyOutgoingCall>>{};
     }
 

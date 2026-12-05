@@ -46,8 +46,10 @@
 #include <utility>
 
 #include "slang/ast/Compilation.h"
+#include "slang/ast/ASTVisitor.h"
 #include "slang/ast/Symbol.h"
 #include "slang/ast/SystemSubroutine.h"
+#include "slang/ast/symbols/ClassSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/CoverSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
@@ -68,6 +70,7 @@
 #include "slang/syntax/AllSyntax.h"
 #include "slang/syntax/SyntaxTree.h"
 #include "slang/syntax/SyntaxVisitor.h"
+#include "slang/text/CharInfo.h"
 #include "slang/text/SourceLocation.h"
 #include "slang/text/SourceManager.h"
 
@@ -432,15 +435,6 @@ bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfile
         return false;
     }
 
-    // Build macro name -> source file map from the driver's per-file define lists
-    for (auto& [path, meta] : driver.getCommandFileMetadata()) {
-        for (auto& define : meta.defines) {
-            auto eqPos = define.find('=');
-            auto macroName = eqPos != std::string::npos ? define.substr(0, eqPos) : define;
-            m_defineSources[macroName] = path;
-        }
-    }
-
     // Configure diagnostic engine. The LSP server reports warnings as editor
     // diagnostics by default; user-provided -Wno-* mappings still suppress
     // specific warnings via the severity table populated by processOptions().
@@ -475,12 +469,14 @@ bool ServerDriver::parseAndLoadSources(const std::vector<std::string>& buildfile
         auto fingerprint = [](const Bag& bag) {
             // Precompiled syntax is checked by configureUvmLibrary's preparse
             // key. It is a live owner, not a serializable compiler option.
-            const Bag values{bag.getOrDefault<parsing::LexerOptions>(),
+            Bag values{bag.getOrDefault<parsing::LexerOptions>(),
                              bag.getOrDefault<parsing::PreprocessorOptions>(),
                              bag.getOrDefault<parsing::ParserOptions>(),
                              bag.getOrDefault<ast::CompilationOptions>(),
                              bag.getOrDefault<driver::SourceOptions>(),
                              bag.getOrDefault<analysis::AnalysisOptions>()};
+            if (const auto* registry = bag.get<ast::ConfiguredSystemSubroutines>())
+                values.set(*registry);
             // Scheduling does not alter compiler semantics or fixed-library inputs.
             // Account for this known server-only option; unknown options still fail closed.
             if (bag.size() != values.size() + (bag.get<syntax::PrecompiledUvmSyntax>() ? 1 : 0) +
@@ -1506,10 +1502,11 @@ std::unique_ptr<ServerDriver> ServerDriver::createFromFileLists(
     if (!newDriver)
         return nullptr;
 
-    std::vector<std::shared_ptr<SlangDoc>> buildDocuments;
-    buildDocuments.reserve(newDriver->docs.size());
-    for (const auto& entry : newDriver->docs) {
-        buildDocuments.push_back(entry.second);
+    auto buildDocuments = newDriver->m_configuredUnits;
+    if (buildDocuments.empty()) {
+        buildDocuments.reserve(newDriver->docs.size());
+        for (const auto& entry : newDriver->docs)
+            buildDocuments.push_back(entry.second);
     }
 
     if (buildDocuments.empty()) {
@@ -2629,6 +2626,76 @@ std::shared_ptr<syntax::SyntaxTree> ServerDriver::parseShallowTree(SourceBuffer 
     return tree;
 }
 
+namespace {
+using SymbolNamespace = Indexer::SymbolNamespace;
+
+struct DependencyNames {
+    struct Declaration {
+        bool package = false;
+        bool designUnit = false;
+        bool classType = false;
+    };
+    flat_hash_map<std::string_view, Declaration> names;
+
+    void addDeclarations(const parsing::ParserMetadata& metadata) {
+        for (const auto& [declaration, _] : metadata.nodeMeta) {
+            auto name = declaration->header->name.valueText();
+            if (name.empty() || (declaration->parent &&
+                                 declaration->parent->kind != syntax::SyntaxKind::CompilationUnit))
+                continue;
+            add(name, declaration->kind == syntax::SyntaxKind::PackageDeclaration
+                          ? SymbolNamespace::Package : SymbolNamespace::DesignUnit);
+        }
+        for (auto* declaration : metadata.classDecls) {
+            if (!declaration->name.valueText().empty())
+                names[declaration->name.valueText()].classType = true;
+        }
+    }
+
+    bool contains(std::string_view name, SymbolNamespace space) const {
+        auto it = names.find(name);
+        return it != names.end() &&
+               (space == SymbolNamespace::Any ||
+                (space == SymbolNamespace::Package ? it->second.package : it->second.designUnit));
+    }
+
+    bool hasClass(std::string_view name) const {
+        auto it = names.find(name);
+        return it != names.end() && it->second.classType;
+    }
+
+    void add(std::string_view name, SymbolNamespace space) {
+        auto& entry = names[name];
+        if (space == SymbolNamespace::Package)
+            entry.package = true;
+        else if (space == SymbolNamespace::DesignUnit)
+            entry.designUnit = true;
+    }
+};
+
+void visitDependencies(const parsing::ParserMetadata& metadata, const DependencyNames& declared,
+                       bool includePortNames,
+                       function_ref<void(parsing::Token, SymbolNamespace)> load) {
+    for (auto* instance : metadata.globalInstances)
+        load(instance->type, SymbolNamespace::DesignUnit);
+    for (auto* name : metadata.classPackageNames) {
+        if (!declared.hasClass(name->identifier.valueText()))
+            load(name->identifier, SymbolNamespace::Package);
+    }
+    for (auto* declaration : metadata.packageImports)
+        for (auto* item : declaration->items)
+            load(item->package, SymbolNamespace::Package);
+    for (auto* type : metadata.virtualInterfaceTypes)
+        load(type->name, SymbolNamespace::DesignUnit);
+    if (includePortNames) {
+        for (auto* port : metadata.interfacePorts)
+            load(port->nameOrKeyword, SymbolNamespace::DesignUnit);
+        for (auto* type : metadata.namedPortTypes)
+            load(type->identifier, SymbolNamespace::Any);
+    }
+}
+} // namespace
+
 std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees(
     std::shared_ptr<syntax::SyntaxTree> tree, const URI* target, const lsp::RequestContext& ctx) {
     if (!hasConfiguredCompilationInputs() && !hasSourceContextHints() &&
@@ -2647,11 +2714,20 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
     }
     std::vector<std::shared_ptr<syntax::SyntaxTree>> result;
     std::queue<std::shared_ptr<syntax::SyntaxTree>> treesToProcess;
-    flat_hash_set<std::string_view> knownNames;
-    flat_hash_map<std::string_view, std::shared_ptr<syntax::SyntaxTree>> knownProviders;
+    DependencyNames knownNames;
+    flat_hash_map<std::string_view, std::shared_ptr<syntax::SyntaxTree>> packageProviders;
     flat_hash_set<std::string> processedFiles;
 
     treesToProcess.push(tree);
+    auto noteDeclarations = [&](const std::shared_ptr<syntax::SyntaxTree>& syntaxTree) {
+        const auto& metadata = syntaxTree->getMetadata();
+        knownNames.addDeclarations(metadata);
+        for (const auto& [declaration, _] : metadata.nodeMeta) {
+            if (declaration->kind == syntax::SyntaxKind::PackageDeclaration)
+                packageProviders.try_emplace(declaration->header->name.valueText(), syntaxTree);
+        }
+    };
+    noteDeclarations(tree);
 
     while (!treesToProcess.empty()) {
         ctx.checkpoint("during dependency traversal");
@@ -2660,14 +2736,11 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
 
         auto& meta = currentTree->getMetadata();
 
-        // Collect declared symbols from current tree
-        meta.visitDeclaredSymbols([&](std::string_view name) {
-            knownNames.emplace(name);
-            knownProviders.try_emplace(name, currentTree);
-        });
-
         const SourceContextImportHints* importHints = nullptr;
-        auto loadDependency = [&](std::string_view name) {
+        auto loadDependency = [&](parsing::Token token, SymbolNamespace space) {
+            auto name = token.valueText();
+            if (name.empty())
+                return;
             ctx.checkpoint("before named dependency syntax");
             std::shared_ptr<syntax::SyntaxTree> dependencyTree;
             bool hinted = false;
@@ -2680,16 +2753,18 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
                     for (const auto& issue : importHints->issues)
                         addExplicitContextError(*target, issue.message, issue.range);
                 }
-                if (!importHints->imports.empty())
+                if (space != SymbolNamespace::DesignUnit && !importHints->imports.empty())
                     dependencyTree =
                         getHintedPackageTree(currentTree, *importHints, name, *target, hinted, ctx);
             }
             if (hinted && !dependencyTree)
                 return;
-            if (!knownNames.emplace(name).second) {
+            if (hinted)
+                space = SymbolNamespace::Package;
+            if (knownNames.contains(name, space)) {
                 if (hinted) {
-                    auto provider = knownProviders.find(name);
-                    if (provider != knownProviders.end() && provider->second != dependencyTree)
+                    auto provider = packageProviders.find(name);
+                    if (provider != packageProviders.end() && provider->second != dependencyTree)
                         addExplicitContextError(
                             *target,
                             "Package source directive conflicts with the selected provider: " +
@@ -2697,12 +2772,13 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
                 }
                 return;
             }
+            knownNames.add(name, space);
             std::string filePath;
             if (dependencyTree)
                 filePath = sm.getFullPath(dependencyTree->getSourceBufferIds().front()).string();
             else {
                 auto symbolLoc = m_indexer.getNearestSymbolLoc(
-                    name, sm.getFullPath(currentTree->getSourceBufferIds().front()));
+                    name, sm.getFullPath(currentTree->getSourceBufferIds().front()), space);
                 if (!symbolLoc)
                     return;
                 filePath = symbolLoc->uri->string();
@@ -2713,7 +2789,7 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
             if (newdoc || dependencyTree) {
                 if (!dependencyTree)
                     dependencyTree = newdoc->getSyntaxTree(ctx, true);
-                knownProviders.try_emplace(name, dependencyTree);
+                noteDeclarations(dependencyTree);
                 result.push_back(dependencyTree);
 
                 // Recurse into packages and interfaces, since they may contain types from other
@@ -2731,7 +2807,7 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
             }
         };
 
-        meta.visitReferencedSymbols(loadDependency);
+        visitDependencies(meta, knownNames, true, loadDependency);
     }
 
     return result;
@@ -2742,15 +2818,14 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
 
     std::vector<std::shared_ptr<syntax::SyntaxTree>> result;
     std::queue<std::shared_ptr<syntax::SyntaxTree>> treesToProcess;
-    flat_hash_set<std::string_view> knownNames;
+    DependencyNames knownNames;
     flat_hash_set<const syntax::SyntaxTree*> processedTrees{tree.get()};
     std::unordered_set<std::filesystem::path> processedFiles;
     for (auto buffer : tree->getSourceBufferIds())
         processedFiles.insert(sm.getFullPath(buffer));
 
     treesToProcess.push(tree);
-    tree->getMetadata().visitDeclaredSymbols(
-        [&](std::string_view name) { knownNames.emplace(name); });
+    knownNames.addDeclarations(tree->getMetadata());
 
     while (!treesToProcess.empty()) {
         ctx.checkpoint("during dependency traversal");
@@ -2759,17 +2834,17 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
 
         auto& meta = currentTree->getMetadata();
 
-        auto loadDependency = [&](parsing::Token token) {
+        auto loadDependency = [&](parsing::Token token, SymbolNamespace space) {
             ctx.checkpoint("before indexed dependency syntax");
             auto name = token.valueText();
-            if (name.empty() || knownNames.contains(name))
+            if (name.empty() || knownNames.contains(name, space))
                 return;
 
             const auto& source = sm.getFullPath(sm.getFullyExpandedLoc(token.location()).buffer());
-            auto symbolLoc = m_indexer.getNearestSymbolLoc(name, source);
+            auto symbolLoc = m_indexer.getNearestSymbolLoc(name, source, space);
             if (!symbolLoc)
                 return;
-            knownNames.emplace(name);
+            knownNames.add(name, space);
             // An included file may declare this name only under different preprocessor flags.
             // Reloading it would discard that context and can re-enter this compilation's analysis.
             if (processedFiles.contains(std::filesystem::weakly_canonical(*symbolLoc->uri)))
@@ -2782,8 +2857,7 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
                 for (auto buffer : dependencyTree->getSourceBufferIds())
                     processedFiles.insert(sm.getFullPath(buffer));
                 result.push_back(dependencyTree);
-                dependencyTree->getMetadata().visitDeclaredSymbols(
-                    [&](std::string_view declared) { knownNames.emplace(declared); });
+                knownNames.addDeclarations(dependencyTree->getMetadata());
 
                 if (fullHierarchy ||
                     std::ranges::any_of(
@@ -2799,22 +2873,7 @@ std::vector<std::shared_ptr<syntax::SyntaxTree>> ServerDriver::getDependentTrees
         };
 
         // Keep each reference's location so dependencies in included files use their own directory.
-        for (auto instance : meta.globalInstances)
-            loadDependency(instance->type);
-        for (auto name : meta.classPackageNames)
-            loadDependency(name->identifier);
-        for (auto import : meta.packageImports) {
-            for (auto item : import->items)
-                loadDependency(item->package);
-        }
-        for (auto type : meta.virtualInterfaceTypes)
-            loadDependency(type->name);
-        if (!fullHierarchy) {
-            for (auto port : meta.interfacePorts)
-                loadDependency(port->nameOrKeyword);
-            for (auto type : meta.namedPortTypes)
-                loadDependency(type->identifier);
-        }
+        visitDependencies(meta, knownNames, !fullHierarchy, loadDependency);
     }
 
     return result;
@@ -2933,23 +2992,170 @@ std::unique_ptr<ServerDriver> ServerDriver::createFromTop(
     return newDriver;
 }
 
+std::optional<DefinitionInfo> ServerDriver::traceNestedMacroDefinitions(
+    const ShallowAnalysis& analysis, const parsing::Token& token, const lsp::RequestContext& ctx) {
+    if (isFrozenSourcesEnabled() || hasExplorePreincludes() || !sm.isFileLoc(token.location()))
+        return {};
+    auto context = getMacroTraceContext(analysis, ctx);
+    if (!context)
+        return {};
+    const auto& tree = context->tree;
+    const SourceLocation sourceToken(context->buffer, token.location().offset());
+    const auto sourceIds = tree->getSourceBufferIds();
+    const auto predefineIds = tree->getPredefineBufferIds();
+    if (&tree->sourceManager() != &sm ||
+        std::ranges::find(sourceIds, sourceToken.buffer()) == sourceIds.end() ||
+        tree->getSourceLibrary() || tree->isLibraryUnit ||
+        tree->options().get<syntax::PrecompiledUvmSyntax>() ||
+        std::ranges::any_of(m_configuredUnits, [&](const auto& unit) {
+            return unit->getCachedSyntaxTree() == tree && unit->requiresNativeReplay();
+        })) {
+        return {};
+    }
+
+    auto parseOptions = tree->options();
+    auto pp = parseOptions.getOrDefault<parsing::PreprocessorOptions>();
+    if (pp.bufferChangeCB || pp.rejectExpandedDirectives || !hasValidBuffers(sm, tree))
+        return {};
+    if (std::ranges::any_of(sourceIds, [&](BufferID id) {
+            return !id.valid() || isFixedSemanticSource(sm.getFullPath(id));
+        })) {
+        return {};
+    }
+
+    // Refuse detached/inherited definitions whose initial environment was not supplied
+    // by the ordinary source roots or the recorded command-line predefines.
+    std::vector<BufferID> graph(sourceIds.begin(), sourceIds.end());
+    graph.insert(graph.end(), predefineIds.begin(), predefineIds.end());
+    const flat_hash_set<BufferID> ownBuffers(graph.begin(), graph.end());
+    const auto external = [&](const syntax::DefineDirectiveSyntax* definition) {
+        if (!definition)
+            return false;
+        auto location = sm.getFullyOriginalLoc(definition->name.location());
+        return location && location != SourceLocation::NoLocation &&
+               !ownBuffers.contains(location.buffer());
+    };
+    if (std::ranges::any_of(tree->getDefinedMacros(), external) ||
+        std::ranges::any_of(tree->getMacroRefs(), [&](const auto& ref) {
+            return external(ref.definition);
+        })) {
+        return {};
+    }
+
+    try {
+        auto cwd = sm.beginFastCwdPhase();
+        ctx.checkpoint("before capturing nested macro provenance inputs");
+        auto captured = sm.capturePinnedSnapshot(graph);
+        SourceManager::ValidatedSnapshot snapshot(std::move(captured.metadata),
+                                                  std::move(captured.bytes));
+        SourceManager replay;
+        replay.loadSnapshot(snapshot);
+        const std::span<const uint32_t> fileIds = snapshot.get().graphFileIds;
+        std::vector<SourceBuffer> roots;
+        // The preprocessor pushes the ordered roots in reverse before reading them.
+        for (size_t i = sourceIds.size(); i > 0; --i) {
+            const auto id = sourceIds[i - 1];
+            if (!sm.getIncludedFrom(id))
+                roots.push_back(replay.createRootBuffer(fileIds[i - 1], sm.getSortKey(id)));
+        }
+        if (roots.empty())
+            return {};
+
+        const auto sameUse = [&](SourceLocation actual) {
+            auto expected = sourceToken;
+            actual = replay.getFullyOriginalLoc(actual);
+            while (actual && expected) {
+                if (actual.offset() != expected.offset() ||
+                    replay.getFullPath(actual.buffer()) != sm.getFullPath(expected.buffer()))
+                    return false;
+                const auto actualParent = replay.getIncludedFrom(actual.buffer());
+                const auto expectedParent = sm.getIncludedFrom(expected.buffer());
+                if (!actualParent && !expectedParent)
+                    return replay.getSortKey(actual.buffer()) == sm.getSortKey(expected.buffer());
+                actual = replay.getFullyExpandedLoc(actualParent);
+                expected = sm.getFullyExpandedLoc(expectedParent);
+            }
+            return false;
+        };
+        std::vector<const syntax::DefineDirectiveSyntax*> definitions;
+        flat_hash_set<const syntax::DefineDirectiveSyntax*> seen;
+        pp.trackMacroHistory = false;
+        pp.trackMacroAccesses = false;
+        pp.captureUvmPrefix = false;
+        pp.macroExpansionObserver = [&](parsing::Token use, const auto& definition) {
+            if (use.rawText() == token.rawText() && sameUse(use.location()) &&
+                seen.insert(&definition).second)
+                definitions.push_back(&definition);
+        };
+        parseOptions.set(std::move(pp));
+        DisposableParseRequest request(ctx, true);
+        request.apply(parseOptions);
+        replay.setSnapshotGeneratedSequence(fileIds.subspan(sourceIds.size()));
+        auto parsed = syntax::SyntaxTree::fromBuffers(roots, replay, parseOptions);
+        replay.finishSnapshotGeneratedSequence();
+        if (!replay.matchesSnapshotSourceGraph(parsed->getSourceBufferIds(),
+                                               fileIds.first(sourceIds.size())))
+            return {};
+        cwd.finish();
+
+        std::vector<DefinitionInfo::Target> targets;
+        const auto predefines = parsed->getPredefineBufferIds();
+        for (const auto* definition : definitions) {
+            ctx.checkpoint("during nested macro provenance rendering");
+            const auto name = definition->name;
+            const auto location = replay.getFullyExpandedLoc(name.location());
+            const auto& path = replay.getFullPath(location.buffer());
+            if (!path.empty() && !path.filename().string().starts_with('<')) {
+                auto source = DefinitionInfo::SyntaxTarget::fromNode(definition, name, replay);
+                for (auto& link : source.getDefinition(replay))
+                    targets.emplace_back(DefinitionInfo::NestedMacroTarget{
+                        token, std::move(link), definition->toString()});
+            }
+            else if (std::ranges::find(predefines, location.buffer()) != predefines.end()) {
+                if (const auto* origin = driver.getPredefineOrigin(name.valueText());
+                    origin && origin->nameRange != SourceRange::NoLocation) {
+                    const auto link = toOriginalLocation(origin->nameRange, sm);
+                    targets.emplace_back(DefinitionInfo::NestedMacroTarget{
+                        token, {.targetUri = link.uri, .targetRange = link.range,
+                                .targetSelectionRange = link.range}, definition->toString()});
+                }
+            }
+        }
+        if (!targets.empty())
+            return DefinitionInfo{sm, std::move(targets)};
+    }
+    catch (const lsp::RequestCancelled&) {
+        throw;
+    }
+    catch (const std::exception& error) {
+        ctx.info("Nested macro provenance unavailable: {}", error.what());
+    }
+    return {};
+}
+
 std::optional<DefinitionInfo> ServerDriver::getMacroDefinitionInfo(
     const ShallowAnalysis& analysis, const parsing::Token& token,
     const syntax::SyntaxNode& referenceSyntax, const lsp::RequestContext& ctx) {
+    if (referenceSyntax.kind == syntax::SyntaxKind::DefineDirective &&
+        token.directiveKind() == syntax::SyntaxKind::MacroUsage)
+        return traceNestedMacroDefinitions(analysis, token, ctx);
+
     std::vector<const syntax::DefineDirectiveSyntax*> macroDefs;
     auto addMacroDef = [&](const syntax::DefineDirectiveSyntax* definition) {
         if (definition && std::ranges::find(macroDefs, definition) == macroDefs.end())
             macroDefs.push_back(definition);
     };
-    if (referenceSyntax.kind == syntax::SyntaxKind::MacroUsage ||
-        referenceSyntax.kind == syntax::SyntaxKind::UndefDirective) {
-        auto it = analysis.macroUsageDefinitions.find(&referenceSyntax);
-        if (it != analysis.macroUsageDefinitions.end())
-            addMacroDef(it->second);
-    }
+    if (auto it = analysis.macroUsageDefinitions.find(&referenceSyntax);
+        it != analysis.macroUsageDefinitions.end())
+        addMacroDef(it->second);
 
-    // A macro usage in a define body has no direct usage mapping. The workspace index also
-    // supplies definitions that are not part of the current shallow compilation.
+    // Undefined conditional operands have no target at this preprocessing point.
+    if (macroDefs.empty() &&
+        referenceSyntax.kind == syntax::SyntaxKind::NamedConditionalDirectiveExpression)
+        return {};
+
+    // The workspace index can supply ordinary usages with definitions that are not part
+    // of the current shallow compilation.
     if (macroDefs.empty()) {
         auto macroName = token.kind == parsing::TokenKind::Directive ? token.rawText().substr(1)
                                                                      : token.valueText();
@@ -2992,11 +3198,10 @@ std::optional<DefinitionInfo> ServerDriver::getMacroDefinitionInfo(
         const auto defPath = sm.getFullPath(nameToken.location().buffer());
         const auto defPathStr = defPath.filename().string();
         if (!isMacroGenerated && (defPathStr.empty() || defPathStr[0] == '<')) {
-            std::string defineSourceFile;
-            const auto srcIt = m_defineSources.find(std::string(nameToken.valueText()));
-            if (srcIt != m_defineSources.end())
-                defineSourceFile = srcIt->second.string();
-            macroDefinition = DefinitionInfo::CommandLineDefineTarget{nameToken, defineSourceFile};
+            const auto* origin = driver.getPredefineOrigin(nameToken.valueText());
+            macroDefinition = DefinitionInfo::CommandLineDefineTarget{
+                nameToken, origin ? origin->commandFile.string() : std::string{},
+                origin ? origin->nameRange : SourceRange::NoLocation};
         }
 
         targets.emplace_back(
@@ -3043,6 +3248,25 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
     if (!declTok)
         return {};
 
+    const auto* configCell = declSyntax->as_if<syntax::ConfigCellIdentifierSyntax>();
+    const bool configLibrary = (configCell && &configCell->library == declTok) ||
+                               declSyntax->kind == syntax::SyntaxKind::ConfigLiblist;
+    if (configLibrary && declTok->kind == parsing::TokenKind::Identifier) {
+        std::vector<DefinitionInfo::Target> targets;
+        for (const auto& tree : driver.sourceLoader.getLibraryMaps()) {
+            ctx.checkpoint("during configuration library lookup");
+            for (auto* member : tree->root().as<syntax::LibraryMapSyntax>().members) {
+                auto* library = member->as_if<syntax::LibraryDeclarationSyntax>();
+                if (library && library->name.valueText() == declTok->valueText()) {
+                    targets.emplace_back(DefinitionInfo::LibraryTarget{
+                        DefinitionInfo::SyntaxTarget::fromNode(library, library->name, sm)});
+                }
+            }
+        }
+        return targets.empty() ? std::nullopt
+                               : std::optional(DefinitionInfo{sm, std::move(targets)});
+    }
+
     auto isMacroRef = [&]() {
         // Normal macro usage (`FOO) or usage inside a `define body
         return declTok->kind == parsing::TokenKind::Directive &&
@@ -3063,6 +3287,40 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
     if (isMacroRef() || isUndefRef() || isIfdefRef())
         return getMacroDefinitionInfo(*analysis, *declTok, *declSyntax, ctx);
 
+    if (const auto* define = declSyntax->as_if<syntax::DefineDirectiveSyntax>();
+        define && define->formalArguments &&
+        std::ranges::find(define->body, *declTok) != define->body.end()) {
+        for (const auto* formal : define->formalArguments->args) {
+            if (formal->name.valueText() == declTok->valueText()) {
+                return DefinitionInfo{sm, DefinitionInfo::MacroFormalTarget{
+                                              DefinitionInfo::SyntaxTarget{formal, formal->name}}};
+            }
+        }
+    }
+
+    if (auto binding = analysis->getExternFormalBinding(*declTok, *declSyntax)) {
+        auto target = DefinitionInfo::SyntaxTarget::fromNode(binding->prototypeDeclaration,
+                                                            binding->prototypeName, sm);
+        return DefinitionInfo{sm, DefinitionInfo::SymbolTarget{.syntaxes = {std::move(target)},
+                                                               .symbol = binding->symbol,
+                                                               .analysis = analysis}};
+    }
+
+    if (declTok->kind == parsing::TokenKind::NewKeyword &&
+        declSyntax->kind == syntax::SyntaxKind::ConstructorName) {
+        const auto* parent = declSyntax->parent.get();
+        if (parent && parent->kind == syntax::SyntaxKind::ScopedName)
+            parent = parent->parent.get();
+        if (const auto* constructor = parent ? parent->as_if<syntax::NewClassExpressionSyntax>()
+                                             : nullptr) {
+            const auto* type = analysis->getConstructedType(*constructor);
+            if (type && type->kind == ast::SymbolKind::CovergroupType) {
+                return DefinitionInfo{sm, DefinitionInfo::SymbolTarget{.symbol = type,
+                                                                       .analysis = analysis}};
+            }
+        }
+    }
+
     if (declTok->kind == parsing::TokenKind::SystemIdentifier) {
         if (const auto* timingCheck = declSyntax->as_if<syntax::SystemTimingCheckSyntax>();
             timingCheck && timingCheck->name.location() == declTok->location()) {
@@ -3073,15 +3331,30 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
             return {};
         }
         auto knownName = declTok->systemName();
-        if (knownName == parsing::KnownSystemName::Unknown)
-            return {};
+        auto& compilation = *analysis->getCompilation();
+        using Kind = DefinitionInfo::SystemSubroutineTarget::Kind;
+        if (knownName == parsing::KnownSystemName::Unknown) {
+            const auto* configured = compilation.getSystemSubroutine(declTok->valueText());
+            if (!configured || configured->getConfiguredSignature().empty())
+                return {};
 
-        auto* sub = analysis->getCompilation()->getSystemSubroutine(knownName);
-        auto* sysDoc = getSystemTaskDoc(knownName);
+            const auto label = configured->getConfiguredSignature();
+            lsp::SignatureInformation signature{
+                .label = std::string(label),
+                .parameters = std::vector<lsp::ParameterInformation>{}};
+            for (auto& parameter : getSystemParameters(configured->name, label))
+                signature.parameters->push_back({.label = std::move(parameter.label)});
+            const auto kind = configured->kind == ast::SubroutineKind::Task ? Kind::Task
+                                                                          : Kind::Function;
+            return DefinitionInfo{sm, DefinitionInfo::SystemSubroutineTarget{
+                                          *declTok, nullptr, kind, std::move(signature)}};
+        }
+
+        auto* sub = compilation.getSystemSubroutine(knownName);
+        auto* sysDoc = analysis->getBuiltinCallDoc(*declTok);
         if (!sub || !sysDoc)
             return {};
 
-        using Kind = DefinitionInfo::SystemSubroutineTarget::Kind;
         auto kind = sub->kind == ast::SubroutineKind::Task ? Kind::Task : Kind::Function;
         if (sysDoc->signature.starts_with("task "))
             kind = Kind::Task;
@@ -3093,7 +3366,8 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
         if (left == right)
             return true;
         if (left->kind != right->kind ||
-            sm.getFullyOriginalLoc(left->location) != sm.getFullyOriginalLoc(right->location)) {
+            sm.getFullyOriginalLoc(getReferenceDeclarationLocation(*left)) !=
+                sm.getFullyOriginalLoc(getReferenceDeclarationLocation(*right))) {
             return false;
         }
 
@@ -3139,7 +3413,8 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
         auto duplicate = std::ranges::find_if(symbols, [&](const auto& existing) {
             return (existing.symbol == symbol && existing.analysis == symbolAnalysis) ||
                    (existing.analysis != symbolAnalysis && existing.symbol->kind == symbol->kind &&
-                    existing.symbol->location == symbol->location) ||
+                    getReferenceDeclarationLocation(*existing.symbol) ==
+                        getReferenceDeclarationLocation(*symbol)) ||
                    symbolsEquivalent(existing.symbol, symbol);
         });
         if (duplicate != symbols.end()) {
@@ -3150,15 +3425,45 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
         }
     };
 
-    auto localSymbols = analysis->getSymbolsAtToken(declTok);
-    if (localSymbols.empty()) {
-        if (const auto* doc = analysis->getBuiltinCallDoc(*declTok)) {
+    auto configuredSymbols = analysis->getConfigSymbolsAtToken(*declTok, *declSyntax);
+    const auto pathTerminals = analysis->getPathPulseTerminals(*declTok);
+    const bool isPathTerminal = std::ranges::any_of(pathTerminals, [&](const auto& terminal) {
+        return terminal.range.contains(*loc);
+    });
+    auto localSymbols = configuredSymbols
+                            ? std::move(*configuredSymbols)
+                            : analysis->getBoundProviderSymbolsAtToken(*declTok, *declSyntax);
+    if (isPathTerminal) {
+        localSymbols.clear();
+        for (const auto& terminal : pathTerminals) {
+            if (terminal.symbol && terminal.range.contains(*loc))
+                localSymbols.push_back(terminal.symbol);
+        }
+        if (localSymbols.empty())
+            return {};
+    }
+    const bool hasBoundProvider = isPathTerminal || configuredSymbols.has_value() ||
+                                  !localSymbols.empty();
+    if (!hasBoundProvider)
+        localSymbols = analysis->getSymbolsAtToken(declTok);
+    // Lightweight selector lookup can only see the synthesized class setter.
+    // The built-in docs also recognize the getter on a random class variable.
+    const bool hasOnlyRandModeSetters =
+        declTok->valueText() == "rand_mode" && std::ranges::all_of(localSymbols, [](auto* symbol) {
+            return symbol->kind == ast::SymbolKind::Subroutine && !symbol->getSyntax();
+        });
+    if (localSymbols.empty() || hasOnlyRandModeSetters) {
+        std::optional<lsp::SignatureInformation> boundSignature;
+        parsing::Token declaration;
+        if (const auto* doc = analysis->getBuiltinCallDoc(*declTok, &boundSignature, &declaration)) {
             using Kind = DefinitionInfo::SystemSubroutineTarget::Kind;
-            auto kind = doc->signature.starts_with("function ") &&
-                                declTok->valueText() == "randomize"
+            auto kind = declTok->valueText() == "randomize" &&
+                                doc == getSystemTaskDoc(parsing::KnownSystemName::Randomize)
                             ? Kind::Function
                             : Kind::Method;
-            return DefinitionInfo{sm, DefinitionInfo::SystemSubroutineTarget{*declTok, doc, kind}};
+            return DefinitionInfo{sm, DefinitionInfo::SystemSubroutineTarget{
+                                          *declTok, doc, kind, std::move(boundSignature),
+                                          declaration}};
         }
     }
     for (auto* symbol : localSymbols) {
@@ -3169,7 +3474,7 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
                 symbol = function;
         }
         addSymbol(symbol, analysis);
-        if (auto* port = symbol->as_if<ast::InterfacePortSymbol>()) {
+        if (auto* port = symbol->as_if<ast::InterfacePortSymbol>(); port && !hasBoundProvider) {
             if (auto* connection = analysis->getActiveInterfaceConnection(*port)) {
                 for (auto* designSymbol : connection->sourcePath)
                     addSymbol(designSymbol, analysis, false);
@@ -3223,10 +3528,25 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
 
     // A declaration in the queried document is authoritative. Other top-level names retain
     // every indexed definition tied at the nearest directory distance.
-    bool searchIndex = localSymbols.empty() ||
-                       (hasTopLevelResolution && !hasLocalTopLevelResolution);
+    bool searchIndex = !hasBoundProvider &&
+                       (localSymbols.empty() || (hasTopLevelResolution && !hasLocalTopLevelResolution));
     if (searchIndex) {
+        const auto* hierarchy = declSyntax->as_if<syntax::HierarchyInstantiationSyntax>();
+        const auto* scoped = declSyntax->parent
+                                 ? declSyntax->parent->as_if<syntax::ScopedNameSyntax>() : nullptr;
+        const auto* importedPackage = declSyntax->as_if<syntax::PackageImportItemSyntax>();
+        auto space = SymbolNamespace::Any;
+        if (hierarchy && hierarchy->type == *declTok)
+            space = SymbolNamespace::DesignUnit;
+        else if ((scoped && scoped->left == declSyntax &&
+                  scoped->separator.kind == parsing::TokenKind::DoubleColon) ||
+                 (importedPackage && importedPackage->package == *declTok))
+            space = SymbolNamespace::Package;
         auto matchesResolvedKind = [&](const ast::Symbol* candidate) {
+            if (space == SymbolNamespace::DesignUnit && candidate->kind == ast::SymbolKind::Package)
+                return false;
+            if (space == SymbolNamespace::Package && candidate->kind != ast::SymbolKind::Package)
+                return false;
             if (localSymbols.empty())
                 return true;
             return std::ranges::any_of(localSymbols, [&](const ast::Symbol* resolved) {
@@ -3242,7 +3562,7 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
         };
 
         auto nearest = m_indexer.getNearestSymbolLocs(declTok->valueText(),
-                                                      doc->getURI().getPath());
+                                                      doc->getURI().getPath(), space);
         if (!nearest.empty()) {
             std::erase_if(symbols, [&](const auto& candidate) {
                 if (candidate.symbol->kind != ast::SymbolKind::Definition &&
@@ -3283,7 +3603,13 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
 
     auto makeSyntaxTarget =
         [&](const ast::Symbol* symbol) -> std::optional<DefinitionInfo::SyntaxTarget> {
+        if (auto* port = getExplicitNonAnsiPort(*symbol))
+            return DefinitionInfo::SyntaxTarget::fromNode(port, port->name, sm);
         auto* symSyntax = symbol->getSyntax();
+        if (symbol->kind == ast::SymbolKind::PrimitivePort && symSyntax) {
+            if (auto* output = symSyntax->as_if<syntax::UdpOutputPortDeclSyntax>())
+                return DefinitionInfo::SyntaxTarget::fromNode(output, output->name, sm);
+        }
         if (auto* point = symbol->as_if<ast::CoverpointSymbol>(); point && !point->getSyntax()) {
             if (const auto* origin = point->declaredType.getInitializerSyntax())
                 return DefinitionInfo::SyntaxTarget::fromNode(origin, origin->getFirstToken(), sm);
@@ -3335,7 +3661,9 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
         bool hasBuiltinHover = false;
         if (!symbol->getSyntax()) {
             hasBuiltinHover = symbol->kind == ast::SymbolKind::Iterator;
-            if (hasBuiltinHover && symbol->location.buffer() == symbolAnalysis->getBuffer()) {
+            const auto* parent = symbol->getParentScope();
+            if (hasBuiltinHover && symbol->location.buffer() == symbolAnalysis->getBuffer() &&
+                (!parent || parent->asSymbol().kind != ast::SymbolKind::Coverpoint)) {
                 auto& index = symbolAnalysis->syntaxes;
                 auto* token = index.getTokenAt(symbol->location);
                 if (token && token->valueText() == symbol->name)
@@ -3348,7 +3676,8 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
                 // An implicit coverpoint has a source anchor in its cross expression.
                 if (symbol->kind != ast::SymbolKind::Coverpoint &&
                     (kind == ast::SymbolKind::CovergroupBody ||
-                     kind == ast::SymbolKind::CoverCross || kind == ast::SymbolKind::Coverpoint)) {
+                     kind == ast::SymbolKind::CoverCross || kind == ast::SymbolKind::CoverCrossBody ||
+                     kind == ast::SymbolKind::Coverpoint)) {
                     hasBuiltinHover = true;
                     break;
                 }
@@ -3371,7 +3700,12 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
                                    method->flags.has(ast::MethodFlags::BuiltIn);
             }
         }
-        if (!hasBuiltinHover) {
+        const auto* parameter = symbol->as_if<ast::ParameterSymbol>();
+        const bool iterationValue = parameter && parameter->isFromGenvar() &&
+            std::ranges::any_of(localSymbols, [](const auto* local) {
+                return local->kind == ast::SymbolKind::Genvar;
+            });
+        if (!hasBuiltinHover && !iterationValue) {
             auto syntaxTarget = makeSyntaxTarget(symbol);
             if (!syntaxTarget)
                 return {};
@@ -3383,7 +3717,11 @@ std::optional<DefinitionInfo> ServerDriver::getDefinitionInfoAt(
                     syntaxes.push_back(std::move(*internalSyntax));
             }
         }
-        auto* designSymbol = hasBuiltinHover ? nullptr : symbolAnalysis->getDesignSymbol(*symbol);
+        auto* designSymbol = hasBoundProvider || hasBuiltinHover || iterationValue ||
+                                     symbol->kind == ast::SymbolKind::Definition ||
+                                     getExplicitNonAnsiPort(*symbol)
+                                 ? nullptr
+                                 : symbolAnalysis->getDesignSymbol(*symbol);
         return DefinitionInfo::SymbolTarget{.syntaxes = std::move(syntaxes),
                                             .symbol = designSymbol ? designSymbol : symbol,
                                             .analysis = symbolAnalysis,
@@ -3507,7 +3845,54 @@ std::optional<lsp::SignatureHelp> ServerDriver::getDocSignatureHelp(
                        : analysis->syntaxes.getSyntaxAt(*location);
     for (; node; node = node->parent) {
         ctx.throwIfCancelled("during signature help");
-        if (const auto* list = node->as_if<syntax::ArgumentListSyntax>()) {
+        if (const auto* use = node->as_if<syntax::MacroUsageSyntax>()) {
+            const auto* args = use->args;
+            if (!args || args->openParen.location() >= *location ||
+                (!args->closeParen.isMissing() && args->closeParen.location() < *location)) {
+                continue;
+            }
+            const auto found = analysis->macroUsageDefinitions.find(use);
+            if (found == analysis->macroUsageDefinitions.end() || !found->second ||
+                !found->second->formalArguments) {
+                continue;
+            }
+
+            const auto& formals = found->second->formalArguments->args;
+            lsp::SignatureInformation signature;
+            signature.label = fmt::format("`{}(", found->second->name.rawText());
+            auto& parameters = signature.parameters.emplace();
+            for (const auto* formal : formals) {
+                if (!parameters.empty())
+                    signature.label += ", ";
+                std::string label(formal->name.rawText());
+                if (const auto* value = formal->defaultValue) {
+                    label += " =";
+                    if (!value->tokens.empty()) {
+                        label += ' ';
+                        label += sm.getSourceText({value->tokens.front().range().start(),
+                                                  value->tokens.back().range().end()});
+                    }
+                }
+                signature.label += label;
+                parameters.push_back({.label = std::move(label)});
+            }
+            signature.label += ')';
+            lsp::SignatureHelp help{.activeSignature = 0};
+            if (!parameters.empty()) {
+                size_t active = 0;
+                for (size_t i = 0; i < args->args.getChildCount(); ++i) {
+                    auto child = args->args.getChild(i);
+                    if (child.isToken() && child.token().kind == parsing::TokenKind::Comma &&
+                        child.token().location() < *location) {
+                        ++active;
+                    }
+                }
+                help.activeParameter = lsp::uint(std::min(active, parameters.size() - 1));
+            }
+            help.signatures.push_back(std::move(signature));
+            return help;
+        }
+        else if (const auto* list = node->as_if<syntax::ArgumentListSyntax>()) {
             const auto* parent = list->parent.get();
             if (const auto* call = parent ? parent->as_if<syntax::InvocationExpressionSyntax>()
                                           : nullptr) {
@@ -3520,6 +3905,19 @@ std::optional<lsp::SignatureHelp> ServerDriver::getDocSignatureHelp(
                 if (auto help = resolve(ctor->scopedNew->getLastToken(), list->parameters,
                                         list->openParen, list->closeParen))
                     return help;
+            }
+            else if (const auto* task = parent ? parent->as_if<syntax::ElabSystemTaskSyntax>()
+                                               : nullptr) {
+                if (auto help = resolve(task->name, list->parameters,
+                                        list->openParen, list->closeParen))
+                    return help;
+            }
+            else if (const auto* item = parent ? parent->as_if<syntax::RsProdItemSyntax>()
+                                               : nullptr) {
+                if (auto help = resolve(item->name, list->parameters, list->openParen,
+                                        list->closeParen)) {
+                    return help;
+                }
             }
         }
         else if (const auto* timing = node->as_if<syntax::SystemTimingCheckSyntax>()) {
@@ -3562,27 +3960,619 @@ std::optional<lsp::Hover> ServerDriver::getDocHover(
 }
 
 namespace {
-std::optional<lsp::Location> physicalMemberDeclaration(const ast::Symbol& symbol,
-                                                       const SourceManager& sources) {
-    if (symbol.kind != ast::SymbolKind::Field && symbol.kind != ast::SymbolKind::Subroutine &&
-        symbol.kind != ast::SymbolKind::MethodPrototype)
+void collectTransformedMacroArguments(const syntax::SyntaxTree& tree, std::string_view name,
+                                      std::vector<lsp::Location>& otherBindings,
+                                      const lsp::RequestContext& ctx) {
+    const auto& sources = tree.sourceManager();
+    for (const auto& reference : tree.getMacroRefs()) {
+        ctx.checkpoint("during rename macro argument checks");
+        const auto* use = reference.syntax->as_if<syntax::MacroUsageSyntax>();
+        if (!use || !use->args || !reference.definition)
+            continue;
+
+        SmallVector<SourceRange, 2> operands;
+        for (const auto* argument : use->args->args) {
+            for (const auto token : argument->tokens) {
+                if (token.kind == parsing::TokenKind::Identifier && token.valueText() == name &&
+                    sources.isFileLoc(token.location()))
+                    operands.push_back(token.range());
+            }
+        }
+        if (operands.empty())
+            continue;
+
+        // The same actual can also form another token or a string. An
+        // expansion token's single source location cannot prove which actuals
+        // are used by those operations, including in a forwarded invocation.
+        const bool transformsArguments = std::ranges::any_of(
+            reference.definition->body, [](parsing::Token token) {
+                using enum parsing::TokenKind;
+                return token.kind == MacroPaste || token.kind == MacroQuote ||
+                       token.kind == MacroTripleQuote ||
+                       (token.kind == Directive &&
+                        token.directiveKind() == syntax::SyntaxKind::MacroUsage);
+            });
+        if (!transformsArguments)
+            continue;
+
+        for (const auto& operand : operands)
+            otherBindings.push_back(toOriginalLocation(operand, sources));
+    }
+}
+
+std::optional<SourceRange> physicalIdentifierRange(SourceLocation start, std::string_view name,
+                                                    const SourceManager& sources) {
+    if (!start || !sources.isFileLoc(start) || name.empty())
         return std::nullopt;
+    const auto text = sources.getSourceText(start.buffer());
+    if (start.offset() >= text.size())
+        return std::nullopt;
+
+    auto spelling = text.substr(start.offset());
+    const bool escaped = spelling.starts_with('\\');
+    if (escaped)
+        spelling.remove_prefix(1);
+    if (!spelling.starts_with(name))
+        return std::nullopt;
+    auto tail = spelling.substr(name.size());
+    if (!tail.empty() && tail.front() != '\0' &&
+        (escaped ? !isWhitespace(tail.front())
+                 : isValidCIdChar(tail.front()) || tail.front() == '$'))
+        return std::nullopt;
+    return SourceRange(start, start + name.size() + size_t(escaped));
+}
+
+std::optional<lsp::Location> physicalMemberDeclaration(const ast::Symbol& symbol,
+                                                       const SourceManager& sources,
+                                                       bool includeFormal = false) {
+    if (symbol.kind != ast::SymbolKind::Field && symbol.kind != ast::SymbolKind::Subroutine &&
+        symbol.kind != ast::SymbolKind::MethodPrototype &&
+        !(includeFormal && symbol.kind == ast::SymbolKind::FormalArgument))
+        return std::nullopt;
+
     auto start = sources.getFullyOriginalLoc(symbol.location);
-    auto end = start + symbol.name.size();
     if (auto syntax = symbol.getSyntax();
         syntax && syntax->kind == syntax::SyntaxKind::Declarator) {
         const auto& name = syntax->as<syntax::DeclaratorSyntax>().name;
-        start = sources.getFullyOriginalLoc(name.range().start());
-        end = sources.getFullyOriginalLoc(name.range().end());
+        start = sources.getFullyOriginalLoc(name.location());
     }
     // Projected fields and imported functions can lack declarations in the
     // current local token index, especially in an invalid-parameter fallback.
     // Only actual physical spellings can participate in reference / rename edits.
-    if (start && end && start.buffer() == end.buffer() && start.offset() <= end.offset() &&
-        end.offset() <= sources.getSourceText(start.buffer()).size() &&
-        sources.getSourceText(SourceRange(start, end)) == symbol.name)
-        return toOriginalLocation(SourceRange(start, end), sources);
+    if (auto range = physicalIdentifierRange(start, symbol.name, sources))
+        return toOriginalLocation(*range, sources);
     return std::nullopt;
+}
+
+const ast::Symbol* getClassMethod(const ast::Symbol& symbol) {
+    const auto* method = &symbol;
+    if (symbol.kind == ast::SymbolKind::FormalArgument) {
+        const auto* scope = symbol.getParentScope();
+        if (!scope)
+            return nullptr;
+        method = &scope->asSymbol();
+    }
+    if (method->kind != ast::SymbolKind::Subroutine &&
+        method->kind != ast::SymbolKind::MethodPrototype)
+        return nullptr;
+    const auto* scope = method->getParentScope();
+    return scope && scope->asSymbol().kind == ast::SymbolKind::ClassType ? method : nullptr;
+}
+
+const ast::ConstraintBlockSymbol& getConstraintRoot(const ast::ConstraintBlockSymbol& constraint) {
+    const auto* root = &constraint;
+    while (const auto* base = root->getOverride())
+        root = base;
+    return *root;
+}
+
+bool canRenameConstraint(const ast::ConstraintBlockSymbol& constraint, std::string_view newName) {
+    const auto* ownerScope = constraint.getParentScope();
+    const auto* owner = ownerScope ? ownerScope->asSymbol().as_if<ast::ClassType>() : nullptr;
+    if (!owner || owner->find(newName))
+        return false;
+    const auto* baseClass = owner->getBaseClass();
+    const auto* declaration = owner->getSyntax();
+    const auto* classSyntax = declaration ? declaration->as_if<syntax::ClassDeclarationSyntax>()
+                                          : nullptr;
+    if ((baseClass && baseClass->isError()) ||
+        (!baseClass && classSyntax && classSyntax->extendsClause)) {
+        return false;
+    }
+    const auto* base = constraint.getOverride();
+    using Flags = ast::ConstraintBlockFlags;
+    if (!base)
+        return !constraint.flags.has(Flags::Extends);
+    return !constraint.flags.has(Flags::Initial) && !base->flags.has(Flags::Final) &&
+           (!base->flags.has(Flags::Pure) ||
+            base->flags.has(Flags::Static) == constraint.flags.has(Flags::Static));
+}
+
+const ast::MethodPrototypeSymbol* getExternClassMethodPrototype(const ast::Symbol& method) {
+    const auto* prototype = method.as_if<ast::MethodPrototypeSymbol>();
+    if (const auto* implementation = method.as_if<ast::SubroutineSymbol>())
+        prototype = implementation->getPrototype();
+    if (!prototype || !prototype->getSyntax() ||
+        prototype->getSyntax()->kind != syntax::SyntaxKind::ClassMethodPrototype ||
+        prototype->flags.has(ast::MethodFlags::Pure)) {
+        return nullptr;
+    }
+    return prototype;
+}
+
+const ast::Symbol* externClassMethodPartner(const ast::Symbol& symbol) {
+    const auto* method = getClassMethod(symbol);
+    if (!method)
+        return nullptr;
+    const auto* prototype = getExternClassMethodPrototype(*method);
+    if (!prototype)
+        return nullptr;
+    const auto* implementation = method->as_if<ast::SubroutineSymbol>();
+    if (!implementation)
+        implementation = prototype->getSubroutine();
+    if (!implementation || implementation->getPrototype() != prototype ||
+        !implementation->getSyntax() ||
+        !implementation->getSyntax()->as_if<syntax::FunctionDeclarationSyntax>()) {
+        return nullptr;
+    }
+
+    const bool inPrototype = method == prototype;
+    if (&symbol == method) {
+        if (inPrototype)
+            return implementation;
+        return prototype;
+    }
+
+    const auto prototypeArguments = prototype->getArguments();
+    const auto implementationArguments = implementation->getArguments();
+    const auto original = inPrototype ? prototypeArguments : implementationArguments;
+    const auto partner = inPrototype ? implementationArguments : prototypeArguments;
+    const auto argument = std::ranges::find_if(original, [&](const auto* arg) {
+        return arg == &symbol;
+    });
+    if (argument == original.end() || original.size() != partner.size())
+        return nullptr;
+    const auto* paired = partner[size_t(argument - original.begin())];
+    return paired->name == symbol.name && paired->direction == (*argument)->direction
+               ? paired
+               : nullptr;
+}
+
+const ast::Symbol* classMethodReturnVariableOwner(const ast::Symbol& symbol, bool classFamily) {
+    if (symbol.kind != ast::SymbolKind::Variable)
+        return nullptr;
+    const auto* scope = symbol.getParentScope();
+    const auto* method = scope ? scope->asSymbol().as_if<ast::SubroutineSymbol>() : nullptr;
+    return method && method->returnValVar == &symbol && getClassMethod(*method) &&
+                   (classFamily || externClassMethodPartner(*method))
+               ? method
+               : nullptr;
+}
+
+auto getReferenceCandidateSymbols(const ShallowAnalysis& analysis, const parsing::Token* token,
+                                  bool classFamily = false) {
+    auto symbols = analysis.getReferenceSymbolsAtToken(token);
+    const auto* node = token ? analysis.syntaxes.getTokenParent(token) : nullptr;
+    const auto* label = node ? node->as_if<syntax::NamedBlockClauseSyntax>() : nullptr;
+    const auto* declaration = label && label->parent
+                                  ? label->parent->as_if<syntax::FunctionDeclarationSyntax>()
+                                  : nullptr;
+    if (declaration && declaration->endBlockName == label && label->name == *token) {
+        const auto header = declaration->prototype->name->getLastToken();
+        if (header.valueText() == token->valueText()) {
+            const auto* headerToken = analysis.syntaxes.getTokenAt(header.location());
+            auto owners = analysis.getReferenceSymbolsAtToken(headerToken);
+            owners.erase(std::remove_if(owners.begin(), owners.end(), [&](const auto* symbol) {
+                             return classFamily ? getClassMethod(*symbol) != symbol
+                                                : !externClassMethodPartner(*symbol);
+                         }),
+                         owners.end());
+            if (!owners.empty())
+                return owners;
+        }
+    }
+    for (auto*& symbol : symbols) {
+        if (const auto* method = classMethodReturnVariableOwner(*symbol, classFamily))
+            symbol = method;
+    }
+    return symbols;
+}
+
+bool canRenameClassMethod(const ast::Symbol& symbol, const ast::Symbol& method,
+                          std::string_view newName) {
+    if (symbol.name == newName)
+        return true;
+
+    const auto& owner = method.getParentScope()->asSymbol().as<ast::ClassType>();
+    const auto* base = owner.getBaseClass();
+    const auto* declaration = owner.getSyntax();
+    const auto* classSyntax = declaration ? declaration->as_if<syntax::ClassDeclarationSyntax>()
+                                          : nullptr;
+    if (owner.isInterface || (base && base->isError()) ||
+        (!base && classSyntax && classSyntax->extendsClause))
+        return false;
+
+    const auto& changeScope = *symbol.getParentScope();
+    if (changeScope.find(newName))
+        return false;
+
+    // A source-level rename needs every override and interface implementation.
+    // Without a complete class graph, allow a virtual method only when its class
+    // is final and the method has no inherited relationship.
+    auto canRename = [&](const auto& member) {
+        if (&symbol == &method && member.flags.has(ast::MethodFlags::Constructor))
+            return false;
+        return !member.isVirtual() || (owner.isFinal && !member.getOverride());
+    };
+    bool independent = method.kind == ast::SymbolKind::Subroutine
+                           ? canRename(method.as<ast::SubroutineSymbol>())
+                           : canRename(method.as<ast::MethodPrototypeSymbol>());
+    if (!independent)
+        return false;
+
+    // An implementation can satisfy an interface without a stored override edge.
+    return std::ranges::none_of(owner.getImplementedInterfaces(), [&](const ast::Type* type) {
+        const auto* interface = type->getCanonicalType().as_if<ast::ClassType>();
+        return !interface || interface->find(method.name);
+    });
+}
+
+const ast::Symbol* normalizeDispatchMethod(const ast::Symbol* symbol) {
+    if (!symbol)
+        return nullptr;
+    if (const auto* subroutine = symbol->as_if<ast::SubroutineSymbol>()) {
+        if (const auto* prototype = subroutine->getPrototype();
+            prototype && getClassMethod(*prototype)) {
+            return prototype;
+        }
+    }
+    return getClassMethod(*symbol) == symbol ? symbol : nullptr;
+}
+
+auto dispatchArguments(const ast::Symbol& method) {
+    return method.kind == ast::SymbolKind::Subroutine
+               ? method.as<ast::SubroutineSymbol>().getArguments()
+               : method.as<ast::MethodPrototypeSymbol>().getArguments();
+}
+
+using PhysicalDeclarationKey = std::pair<std::filesystem::path, size_t>;
+
+PhysicalDeclarationKey physicalDeclarationKey(SourceLocation location, const SourceManager& sm) {
+    const auto source = sm.getFullyOriginalLoc(location);
+    return source && source != SourceLocation::NoLocation
+               ? PhysicalDeclarationKey(sm.getFullPath(source.buffer()), source.offset())
+               : PhysicalDeclarationKey{};
+}
+
+class ClassMethodRenameGraph :
+    public ast::ASTVisitor<ClassMethodRenameGraph, ast::VisitFlags::Canonical> {
+public:
+    ClassMethodRenameGraph(const SourceManager& sm, std::string_view name,
+                           const lsp::RequestContext& ctx) :
+        sm(sm), name(name), ctx(ctx) {}
+
+    void handle(const ast::GenericClassDefSymbol& generic) {
+        std::vector<const ast::Type*> specializations;
+        for (const auto& type : generic.specializations())
+            specializations.push_back(&type);
+        for (auto* type : specializations)
+            type->visit(*this);
+    }
+
+    void handle(const ast::ClassType& type) {
+        ctx.checkpoint("while indexing class method dispatch for rename");
+        if (type.isUninstantiated || !classes.insert(&type).second)
+            return;
+        if (type.getSyntax()) {
+            auto key = physicalDeclarationKey(type.location, sm);
+            if (!classDeclarations.insert(key).second && !type.isInterface)
+                ambiguousClasses.insert(std::move(key));
+        }
+
+        for (const auto& member : type.members()) {
+            if (member.name != name)
+                continue;
+            const auto* method = normalizeDispatchMethod(&member);
+            if (!method)
+                continue;
+            const auto* override = method->kind == ast::SymbolKind::Subroutine
+                                       ? method->as<ast::SubroutineSymbol>().getOverride()
+                                       : method->as<ast::MethodPrototypeSymbol>().getOverride();
+            addEdge(method, normalizeDispatchMethod(override));
+        }
+
+        const auto* implementation = normalizeDispatchMethod(type.find(name));
+        if (implementation) {
+            // Look up the selected method through each declared interface,
+            // including a concrete class that inherits its implementation.
+            for (const auto* item : type.getDeclaredInterfaces()) {
+                if (const auto* interface = item->getCanonicalType().as_if<ast::ClassType>())
+                    addEdge(implementation, normalizeDispatchMethod(interface->find(name)));
+            }
+        }
+        visitDefault(type);
+    }
+
+    void handle(const ast::InstanceBodySymbol& body) {
+        if (!instanceBodies.insert(&body).second)
+            return;
+        if (const auto* declaration = body.getDefinition().getSyntax()) {
+            auto key = physicalDeclarationKey(declaration->getFirstToken().location(), sm);
+            if (!instanceDeclarations.insert(key).second)
+                ambiguousInstances.insert(std::move(key));
+        }
+        visitDefault(body);
+    }
+
+    template<typename T>
+    void handle(const T& symbol) {
+        ctx.checkpoint("while visiting configured dispatch scopes");
+        visitDefault(symbol);
+    }
+
+    std::vector<const ast::Symbol*> reachable(const ast::Symbol& method) const {
+        const auto* source = normalizeDispatchMethod(&method);
+        if (!source)
+            return {};
+        std::set<PhysicalDeclarationKey> seen;
+        std::vector<PhysicalDeclarationKey> pending{physicalDeclarationKey(source->location, sm)};
+        std::vector<const ast::Symbol*> result;
+        while (!pending.empty()) {
+            ctx.checkpoint("while closing class method dispatch for rename");
+            auto next = std::move(pending.back());
+            pending.pop_back();
+            if (!seen.insert(next).second)
+                continue;
+            auto found = methods.find(next);
+            if (found == methods.end())
+                return {};
+            result.insert(result.end(), found->second.begin(), found->second.end());
+            const auto [first, last] = edges.equal_range(next);
+            for (auto it = first; it != last; ++it)
+                pending.push_back(it->second);
+        }
+        return result;
+    }
+
+    std::set<PhysicalDeclarationKey> classDeclarations;
+    std::set<PhysicalDeclarationKey> ambiguousClasses;
+    std::set<PhysicalDeclarationKey> ambiguousInstances;
+
+private:
+    void addEdge(const ast::Symbol* left, const ast::Symbol* right) {
+        auto from = physicalDeclarationKey(left->location, sm);
+        if (from.first.empty() || !left->getSyntax())
+            return;
+        methods[from].insert(left);
+        if (!right)
+            return;
+        auto to = physicalDeclarationKey(right->location, sm);
+        methods[to].insert(right);
+        if (from != to) {
+            edges.emplace(from, to);
+            edges.emplace(to, from);
+        }
+    }
+
+    const SourceManager& sm;
+    const std::string_view name;
+    const lsp::RequestContext& ctx;
+    std::set<const ast::ClassType*> classes;
+    std::set<const ast::InstanceBodySymbol*> instanceBodies;
+    std::set<PhysicalDeclarationKey> instanceDeclarations;
+    std::map<PhysicalDeclarationKey, std::set<const ast::Symbol*>> methods;
+    std::multimap<PhysicalDeclarationKey, PhysicalDeclarationKey> edges;
+};
+
+struct ClassRenameSourceProof : syntax::SyntaxVisitor<ClassRenameSourceProof> {
+    ClassRenameSourceProof(const SourceManager& sm, const ClassMethodRenameGraph& graph,
+                           std::string_view previous, std::string_view replacement,
+                           const lsp::RequestContext& ctx) :
+        sm(sm), graph(graph), previous(previous), replacement(replacement), ctx(ctx) {}
+
+    const SourceManager& sm;
+    const ClassMethodRenameGraph& graph;
+    const std::string_view previous;
+    const std::string_view replacement;
+    const lsp::RequestContext& ctx;
+    bool complete = true;
+    bool multipleContexts = false;
+
+    void handle(const syntax::ClassDeclarationSyntax& declaration) {
+        // A class in an inactive or unelaborated scope can contain a missing
+        // override. A physical declaration must be represented in the graph.
+        const auto key = physicalDeclarationKey(declaration.name.location(), sm);
+        if (!graph.classDeclarations.contains(key))
+            complete = false;
+        inspect(declaration, graph.ambiguousClasses.contains(key));
+    }
+
+    void handle(const syntax::ModuleDeclarationSyntax& declaration) {
+        const auto key = physicalDeclarationKey(declaration.getFirstToken().location(), sm);
+        inspect(declaration, graph.ambiguousInstances.contains(key));
+    }
+
+    void visitToken(parsing::Token token) {
+        ctx.checkpoint("while checking configured class rename tokens");
+        if (token.kind == parsing::TokenKind::Identifier &&
+            (token.valueText() == replacement ||
+             (token.valueText() == previous &&
+              (multipleContexts || sm.isMacroLoc(token.location()))))) {
+            // Reject both existing destination spellings (possible capture or
+            // new override) and old-name expansions (multiple source bindings).
+            complete = false;
+        }
+    }
+
+private:
+    void inspect(const syntax::SyntaxNode& declaration, bool ambiguous) {
+        if (!complete)
+            return;
+        const auto saved = multipleContexts;
+        multipleContexts |= ambiguous;
+        visitDefault(declaration);
+        multipleContexts = saved;
+    }
+};
+
+bool wouldRebindClassMethod(const ShallowAnalysis& analysis, const parsing::Token& token,
+                            std::string_view newName) {
+    const auto* separator = analysis.syntaxes.getTokenBefore(token.location());
+    if (separator && separator->kind == parsing::TokenKind::Dot) {
+        const auto* receiver = analysis.getMemberReceiver(*separator, false);
+        const auto* scope = receiver ? analysis.getScopeFromSym(receiver->type.get()) : nullptr;
+        return !scope || scope->find(newName);
+    }
+    if (separator && separator->kind == parsing::TokenKind::DoubleColon) {
+        const auto* qualifier = analysis.syntaxes.getTokenBefore(separator->location());
+        const auto* scope = analysis.getScopeFromSym(analysis.getSymbolAtToken(qualifier));
+        return !scope || scope->find(newName);
+    }
+    const auto* scope = analysis.getScopeAt(token.location());
+    return !scope || scope->lookupName(newName);
+}
+
+bool isImplicitPortName(const ShallowAnalysis& analysis, const parsing::Token& token) {
+    const auto* syntax = analysis.syntaxes.getTokenParent(&token);
+    const auto* connection = syntax ? syntax->as_if<syntax::NamedPortConnectionSyntax>() : nullptr;
+    return connection && !connection->openParen && connection->name == token;
+}
+
+bool canBeWildcardEndpoint(const ast::Symbol& symbol) {
+    if (ast::PortSymbol::isKind(symbol.kind) || ast::MultiPortSymbol::isKind(symbol.kind) ||
+        ast::InterfacePortSymbol::isKind(symbol.kind) || ast::InstanceArraySymbol::isKind(symbol.kind))
+        return true;
+    if (const auto* instance = symbol.as_if<ast::InstanceSymbol>())
+        return instance->isInterface();
+    if (!ast::ValueSymbol::isKind(symbol.kind))
+        return false;
+    for (auto* scope = symbol.getParentScope(); scope; scope = scope->asSymbol().getParentScope()) {
+        auto kind = scope->asSymbol().kind;
+        if (kind != ast::SymbolKind::GenerateBlock && kind != ast::SymbolKind::GenerateBlockArray) {
+            return kind == ast::SymbolKind::InstanceBody || kind == ast::SymbolKind::Package ||
+                   kind == ast::SymbolKind::CompilationUnit;
+        }
+    }
+    return false;
+}
+
+class WildcardInstanceVisitor : public ast::ASTVisitor<WildcardInstanceVisitor> {
+public:
+    explicit WildcardInstanceVisitor(function_ref<bool(const ast::InstanceSymbol&)> visitInstance) :
+        visitInstance(visitInstance) {}
+
+    void handle(const ast::InstanceSymbol& instance) {
+        if (complete && visitInstance(instance))
+            visitDefault(instance);
+        else
+            complete = false;
+    }
+    void handle(const ast::PackageSymbol&) {}
+    void handle(const ast::ClassType&) {}
+    void handle(const ast::GenericClassDefSymbol&) {}
+
+    bool complete = true;
+
+private:
+    function_ref<bool(const ast::InstanceSymbol&)> visitInstance;
+};
+
+bool collectWildcardPortEdits(ast::Compilation& compilation, const SourceManager& sources,
+                              std::string_view oldName, std::string_view newName,
+                              std::string_view replacement,
+                              function_ref<bool(const ast::Symbol&)> isTarget,
+                              function_ref<bool(const lsp::Location&, std::string)> addEdit,
+                              const lsp::RequestContext& ctx) {
+    struct WildcardUse {
+        lsp::Location location;
+        std::string replacement;
+    };
+    std::map<std::pair<std::filesystem::path, uint32_t>, WildcardUse> uses;
+    auto visitInstance = [&](const ast::InstanceSymbol& instance) {
+        ctx.checkpoint("while checking wildcard port rename bindings");
+        const auto* instanceSyntax = instance.getSyntax();
+        const auto* syntax = instanceSyntax
+                                 ? instanceSyntax->as_if<syntax::HierarchicalInstanceSyntax>()
+                                 : nullptr;
+        if (!syntax || instance.body.flags.has(ast::InstanceFlags::Uninstantiated))
+            return true;
+        const auto wildcard = std::ranges::find_if(syntax->connections, [](const auto* connection) {
+            return connection->kind == syntax::SyntaxKind::WildcardPortConnection;
+        });
+        if (wildcard == syntax->connections.end())
+            return true;
+
+        const auto& token = (*wildcard)->as<syntax::WildcardPortConnectionSyntax>();
+        const SourceRange range(token.dot.location(), token.star.range().end());
+        if (!range.start() || !range.end())
+            return true;
+
+        std::string text;
+        for (const auto* connection : instance.getPortConnections()) {
+            const auto& port = connection->port;
+            if (port.name != oldName && port.name != newName)
+                continue;
+            if (std::ranges::any_of(syntax->connections, [&](const auto* item) {
+                    const auto* named = item->template as_if<syntax::NamedPortConnectionSyntax>();
+                    return named && named->name.valueText() == port.name;
+                }))
+                continue;
+
+            const auto* scalar = port.as_if<ast::PortSymbol>();
+            const bool formal = isTarget(port) || (scalar && scalar->internalSymbol &&
+                                                   !getExplicitNonAnsiPort(port) &&
+                                                   isTarget(*scalar->internalSymbol));
+            const ast::Symbol* connected = nullptr;
+            if (port.kind == ast::SymbolKind::InterfacePort)
+                connected = connection->getIfaceConn().first;
+            else if (connection->isWildcard) {
+                if (const auto* expression = connection->getExpression();
+                    expression && !expression->bad())
+                    connected = expression->getSymbolReference();
+            }
+            const bool actual = connected && isTarget(*connected);
+            if (!formal && !actual) {
+                if (port.name == newName && oldName != newName) {
+                    const auto* scope = instance.getParentScope();
+                    const auto* previous =
+                        scope ? scope->lookupName(oldName, ast::LookupLocation::after(instance))
+                              : nullptr;
+                    if (previous && isTarget(*previous))
+                        return false;
+                }
+                continue;
+            }
+
+            // An input default is not equivalent to an explicit empty connection.
+            // Attributes and macro-generated tokens also need a separate source edit proof.
+            if (!connected || !token.attributes.empty() || sources.isMacroLoc(range.start()) ||
+                sources.isMacroLoc(range.end()))
+                return false;
+
+            const auto original = escapeIdentifier(port.name).value_or(std::string(port.name));
+            text += fmt::format(".{}({}), ", formal ? replacement : original,
+                                actual ? replacement : original);
+        }
+
+        const auto location = sources.getFullyOriginalLoc(range.start());
+        auto key = std::pair(sources.getFullPath(location.buffer()), location.offset());
+        auto [use, inserted] = uses.try_emplace(std::move(key));
+        if (!text.empty())
+            text += sources.getSourceText(range);
+        if (!inserted)
+            return use->second.replacement == text;
+        use->second = {toOriginalLocation(range, sources), std::move(text)};
+        return true;
+    };
+    WildcardInstanceVisitor visitor(visitInstance);
+    compilation.getRoot().visit(visitor);
+    if (!visitor.complete)
+        return false;
+    for (auto& [_, use] : uses) {
+        if (!use.replacement.empty() && !addEdit(use.location, std::move(use.replacement)))
+            return false;
+    }
+    return true;
 }
 } // namespace
 
@@ -3611,7 +4601,8 @@ std::optional<std::vector<lsp::DocumentHighlight>> ServerDriver::getDocDocumentH
 
     // Find all references to the symbol in the current document
     std::vector<lsp::Location> references;
-    analysis->addLocalReferences(references, symbol->location, symbol->name, ctx);
+    analysis->addLocalReferences(references, getReferenceDeclarationLocation(*symbol),
+                                 symbol->name, ctx);
     if (auto declaration = physicalMemberDeclaration(*symbol, sm);
         declaration && declaration->uri == uri &&
         std::ranges::none_of(references, [&](const auto& reference) {
@@ -3640,7 +4631,8 @@ void ServerDriver::addMemberReferences(std::vector<lsp::Location>& references,
                                        const ast::Symbol& targetSymbol, bool isTypeMember,
                                        const lsp::RequestContext& ctx) {
 
-    auto targetBuffer = sm.getFullyOriginalLoc(targetSymbol.location).buffer();
+    const auto targetLocation = getReferenceDeclarationLocation(targetSymbol);
+    auto targetBuffer = sm.getFullyOriginalLoc(targetLocation).buffer();
     auto targetDoc = getDocument(URI::fromFile(sm.getFullPath(targetBuffer)));
     auto targetName = targetSymbol.name;
 
@@ -3650,7 +4642,7 @@ void ServerDriver::addMemberReferences(std::vector<lsp::Location>& references,
         URI fileUri = URI::fromFile(filePath.string());
 
         // Skip the file where targetSymbol is defined to avoid duplicates
-        if (fileUri == targetDoc->getURI()) {
+        if (targetDoc && fileUri == targetDoc->getURI()) {
             continue;
         }
 
@@ -3681,6 +4673,13 @@ void ServerDriver::addMemberReferences(std::vector<lsp::Location>& references,
                 return false;
             }();
             if (!hasWildcard) {
+                for (const auto* declaration : meta.packageImports) {
+                    for (const auto* item : declaration->items) {
+                        if (item->package.valueText() == parentSymbol.name &&
+                            item->item.valueText() == targetName)
+                            references.push_back(toOriginalLocation(item->item.range(), sm));
+                    }
+                }
                 // no wildcard, just check cases of pkg::<targetName>
                 for (auto ref : meta.classPackageNames) {
                     if (ref->identifier.valueText() != parentSymbol.name) {
@@ -3696,13 +4695,15 @@ void ServerDriver::addMemberReferences(std::vector<lsp::Location>& references,
         }
 
         auto fileAnalysis = fileDoc->getAnalysis(ctx);
-        fileAnalysis->addLocalReferences(references, targetSymbol.location, targetName, ctx);
+        fileAnalysis->addLocalReferences(references, targetLocation, targetName, ctx);
     }
 }
 
 std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
     const URI& srcUri, const lsp::Position& position, bool includeDeclaration,
-    const lsp::RequestContext& ctx) {
+    const lsp::RequestContext& ctx, RenameEdits* rename) {
+    const bool forRename = rename != nullptr;
+    const std::string_view renameTo = rename ? rename->name : std::string_view{};
     ctx.throwIfCancelled("before finding references");
     auto doc = getDocument(srcUri);
     if (!doc) {
@@ -3723,6 +4724,18 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         return std::nullopt;
     }
 
+    constexpr auto generatedEnumRenameError =
+        "Cannot rename a generated enum member or its range prefix. Expand the enum range into "
+        "explicit members first.";
+    if (forRename) {
+        const auto* node = analysis->syntaxes.getTokenParent(declTok);
+        const auto* member = node ? node->as_if<syntax::DeclaratorSyntax>() : nullptr;
+        if (member && member->name == *declTok && !member->dimensions.empty() && member->parent &&
+            member->parent->kind == syntax::SyntaxKind::EnumType) {
+            throw lsp::RequestFailed(generatedEnumRenameError);
+        }
+    }
+
     struct ReferenceTarget {
         const ast::Symbol* symbol;
         std::shared_ptr<ShallowAnalysis> analysis;
@@ -3739,7 +4752,7 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         if (symbol->kind == ast::SymbolKind::InstanceBody)
             symbol = &symbol->as<ast::InstanceBodySymbol>().getDefinition();
 
-        auto symbolLocation = sm.getFullyOriginalLoc(symbol->location);
+        auto symbolLocation = sm.getFullyOriginalLoc(getReferenceDeclarationLocation(*symbol));
         // Built-in members such as coverpoint option.weight have no source declaration.
         if (!symbolLocation || symbolLocation == SourceLocation::NoLocation ||
             sm.getFullPath(symbolLocation.buffer()).empty())
@@ -3747,7 +4760,8 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         auto duplicate = std::ranges::any_of(targetSymbols, [&](const ReferenceTarget& existing) {
             return existing.symbol == symbol ||
                    (existing.symbol->kind == symbol->kind &&
-                    sm.getFullyOriginalLoc(existing.symbol->location) == symbolLocation);
+                    sm.getFullyOriginalLoc(getReferenceDeclarationLocation(*existing.symbol)) ==
+                        symbolLocation);
         });
         if (!duplicate)
             targetSymbols.push_back({symbol, symbolAnalysis, symbolAnalysisBuffer});
@@ -3756,7 +4770,13 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
     auto addTargetsAt = [&](const std::shared_ptr<SlangDoc>& referenceDoc,
                             const std::shared_ptr<ShallowAnalysis>& referenceAnalysis,
                             const parsing::Token* token) {
-        auto symbols = referenceAnalysis->getSymbolsAtToken(token);
+        if (auto clocking = referenceAnalysis->getImplicitClockingSignals(*token);
+            !clocking.empty()) {
+            for (const auto& binding : clocking)
+                addTargetSymbol(binding.source, referenceAnalysis, referenceDoc->getBuffer());
+            return;
+        }
+        auto symbols = getReferenceCandidateSymbols(*referenceAnalysis, token, true);
         bool hasGlobal = std::ranges::any_of(symbols, [](const auto* symbol) {
             return symbol->kind == ast::SymbolKind::Definition ||
                    symbol->kind == ast::SymbolKind::Package ||
@@ -3784,15 +4804,305 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
             addTargetSymbol(symbol, referenceAnalysis, referenceDoc->getBuffer());
     };
 
-    addTargetsAt(doc, analysis, declTok);
+    auto sameDeclaration = [&](const ast::Symbol& symbol, SourceLocation declaration) {
+        const auto source = sm.getFullyOriginalLoc(getReferenceDeclarationLocation(symbol));
+        return source == declaration ||
+               (source && declaration && source.offset() == declaration.offset() &&
+                sm.getFullPath(source.buffer()) == sm.getFullPath(declaration.buffer()));
+    };
+
+    auto canRenameInterfaceTypeMember = [&](const ShallowAnalysis& owner,
+                                            const parsing::Token& token,
+                                            SourceLocation declaration = {}) {
+        const auto* node = owner.syntaxes.getTokenParent(&token);
+        auto bindings = node ? owner.getInterfaceTypeMemberBindings(token, *node) : std::nullopt;
+        if (!bindings)
+            return true;
+        if (!bindings->complete || bindings->symbols.empty())
+            return false;
+        if (!declaration) {
+            declaration = sm.getFullyOriginalLoc(
+                getReferenceDeclarationLocation(*bindings->symbols.front()));
+        }
+        return std::ranges::all_of(bindings->symbols, [&](const auto* symbol) {
+            return sameDeclaration(*symbol, declaration);
+        });
+    };
+    if (forRename && renameTo != declTok->valueText() &&
+        !canRenameInterfaceTypeMember(*analysis, *declTok))
+        return std::nullopt;
+
+    const auto pathTerminals = analysis->getPathPulseTerminals(*declTok);
+    const bool isPathTerminal = std::ranges::any_of(pathTerminals, [&](const auto& terminal) {
+        return terminal.range.contains(*loc);
+    });
+    if (isPathTerminal) {
+        for (const auto& terminal : pathTerminals) {
+            if (terminal.range.contains(*loc))
+                addTargetSymbol(terminal.symbol, analysis, doc->getBuffer());
+        }
+        if (rename && targetSymbols.size() != 1)
+            return std::nullopt;
+    }
+    else if (rename && isImplicitPortName(*analysis, *declTok)) {
+        // A shorthand has two targets for navigation. For rename select the
+        // formal, which is the name written after the dot.
+        const auto symbols = analysis->getSymbolsAtToken(declTok);
+        if (symbols.size() < 2 || symbols.size() % 2)
+            return std::nullopt;
+        const auto formal = sm.getFullyOriginalLoc(getReferenceDeclarationLocation(*symbols[1]));
+        for (size_t i = 3; i < symbols.size(); i += 2) {
+            if (!sameDeclaration(*symbols[i], formal))
+                return std::nullopt;
+        }
+        addTargetSymbol(symbols[1], analysis, doc->getBuffer());
+    }
+    else {
+        addTargetsAt(doc, analysis, declTok);
+    }
 
     if (targetSymbols.empty())
         return std::nullopt;
 
     std::vector<lsp::Location> references;
     std::vector<lsp::Location> declarations;
+    bool hasRenamedClassMethod = false;
 
-    auto targetName = declTok->rawText();
+    auto addConnectionEdit = [&](const lsp::Location& location, std::string text) {
+        auto& edits = rename->connections;
+        auto existing = std::ranges::find_if(edits, [&](const auto& edit) {
+            return edit.first.uri == location.uri && edit.first.range == location.range;
+        });
+        if (existing != edits.end())
+            return existing->second == text;
+        edits.emplace_back(location, std::move(text));
+        return true;
+    };
+
+    auto preserveDpiLinkage = [&](const parsing::Token& keyword, std::string_view oldName) {
+        if (oldName.empty() || !isValidCIdChar(oldName.front()) ||
+            isDecimalDigit(oldName.front()) ||
+            !std::ranges::all_of(oldName, [](char ch) { return isValidCIdChar(ch); })) {
+            return false;
+        }
+        // A fixed token created by a macro cannot be safely rewritten in place.
+        if (!sm.isFileLoc(keyword.location()))
+            return false;
+        return addConnectionEdit(toOriginalLocation(keyword.range(), sm),
+                                 fmt::format("{} = {}", oldName, keyword.rawText()));
+    };
+
+    auto targetName = isPathTerminal ? targetSymbols.front().symbol->name : declTok->valueText();
+
+    // Class methods can be used through a derived handle in a document that
+    // never names the declaring class or package. The configured syntax inputs
+    // provide candidates even when the top-level name index has no edge.
+    std::optional<std::map<std::filesystem::path, SmallVector<BufferID, 2>>> configuredSources;
+    bool configuredSourcesValid = true;
+    const auto snapshotRevision = m_snapshotRevision;
+    auto ensureConfiguredReferenceSources = [&] {
+        if (!configuredSources) {
+            configuredSources.emplace();
+            const auto inputs = comp->getCurrentSyntaxTrees(ctx, {});
+            for (const auto& tree : inputs.trees) {
+                ctx.checkpoint("while collecting configured class reference inputs");
+                if (!hasValidBuffers(sm, tree)) {
+                    configuredSourcesValid = false;
+                    return false;
+                }
+                auto add = [&](BufferID buffer) {
+                    const auto& path = sm.getFullPath(buffer);
+                    if (path.empty())
+                        return;
+                    auto& occurrences = (*configuredSources)[path];
+                    if (std::ranges::find(occurrences, buffer) == occurrences.end())
+                        occurrences.push_back(buffer);
+                };
+                for (auto buffer : tree->getSourceBufferIds())
+                    add(buffer);
+                for (const auto& include : tree->getIncludeDirectives())
+                    add(include.buffer.id);
+            }
+        }
+
+        return configuredSourcesValid;
+    };
+
+    auto scanClassReferenceDocument = [&](const SlangDoc& fileDoc,
+                                          const ShallowAnalysis& fileAnalysis,
+                                          std::span<const SourceLocation> endpoints,
+                                          std::string_view name,
+                                          const ast::Symbol* externTarget,
+                                          bool requireComplete, bool classFamily = false) {
+        const bool methodName = !externTarget || getClassMethod(*externTarget) == externTarget;
+        const bool checkExternRename = externTarget && forRename && name != renameTo;
+        bool complete = true;
+        for (const auto* token : fileAnalysis.syntaxes.collected) {
+            ctx.checkpoint("while binding class method references");
+            if (token->kind != parsing::TokenKind::Identifier || token->valueText() != name ||
+                !sm.isFileLoc(token->location()) ||
+                token->location().buffer() != fileAnalysis.getBuffer())
+                continue;
+
+            auto symbols = externTarget ? getReferenceCandidateSymbols(fileAnalysis, token,
+                                                                        classFamily)
+                                        : fileAnalysis.getSymbolsAtToken(token);
+            const auto* node = fileAnalysis.syntaxes.getTokenParent(token);
+            if (symbols.empty()) {
+                // An unresolved selector or call can be a reference from an
+                // unavailable elaboration context.
+                const auto* parent = node ? node->parent.get() : nullptr;
+                const auto* scoped = parent ? parent->as_if<syntax::ScopedNameSyntax>() : nullptr;
+                const auto* invocation =
+                    parent ? parent->as_if<syntax::InvocationExpressionSyntax>() : nullptr;
+                if (requireComplete && methodName &&
+                    ((node && node->kind == syntax::SyntaxKind::MemberAccessExpression) ||
+                     (scoped && scoped->right == node) ||
+                     (invocation && invocation->left == node))) {
+                    complete = false;
+                }
+                if (classFamily && !methodName && node &&
+                    node->kind == syntax::SyntaxKind::NamedArgument)
+                    complete = false;
+                continue;
+            }
+
+            auto isTarget = [&](const auto* symbol) {
+                return std::ranges::any_of(endpoints, [&](SourceLocation endpoint) {
+                    return sameDeclaration(*symbol, endpoint);
+                });
+            };
+            auto match = std::ranges::find_if(symbols, isTarget);
+            if (match == symbols.end())
+                continue;
+            if (checkExternRename && externTarget->kind == ast::SymbolKind::TypeAlias &&
+                !canRenameInterfaceTypeMember(fileAnalysis, *token, endpoints.front()))
+                return false;
+            if (!std::ranges::all_of(symbols, isTarget)) {
+                complete = false;
+                continue;
+            }
+
+            // The virtual-family source proof already established that no
+            // destination identifier can capture or introduce a binding.
+            if (checkExternRename && !classFamily) {
+                auto location = token->location();
+                auto isDeclaration = [&](SourceLocation endpoint) {
+                    return location == endpoint ||
+                           (location.offset() == endpoint.offset() &&
+                            sm.getFullPath(location.buffer()) == sm.getFullPath(endpoint.buffer()));
+                };
+                if (methodName) {
+                    if (!(node && node->kind == syntax::SyntaxKind::NamedBlockClause) &&
+                        !std::ranges::any_of(endpoints, isDeclaration) &&
+                        wouldRebindClassMethod(fileAnalysis, *token, renameTo))
+                        return false;
+                }
+                else if (!(node && node->kind == syntax::SyntaxKind::NamedArgument) &&
+                         !std::ranges::any_of(endpoints, isDeclaration)) {
+                    const auto* owner = (*match)->getParentScope();
+                    for (auto* scope = fileAnalysis.getScopeAt(location);
+                         scope && scope != owner; scope = scope->asSymbol().getParentScope()) {
+                        if (scope->find(renameTo))
+                            return false;
+                        // Semantic bindings can come from a separate analysis of this body.
+                        if (owner && sameDeclaration(scope->asSymbol(), sm.getFullyOriginalLoc(
+                                         getReferenceDeclarationLocation(owner->asSymbol()))))
+                            break;
+                    }
+                }
+            }
+            references.push_back({.uri = fileDoc.getURI(), .range = toRange(token->range(), sm)});
+        }
+        return complete;
+    };
+
+    auto collectConfiguredMethodReferences = [&](std::span<const SourceLocation> endpoints,
+                                                 std::string_view name,
+                                                 const ast::Symbol* externTarget = nullptr,
+                                                 bool classFamily = false) {
+        if (!ensureConfiguredReferenceSources() ||
+            !configuredSources->contains(sm.getFullPath(analysis->getBuffer())) ||
+            !std::ranges::all_of(endpoints, [&](SourceLocation endpoint) {
+                return configuredSources->contains(sm.getFullPath(endpoint.buffer()));
+            }))
+            return false;
+        bool complete = true;
+        for (const auto& [path, occurrences] : *configuredSources) {
+            ctx.checkpoint("while searching configured class references");
+            if (!std::ranges::any_of(occurrences, [&](BufferID buffer) {
+                    return sm.getSourceText(buffer).find(name) != std::string_view::npos;
+                }))
+                continue;
+
+            const URI fileUri = URI::fromFile(path);
+            auto fileDoc = tryGetDocument(fileUri);
+            if (!fileDoc) {
+                complete = false;
+                continue;
+            }
+            getIncludeContext(fileUri, nullptr, ctx);
+            if (hasExplicitContextError(fileUri)) {
+                complete = false;
+                continue;
+            }
+            auto fileAnalysis = fileDoc->getAnalysis(ctx);
+            const auto buffer = fileAnalysis->getBuffer();
+            if (occurrences.size() != 1 ||
+                sm.getSourceText(buffer) != sm.getSourceText(occurrences.front())) {
+                complete = false;
+                continue;
+            }
+
+            if (!scanClassReferenceDocument(*fileDoc, *fileAnalysis, endpoints, name,
+                                            externTarget, true, classFamily))
+                complete = false;
+        }
+        return complete && !m_nativeInputsFailed && snapshotRevision == m_snapshotRevision;
+    };
+
+    auto collectLocalExternReferences = [&](std::span<const SourceLocation> endpoints,
+                                            const ast::Symbol& target) {
+        std::set<std::filesystem::path> paths{sm.getFullPath(analysis->getBuffer())};
+        for (auto endpoint : endpoints)
+            paths.insert(sm.getFullPath(endpoint.buffer()));
+        for (const auto& open : m_openDocs)
+            paths.emplace(open.getPath());
+
+        const auto* owner = getClassMethod(target)->getParentScope();
+        while (owner) {
+            const auto& symbol = owner->asSymbol();
+            if (symbol.kind == ast::SymbolKind::Package ||
+                symbol.kind == ast::SymbolKind::Definition) {
+                auto files = m_indexer.getFilesReferencingSymbol(symbol.name);
+                paths.insert(files.begin(), files.end());
+                break;
+            }
+            owner = symbol.getParentScope();
+        }
+        const auto name = target.name;
+        for (const auto& path : paths) {
+            ctx.checkpoint("while searching extern method references");
+            const auto fileUri = URI::fromFile(path);
+            auto fileDoc = tryGetDocument(fileUri);
+            if (!fileDoc)
+                continue;
+            getIncludeContext(fileUri, nullptr, ctx);
+            if (hasExplicitContextError(fileUri)) {
+                if (forRename)
+                    return false;
+                continue;
+            }
+            if (sm.getSourceText(fileDoc->getBuffer()).find(name) == std::string_view::npos)
+                continue;
+            const auto fileAnalysis = fileDoc->getAnalysis(ctx);
+            if (!scanClassReferenceDocument(*fileDoc, *fileAnalysis, endpoints, name, &target,
+                                            false) &&
+                forRename)
+                return false;
+        }
+        return true;
+    };
 
     auto findPkgReferencesInDocument = [&](const parsing::ParserMetadata& meta, const URI&) {
         for (auto ref : meta.packageImports) {
@@ -3830,12 +5140,350 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         }
     };
 
-    for (size_t targetIndex = 0; targetIndex < targetSymbols.size(); targetIndex++) {
+    auto collectConstraintRename = [&](const ast::ConstraintBlockSymbol& target) {
+        const auto root = sm.getFullyOriginalLoc(getConstraintRoot(target).location);
+        if (!std::ranges::all_of(targetSymbols, [&](const auto& entry) {
+                const auto* constraint = entry.symbol->template as_if<ast::ConstraintBlockSymbol>();
+                return constraint && sameDeclaration(getConstraintRoot(*constraint), root);
+            })) {
+            return false;
+        }
+
+        const auto name = target.name;
+        std::set<std::filesystem::path> paths{std::filesystem::path(doc->getPath())};
+        for (const auto& [_, known] : docs)
+            paths.emplace(known->getPath());
+        for (const auto* edge = &target; edge; edge = edge->getOverride()) {
+            paths.emplace(sm.getFullPath(sm.getFullyOriginalLoc(edge->location).buffer()));
+            for (auto* scope = edge->getParentScope(); scope;
+                 scope = scope->asSymbol().getParentScope()) {
+                const auto& owner = scope->asSymbol();
+                if (owner.kind == ast::SymbolKind::ClassType ||
+                    owner.kind == ast::SymbolKind::Package) {
+                    const auto& indexed = m_indexer.getFilesReferencingSymbol(owner.name);
+                    paths.insert(indexed.begin(), indexed.end());
+                }
+            }
+        }
+        if (comp && m_designUsesConfiguredUnits) {
+            if (m_nativeInputsFailed || !ensureConfiguredReferenceSources())
+                return false;
+            for (const auto& [path, occurrences] : *configuredSources) {
+                if (std::ranges::any_of(occurrences, [&](BufferID buffer) {
+                        return sm.getSourceText(buffer).find(name) != std::string_view::npos;
+                    })) {
+                    paths.insert(path);
+                }
+            }
+        }
+
+        std::set<SourceLocation> validated;
+        auto addFamily = [&](const ast::ConstraintBlockSymbol& constraint,
+                             const std::shared_ptr<ShallowAnalysis>& fileAnalysis) {
+            for (auto* edge = &constraint; edge; edge = edge->getOverride()) {
+                auto location = sm.getFullyOriginalLoc(edge->location);
+                if (!validated.insert(location).second)
+                    continue;
+                auto range = physicalIdentifierRange(location, name, sm);
+                if (!range || !canRenameConstraint(*edge, renameTo) ||
+                    (sm.isMacroLoc(edge->location) &&
+                     !ShallowAnalysis::editableMacroArgument(edge->location, name, sm))) {
+                    return false;
+                }
+                addTargetSymbol(edge, fileAnalysis, fileAnalysis->getBuffer());
+                references.push_back(toOriginalLocation(*range, sm));
+            }
+            return true;
+        };
+
+        if (!addFamily(target, analysis))
+            return false;
+        for (const auto& path : paths) {
+            ctx.checkpoint("while finding inherited constraint references");
+            if (path.empty())
+                continue;
+            const auto uri = URI::fromFile(path);
+            auto file = tryGetDocument(uri);
+            if (!file)
+                return false;
+            getIncludeContext(uri, nullptr, ctx);
+            if (sm.getSourceText(file->getBuffer()).find(name) == std::string_view::npos)
+                continue;
+            if (hasExplicitContextError(uri))
+                return false;
+            auto fileAnalysis = file->getAnalysis(ctx);
+            if (configuredSources) {
+                auto it = configuredSources->find(path);
+                if (it != configuredSources->end() &&
+                    (it->second.size() != 1 || sm.getSourceText(fileAnalysis->getBuffer()) !=
+                                                   sm.getSourceText(it->second.front()))) {
+                    return false;
+                }
+            }
+
+            for (const auto* token : fileAnalysis->syntaxes.collected) {
+                ctx.checkpoint("while binding inherited constraint references");
+                const auto location = token->location();
+                if (token->kind != parsing::TokenKind::Identifier || token->valueText() != name ||
+                    !sm.isFileLoc(location) || location.buffer() != fileAnalysis->getBuffer()) {
+                    continue;
+                }
+                auto symbols = getReferenceCandidateSymbols(*fileAnalysis, token);
+                auto inFamily = [&](const auto* symbol) {
+                    const auto* constraint = symbol->template as_if<ast::ConstraintBlockSymbol>();
+                    return constraint && sameDeclaration(getConstraintRoot(*constraint), root);
+                };
+                if (!std::ranges::any_of(symbols, inFamily))
+                    continue;
+                if (!std::ranges::all_of(symbols, inFamily))
+                    return false;
+                for (const auto* symbol : symbols) {
+                    if (!addFamily(symbol->as<ast::ConstraintBlockSymbol>(), fileAnalysis))
+                        return false;
+                }
+                if (!validated.contains(location) &&
+                    wouldRebindClassMethod(*fileAnalysis, *token, renameTo)) {
+                    return false;
+                }
+                references.push_back(toOriginalLocation(token->range(), sm));
+            }
+        }
+        return !m_nativeInputsFailed && snapshotRevision == m_snapshotRevision;
+    };
+
+    const auto initialTargets = targetSymbols.size();
+    size_t firstOrdinaryTarget = 0;
+    std::shared_ptr<ast::Compilation> dispatchCompilation;
+    if (forRename && std::ranges::any_of(targetSymbols, [&](const auto& target) {
+            const auto* method = getClassMethod(*target.symbol);
+            return method && !canRenameClassMethod(*target.symbol, *method, renameTo);
+        })) {
+        // An incomplete design cannot establish reverse edges to every
+        // overriding method or interface implementation.
+        if (!comp || !m_designUsesConfiguredUnits || m_configuredUnits.empty() ||
+            m_nativeInputsFailed ||
+            !ensureConfiguredReferenceSources())
+            return std::nullopt;
+        const auto* selected = targetSymbols.front().symbol;
+        const auto* method = getClassMethod(*selected);
+        if (!method)
+            return std::nullopt;
+        const auto args = dispatchArguments(*method);
+        const auto slot = std::ranges::find_if(args, [&](const auto* argument) {
+            return argument == selected;
+        });
+        const bool methodName = method == selected;
+        if ((!methodName && slot == args.end()) || (methodName && method->name == "new"))
+            return std::nullopt;
+
+        dispatchCompilation = comp->createActiveDesignContext(
+            {}, ctx, ServerCompilation::InstanceIndexMode::OnDemand).retainCompilation();
+        if (!dispatchCompilation || dispatchCompilation->getSourceManager() != &sm ||
+            std::ranges::any_of(dispatchCompilation->getAllDiagnostics(),
+                                [](const Diagnostic& diag) { return diag.isError(); }))
+            return std::nullopt;
+        ClassMethodRenameGraph graph(sm, method->name, ctx);
+        dispatchCompilation->getRoot().visit(graph);
+        const auto family = graph.reachable(*method);
+        if (family.empty())
+            return std::nullopt;
+
+        ClassRenameSourceProof proof(sm, graph, targetName, renameTo, ctx);
+        for (const auto& tree : comp->getCurrentSyntaxTrees(ctx, {}).trees) {
+            tree->root().visit(proof);
+            if (!proof.complete)
+                return std::nullopt;
+        }
+
+        std::vector<SourceLocation> endpoints;
+        auto addDispatchEndpoint = [&](const ast::Symbol& declaration) {
+            auto location = sm.getFullyOriginalLoc(declaration.location);
+            if (sm.isMacroLoc(declaration.location) || declaration.name != targetName)
+                return false;
+            const auto range = physicalMemberDeclaration(declaration, sm, true);
+            if (!range)
+                return false;
+            if (std::ranges::none_of(endpoints, [&](SourceLocation endpoint) {
+                    return sameDeclaration(declaration, endpoint);
+                })) {
+                endpoints.push_back(location);
+                declarations.push_back(*range);
+                references.push_back(*range);
+                addTargetSymbol(&declaration, analysis, analysis->getBuffer());
+            }
+            return true;
+        };
+        for (const auto* member : family) {
+            const auto* declaration = member;
+            if (!methodName) {
+                const auto memberArgs = dispatchArguments(*member);
+                const auto index = size_t(slot - args.begin());
+                if (memberArgs.size() != args.size() ||
+                    memberArgs[index]->direction != (*slot)->direction)
+                    return std::nullopt;
+                declaration = memberArgs[index];
+            }
+            if (!addDispatchEndpoint(*declaration))
+                return std::nullopt;
+            if (const auto* externPartner = externClassMethodPartner(*declaration);
+                externPartner && !addDispatchEndpoint(*externPartner))
+                return std::nullopt;
+        }
+        if (!std::ranges::all_of(std::span(targetSymbols.data(), initialTargets),
+                                 [&](const auto& target) {
+            return std::ranges::any_of(endpoints, [&](SourceLocation endpoint) {
+                return sameDeclaration(*target.symbol, endpoint);
+            });
+        }) || !collectConfiguredMethodReferences(endpoints, targetName, selected, true))
+            return std::nullopt;
+        hasRenamedClassMethod = methodName;
+        firstOrdinaryTarget = targetSymbols.size();
+    }
+    bool renamedConstraintFamily = false;
+    SmallVector<SourceLocation, 2> processedExternEndpoints;
+    for (size_t targetIndex = firstOrdinaryTarget; targetIndex < targetSymbols.size(); targetIndex++) {
         ctx.throwIfCancelled("while finding references");
-        const auto& target = targetSymbols[targetIndex];
+        const auto target = targetSymbols[targetIndex];
         const auto* targetSymbol = target.symbol;
+        if (forRename && targetSymbol->kind == ast::SymbolKind::EnumValue) {
+            const auto* node = targetSymbol->getSyntax();
+            const auto* member = node ? node->as_if<syntax::DeclaratorSyntax>() : nullptr;
+            if (member && !member->dimensions.empty())
+                throw lsp::RequestFailed(generatedEnumRenameError);
+        }
+        if (forRename && targetSymbol->name != renameTo) {
+            if (auto* constraint = targetSymbol->as_if<ast::ConstraintBlockSymbol>()) {
+                if (!renamedConstraintFamily && !collectConstraintRename(*constraint))
+                    return std::nullopt;
+                renamedConstraintFamily = true;
+                continue;
+            }
+        }
+        const auto* classMethod = getClassMethod(*targetSymbol);
+        if (forRename && classMethod && !canRenameClassMethod(*targetSymbol, *classMethod, renameTo))
+            return std::nullopt;
+        const bool checkClassMethodUses = forRename && classMethod == targetSymbol &&
+                                          targetSymbol->name != renameTo;
+        hasRenamedClassMethod |= checkClassMethodUses;
+        const auto targetDeclaration = getReferenceDeclarationLocation(*targetSymbol);
+        if (forRename && targetSymbol->name != renameTo) {
+            const auto* declaration = targetSymbol->getSyntax();
+            if (declaration && declaration->kind == syntax::SyntaxKind::FunctionPrototype)
+                declaration = declaration->parent;
+            const auto* dpiImport = declaration ? declaration->as_if<syntax::DPIImportSyntax>()
+                                                : nullptr;
+            if (dpiImport && !dpiImport->c_identifier &&
+                !preserveDpiLinkage(dpiImport->method->keyword, targetSymbol->name)) {
+                return std::nullopt;
+            }
+        }
+        if (forRename && targetSymbol->kind == ast::SymbolKind::ConfigBlock) {
+            const auto& topOptions = options.getOrDefault<ast::CompilationOptions>().topModules;
+            auto* library = targetSymbol->getSourceLibrary();
+            if (topOptions.contains(targetSymbol->name) ||
+                (library && topOptions.contains(fmt::format("{}.{}", library->name,
+                                                            targetSymbol->name))))
+                return std::nullopt;
+        }
+        // An expansion location can point at fixed macro text or at the start
+        // of a pasted token. Neither is an independently editable declaration.
+        if (forRename && sm.isMacroLoc(targetDeclaration) &&
+            !ShallowAnalysis::editableMacroArgument(targetDeclaration, targetSymbol->name,
+                                                   sm))
+            return std::nullopt;
+        if (const auto* partner = externClassMethodPartner(*targetSymbol)) {
+            const auto partnerDeclaration = getReferenceDeclarationLocation(*partner);
+            const SourceLocation endpoints[] = {sm.getFullyOriginalLoc(targetDeclaration),
+                                                sm.getFullyOriginalLoc(partnerDeclaration)};
+            if (std::ranges::any_of(processedExternEndpoints, [&](SourceLocation endpoint) {
+                    return sameDeclaration(*targetSymbol, endpoint);
+                }))
+                continue;
+
+            if (forRename) {
+                const auto* partnerMethod = getClassMethod(*partner);
+                if (!canRenameClassMethod(*partner, *partnerMethod, renameTo) ||
+                    (sm.isMacroLoc(partnerDeclaration) &&
+                     !ShallowAnalysis::editableMacroArgument(partnerDeclaration, partner->name,
+                                                              sm)))
+                    return std::nullopt;
+                if (!std::ranges::all_of(std::span(targetSymbols.data(), initialTargets),
+                                         [&](const auto& initial) {
+                    return sameDeclaration(*initial.symbol, endpoints[0]) ||
+                           sameDeclaration(*initial.symbol, endpoints[1]);
+                }))
+                    return std::nullopt;
+            }
+
+            processedExternEndpoints.push_back(endpoints[0]);
+            processedExternEndpoints.push_back(endpoints[1]);
+            addTargetSymbol(partner, target.analysis, target.analysisBuffer);
+            for (const auto* endpoint : {targetSymbol, partner}) {
+                if (auto declaration = physicalMemberDeclaration(*endpoint, sm, true)) {
+                    declarations.push_back(*declaration);
+                    if (includeDeclaration)
+                        references.push_back(*declaration);
+                }
+                else if (forRename) {
+                    return std::nullopt;
+                }
+            }
+
+            bool configured = false;
+            if (comp && m_designUsesConfiguredUnits) {
+                if (m_nativeInputsFailed || !ensureConfiguredReferenceSources()) {
+                    if (forRename)
+                        return std::nullopt;
+                }
+                else {
+                    configured =
+                        configuredSources->contains(sm.getFullPath(analysis->getBuffer())) &&
+                        std::ranges::all_of(endpoints, [&](SourceLocation endpoint) {
+                            return configuredSources->contains(sm.getFullPath(endpoint.buffer()));
+                        });
+                    if (configured) {
+                        const auto firstConfiguredReference = references.size();
+                        if (!collectConfiguredMethodReferences(endpoints, targetName, targetSymbol)) {
+                            if (forRename)
+                                return std::nullopt;
+                            if (snapshotRevision != m_snapshotRevision)
+                                references.resize(firstConfiguredReference);
+                        }
+                    }
+                }
+            }
+            if (!configured && !collectLocalExternReferences(endpoints, *targetSymbol))
+                return std::nullopt;
+            continue;
+        }
+        if (forRename && classMethod && getExternClassMethodPrototype(*classMethod))
+            return std::nullopt;
         const auto existingReferenceCount = references.size();
-        auto targetLoc = sm.getFullyOriginalLoc(targetSymbol->location);
+        if (!target.analysis->addConfigReferences(references, targetDeclaration, targetName,
+                                                   forRename, ctx))
+            return std::nullopt;
+        const auto firstBindReference = references.size();
+        if (!target.analysis->addBindReferences(references, targetDeclaration, targetName,
+                                                forRename, ctx))
+            return std::nullopt;
+        if (references.size() == firstBindReference && comp && m_designUsesConfiguredUnits) {
+            // Package-only analyses do not own the active hierarchy, but a bound expression
+            // can name an explicitly imported package member in its target scope.
+            for (const auto& source : m_openDocs) {
+                if (source == srcUri)
+                    continue;
+                auto sourceDoc = tryGetDocument(source);
+                if (!sourceDoc || !sourceDoc->getSyntaxTree(ctx)->getMetadata().hasBindDirectives)
+                    continue;
+                auto sourceAnalysis = sourceDoc->getAnalysis(ctx);
+                if (!sourceAnalysis->addBindReferences(references, targetDeclaration, targetName,
+                                                       forRename, ctx))
+                    return std::nullopt;
+                if (references.size() != firstBindReference)
+                    break;
+            }
+        }
+        auto targetLoc = sm.getFullyOriginalLoc(targetDeclaration);
         auto targetDoc = getDocument(URI::fromFile(sm.getFullPath(targetLoc.buffer())));
 
         const ast::Symbol* indexedSymbol = targetSymbol;
@@ -3872,10 +5520,65 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
             }
         };
 
+        const auto* targetScope = targetSymbol->getParentScope();
+        const auto kind = targetSymbol->kind;
+        const bool renameForwardType = forRename && renameTo != targetName &&
+                                       getFirstForwardTypedef(*targetSymbol);
+        if (renameForwardType && targetScope && targetScope->find(renameTo))
+            return std::nullopt;
+        if (forRename && renameTo != targetName && kind == ast::SymbolKind::TypeAlias &&
+            targetScope && targetScope->asSymbol().kind == ast::SymbolKind::ClassType) {
+            // A module can use the class through an interface port without mentioning its package.
+            bool configured = false;
+            if (comp && m_designUsesConfiguredUnits) {
+                if (m_nativeInputsFailed || !ensureConfiguredReferenceSources())
+                    return std::nullopt;
+                configured = configuredSources->contains(sm.getFullPath(targetLoc.buffer())) &&
+                    configuredSources->contains(sm.getFullPath(analysis->getBuffer()));
+                if (configured && !collectConfiguredMethodReferences(std::span(&targetLoc, 1),
+                                                                     targetName, targetSymbol))
+                    return std::nullopt;
+            }
+            if (!configured) {
+                for (const auto& openUri : m_openDocs) {
+                    ctx.checkpoint("while finding class typedef references");
+                    auto file = getDocument(openUri);
+                    if (!file || sm.getSourceText(file->getBuffer()).find(targetName) ==
+                                     std::string_view::npos)
+                        continue;
+                    auto fileAnalysis = file->getAnalysis(ctx);
+                    if (!scanClassReferenceDocument(*file, *fileAnalysis, std::span(&targetLoc, 1),
+                                                    targetName, targetSymbol, false)) {
+                        return std::nullopt;
+                    }
+                }
+            }
+        }
+        const bool unitMember = targetScope &&
+            targetScope->asSymbol().kind == ast::SymbolKind::CompilationUnit &&
+            kind != ast::SymbolKind::Definition && kind != ast::SymbolKind::Package &&
+            kind != ast::SymbolKind::ConfigBlock;
+        const bool collectedUnit = unitMember && addCompilationUnitReferences(
+            references, *target.analysis, *targetScope, targetDeclaration, targetName, forRename,
+            ctx);
+        if (forRename && unitMember && !collectedUnit)
+            return std::nullopt;
+
         // Add refs in declaration file, and remove declaration if requested
+        for (auto* forward = getFirstForwardTypedef(*targetSymbol); forward;
+             forward = forward->getNextForwardDecl()) {
+            if (auto range = physicalIdentifierRange(forward->location, forward->name, sm)) {
+                const auto declaration = toOriginalLocation(*range, sm);
+                declarations.push_back(declaration);
+                if (includeDeclaration)
+                    references.push_back(declaration);
+            }
+        }
         if (targetDoc) {
-            auto targetAnalysis = targetDoc->getAnalysis(ctx);
-            targetAnalysis->addLocalReferences(references, targetSymbol->location, targetName, ctx);
+            if (!collectedUnit) {
+                auto targetAnalysis = targetDoc->getAnalysis(ctx);
+                targetAnalysis->addLocalReferences(references, targetDeclaration, targetName, ctx);
+            }
             if (auto declaration = physicalMemberDeclaration(*targetSymbol, sm)) {
                 declarations.push_back(*declaration);
                 if (includeDeclaration && std::ranges::none_of(references, [&](const auto& r) {
@@ -3884,18 +5587,13 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
                     references.insert(references.begin() + existingReferenceCount, *declaration);
             }
             if (!includeDeclaration) {
-                auto targetLspLoc = lsp::Location{
-                    .uri = URI::fromFile(sm.getFullPath(targetLoc.buffer())),
-                    .range = toRange(SourceRange(targetLoc, targetLoc + targetSymbol->name.size()),
-                                     sm),
-                };
-                declarations.push_back(targetLspLoc);
-                references.erase(std::remove_if(references.begin(), references.end(),
-                                                [&](const lsp::Location& loc) {
-                                                    return loc.uri == targetLspLoc.uri &&
-                                                           loc.range == targetLspLoc.range;
-                                                }),
-                                 references.end());
+                if (auto range = physicalIdentifierRange(targetLoc, targetSymbol->name, sm)) {
+                    auto declaration = toOriginalLocation(*range, sm);
+                    declarations.push_back(declaration);
+                    std::erase_if(references, [&](const lsp::Location& loc) {
+                        return loc.uri == declaration.uri && loc.range == declaration.range;
+                    });
+                }
             }
         }
 
@@ -3913,6 +5611,11 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
             } break;
             case ast::SymbolKind::Definition: {
                 const auto& definition = targetSymbol->as<ast::DefinitionSymbol>();
+                // A nested definition is visible only in its declaring lexical scope. Its
+                // references were already resolved above, against their actual declarations.
+                if (targetScope && targetScope->asSymbol().kind != ast::SymbolKind::CompilationUnit &&
+                    targetScope->asSymbol().kind != ast::SymbolKind::Root)
+                    break;
                 if (definition.definitionKind == ast::DefinitionKind::Interface) {
                     processReferencingFiles(definition.name, findInterfaceReferencesInDocument);
                 }
@@ -3924,6 +5627,8 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
                 processReferencingFiles(targetName, findPkgReferencesInDocument);
             } break;
             default: {
+                if (unitMember)
+                    break;
                 if (targetSymbol->getParentScope() == nullptr ||
                     targetSymbol->getParentScope()->asSymbol().getParentScope() == nullptr) {
                     ctx.error(
@@ -3939,14 +5644,36 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
                     addMemberReferences(references, parentSymbol, *targetSymbol, false, ctx);
                 }
                 else if (gParentSymbol.kind == ast::SymbolKind::Package &&
-                         ast::Type::isKind(parentSymbol.kind)) {
-                    // submembers in the case of structs and enums
+                         (ast::Type::isKind(parentSymbol.kind) ||
+                          targetSymbol->kind == ast::SymbolKind::AssertionPort)) {
+                    // Resolve nested members and assertion formals after finding package references.
                     addMemberReferences(references, gParentSymbol, *targetSymbol, true, ctx);
                 }
                 else if (targetLoc.buffer() != target.analysisBuffer) {
-                    target.analysis->addLocalReferences(references, targetSymbol->location,
+                    target.analysis->addLocalReferences(references, targetDeclaration,
                                                         targetName, ctx);
                 }
+            }
+        }
+
+        if (const auto* method = classMethod == targetSymbol
+                                     ? targetSymbol->as_if<ast::SubroutineSymbol>()
+                                     : nullptr;
+            comp && m_designUsesConfiguredUnits && method &&
+            !method->isVirtual() && !method->flags.has(ast::MethodFlags::Constructor)) {
+            const auto firstConfiguredReference = references.size();
+            if (m_nativeInputsFailed) {
+                if (forRename)
+                    return std::nullopt;
+            }
+            else if (!collectConfiguredMethodReferences(std::span(&targetLoc, 1), targetName)) {
+                const bool configuredTarget =
+                    configuredSources->contains(sm.getFullPath(targetLoc.buffer())) &&
+                    configuredSources->contains(sm.getFullPath(analysis->getBuffer()));
+                if (forRename && (!configuredSourcesValid || configuredTarget))
+                    return std::nullopt;
+                if (snapshotRevision != m_snapshotRevision)
+                    references.resize(firstConfiguredReference);
             }
         }
 
@@ -3975,18 +5702,150 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         for (size_t i = existingReferenceCount; i < newReferenceEnd; i++) {
             ctx.throwIfCancelled("while resolving reference components");
             auto referenceDoc = getDocument(references[i].uri);
-            if (!referenceDoc || !referenceDoc->hasAnalysis())
+            if (!referenceDoc || !referenceDoc->hasAnalysis()) {
+                if (checkClassMethodUses)
+                    return std::nullopt;
                 continue;
+            }
 
             auto referenceAnalysis = referenceDoc->getAnalysis(ctx);
             auto referenceLoc = toSourceLocation(referenceAnalysis->getBuffer(),
                                                  references[i].range.start, sm);
-            if (!referenceLoc)
+            if (!referenceLoc) {
+                if (checkClassMethodUses)
+                    return std::nullopt;
                 continue;
+            }
 
             auto* referenceToken = referenceAnalysis->syntaxes.getWordTokenAt(*referenceLoc);
-            if (!referenceToken)
+            if (!referenceToken) {
+                if (checkClassMethodUses)
+                    return std::nullopt;
                 continue;
+            }
+
+            if (auto terminals = referenceAnalysis->getPathPulseTerminals(*referenceToken);
+                std::ranges::any_of(terminals, [&](const auto& terminal) {
+                    return toRange(terminal.range, sm) == references[i].range;
+                })) {
+                if (rename && (rename->spelling != renameTo ||
+                               renameTo.find('$') != std::string_view::npos ||
+                               !std::ranges::all_of(terminals, [&](const auto& terminal) {
+                                   return toRange(terminal.range, sm) != references[i].range ||
+                                          (terminal.symbol &&
+                                           sameDeclaration(*terminal.symbol, targetLoc));
+                               }))) {
+                    return std::nullopt;
+                }
+                continue;
+            }
+
+            if (renameForwardType) {
+                const auto* node = referenceAnalysis->syntaxes.getTokenParent(referenceToken);
+                const auto* qualified = node && node->parent
+                                            ? node->parent->as_if<syntax::ScopedNameSyntax>()
+                                            : nullptr;
+                const bool isQualified = qualified && qualified->right == node;
+                const bool isEndLabel = node && node->kind == syntax::SyntaxKind::NamedBlockClause;
+                if (!isQualified && !isEndLabel) {
+                    const auto ownerLocation = targetScope ? sm.getFullyOriginalLoc(
+                        targetScope->asSymbol().location) : SourceLocation{};
+                    for (auto* scope = referenceAnalysis->getScopeAt(*referenceLoc); scope;
+                         scope = scope->asSymbol().getParentScope()) {
+                        if (scope == targetScope ||
+                            (ownerLocation && sameDeclaration(scope->asSymbol(), ownerLocation)))
+                            break;
+                        if (scope->find(renameTo))
+                            return std::nullopt;
+                    }
+                }
+            }
+
+            if (!includeDeclaration && targetScope &&
+                targetScope->asSymbol().kind == ast::SymbolKind::InstanceBody) {
+                const auto* node = referenceAnalysis->syntaxes.getTokenParent(referenceToken);
+                if (node) {
+                    auto binding = referenceAnalysis->getExternFormalBinding(*referenceToken,
+                                                                                *node);
+                    if (binding && binding->prototypeName == *referenceToken &&
+                        sameDeclaration(*binding->symbol, targetLoc)) {
+                        declarations.push_back(references[i]);
+                        continue;
+                    }
+                }
+            }
+
+            if (checkClassMethodUses &&
+                sm.getFullyOriginalLoc(referenceToken->location()) != targetLoc &&
+                wouldRebindClassMethod(*referenceAnalysis, *referenceToken, renameTo))
+                return std::nullopt;
+
+            if (forRename && targetSymbol->name != renameTo &&
+                !canRenameInterfaceTypeMember(*referenceAnalysis, *referenceToken, targetLoc))
+                return std::nullopt;
+
+            if (forRename && targetSymbol->kind == ast::SymbolKind::Subroutine &&
+                targetSymbol->name != renameTo) {
+                const auto* owner = referenceAnalysis->syntaxes.getTokenParent(referenceToken);
+                const auto* dpiExport = owner ? owner->as_if<syntax::DPIExportSyntax>() : nullptr;
+                if (dpiExport && dpiExport->name == *referenceToken &&
+                    !dpiExport->c_identifier &&
+                    !preserveDpiLinkage(dpiExport->functionOrTask, targetSymbol->name)) {
+                    return std::nullopt;
+                }
+            }
+
+            if (auto clocking = referenceAnalysis->getImplicitClockingSignals(*referenceToken);
+                !clocking.empty()) {
+                if (rename && targetSymbol->name != renameTo) {
+                    const bool source = sameDeclaration(*clocking.front().source, targetLoc);
+                    const bool clockvar = sameDeclaration(*clocking.front().clockvar, targetLoc);
+                    if (source == clockvar ||
+                        !std::ranges::all_of(clocking, [&](const auto& binding) {
+                            return source == sameDeclaration(*binding.source, targetLoc) &&
+                                   clockvar == sameDeclaration(*binding.clockvar, targetLoc);
+                        })) {
+                        return std::nullopt;
+                    }
+                    auto original = std::string(referenceToken->rawText());
+                    if (original.starts_with('\\'))
+                        original += ' ';
+                    auto text = fmt::format("{} = {}", clockvar ? rename->spelling : original,
+                                            source ? rename->spelling : original);
+                    if (!addConnectionEdit(references[i], std::move(text)))
+                        return std::nullopt;
+                }
+                continue;
+            }
+
+            if (isImplicitPortName(*referenceAnalysis, *referenceToken)) {
+                // A shorthand is a use of both endpoints, without tying their identities.
+                // Expanding references from one side must leave the other side independent.
+                if (!rename)
+                    continue;
+                const auto symbols = referenceAnalysis->getSymbolsAtToken(referenceToken);
+                if (symbols.size() < 2 || symbols.size() % 2)
+                    return std::nullopt;
+                const bool actual = sameDeclaration(*symbols[0], targetLoc);
+                const bool formal = sameDeclaration(*symbols[1], targetLoc);
+                if (!actual && !formal)
+                    return std::nullopt;
+                for (size_t j = 2; j < symbols.size(); j += 2) {
+                    if (sameDeclaration(*symbols[j], targetLoc) != actual ||
+                        sameDeclaration(*symbols[j + 1], targetLoc) != formal)
+                        return std::nullopt;
+                }
+                std::string original(referenceToken->rawText());
+                if (original.starts_with('\\'))
+                    original += ' ';
+                if (actual != formal) {
+                    auto text = fmt::format("{}({})", formal ? rename->spelling : original,
+                                            actual ? rename->spelling : original);
+                    if (!addConnectionEdit(references[i], std::move(text)))
+                        return std::nullopt;
+                }
+                continue;
+            }
 
             // Tied declarations and multi-symbol tokens join the same reference component.
             addTargetsAt(referenceDoc, referenceAnalysis, referenceToken);
@@ -4007,6 +5866,67 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
             }
         }
         references.erase(output, references.end());
+    }
+
+    if (forRename) {
+        SmallVector<SourceLocation, 2> targets;
+        for (const auto& target : targetSymbols)
+            targets.push_back(getReferenceDeclarationLocation(*target.symbol));
+
+        if (renameTo != targetName && std::ranges::any_of(targetSymbols, [](const auto& target) {
+                return canBeWildcardEndpoint(*target.symbol);
+            })) {
+            auto compilation = analysis->getCompilation();
+            if (comp && m_designUsesConfiguredUnits && !m_nativeInputsFailed) {
+                compilation = comp->createActiveDesignContext(
+                    {}, ctx, ServerCompilation::InstanceIndexMode::OnDemand).retainCompilation();
+            }
+            auto isTarget = [&](const ast::Symbol& symbol) {
+                return std::ranges::any_of(targets, [&](SourceLocation loc) {
+                    return sameDeclaration(symbol, sm.getFullyOriginalLoc(loc));
+                });
+            };
+            if (compilation->getSourceManager() != &sm ||
+                !collectWildcardPortEdits(*compilation, sm, targetName, renameTo, rename->spelling,
+                                          isTarget, addConnectionEdit, ctx))
+                return std::nullopt;
+        }
+
+        // A macro can mention a member without its source file appearing in the
+        // name index used for ordinary references. Filter syntax before binding
+        // documents for this proof. Looking up a document can extend docs.
+        std::vector<std::shared_ptr<SlangDoc>> candidates;
+        candidates.reserve(docs.size());
+        for (const auto& [_, candidate] : docs)
+            candidates.push_back(candidate);
+
+        std::vector<lsp::Location> macroEdits;
+        std::vector<lsp::Location> otherBindings;
+        const auto name = targetName;
+        for (const auto& candidate : candidates) {
+            ctx.checkpoint("before checking macro rename uses");
+            auto tree = candidate->getSyntaxTree(ctx);
+            if (!tree)
+                continue;
+            collectTransformedMacroArguments(*tree, name, otherBindings, ctx);
+            if (!ShallowAnalysis::hasExpandedName(*tree, name, ctx))
+                continue;
+            auto bound = candidate->getAnalysis(ctx);
+            if (!bound->collectMacroRenameUses(targets, name, macroEdits, otherBindings, ctx))
+                return std::nullopt;
+        }
+
+        // A macro argument can be emitted with unrelated receiver types. Without
+        // rebinding its expansions under the new name, do not edit that method.
+        if ((hasRenamedClassMethod || renamedConstraintFamily) && !macroEdits.empty())
+            return std::nullopt;
+        references.insert(references.end(), macroEdits.begin(), macroEdits.end());
+        for (const auto& other : otherBindings) {
+            if (std::ranges::any_of(references, [&](const lsp::Location& edit) {
+                    return edit.uri == other.uri && edit.range == other.range;
+                }))
+                return std::nullopt;
+        }
     }
 
     // Cross-document discovery can append declarations after the local pass.
@@ -4035,8 +5955,33 @@ std::optional<lsp::WorkspaceEdit> ServerDriver::getDocRename(const URI& uri,
                                                              const lsp::Position& position,
                                                              std::string_view newName,
                                                              const lsp::RequestContext& ctx) {
+    if (newName.empty())
+        return std::nullopt;
+
+    std::string replacement;
+    if (newName.front() == '\\') {
+        // The trailing delimiter is not part of the identifier. Supply it
+        // even when this edit is immediately followed by a dot or punctuation.
+        newName.remove_prefix(1);
+        while (!newName.empty() && isTabOrSpace(newName.back()))
+            newName.remove_suffix(1);
+        if (newName.empty() || !std::ranges::all_of(newName, [](char c) {
+                return isPrintableASCII(c) && !isWhitespace(c);
+            }))
+            return std::nullopt;
+        replacement = fmt::format("\\{} ", newName);
+    }
+    else {
+        if (!isValidCIdChar(newName.front()) || isDecimalDigit(newName.front()) ||
+            !std::ranges::all_of(newName.substr(1),
+                                 [](char c) { return isValidCIdChar(c) || c == '$'; }))
+            return std::nullopt;
+        replacement = escapeIdentifier(newName).value_or(std::string(newName));
+    }
+
     // Reuse getDocReferences to find all locations (including declaration)
-    auto references = getDocReferences(uri, position, /* includeDeclaration */ true, ctx);
+    RenameEdits rename{.name = newName, .spelling = replacement, .connections = {}};
+    auto references = getDocReferences(uri, position, /* includeDeclaration */ true, ctx, &rename);
     if (!references || references->empty()) {
         return std::nullopt;
     }
@@ -4044,12 +5989,21 @@ std::optional<lsp::WorkspaceEdit> ServerDriver::getDocRename(const URI& uri,
     // Group edits by URI
     std::unordered_map<std::string, std::vector<lsp::TextEdit>> changes;
 
+    for (auto& [location, text] : rename.connections) {
+        requireFixedScopeQueryCoordinates(location.uri);
+        changes[location.uri.str()].push_back({.range = location.range, .newText = std::move(text)});
+    }
+
     for (const auto& loc : *references) {
         ctx.checkpoint("during rename edit collection");
+        if (std::ranges::any_of(rename.connections, [&](const auto& edit) {
+                return edit.first.uri == loc.uri && edit.first.range == loc.range;
+            }))
+            continue;
         requireFixedScopeQueryCoordinates(loc.uri);
         lsp::TextEdit edit{
             .range = loc.range,
-            .newText = std::string(newName),
+            .newText = replacement,
         };
         changes[loc.uri.str()].push_back(edit);
     }

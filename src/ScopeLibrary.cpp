@@ -2203,8 +2203,7 @@ bool ServerDriver::prepareScopeLibrary(
             planning = std::make_shared<ast::Compilation>(options);
             if (allowNativePlan)
                 planning->retainSourceOwner(driver.getSourceOwner());
-            for (const auto& tree : driver.syntaxTrees)
-                planning->addSyntaxTree(tree);
+            planning->addSyntaxTrees(driver.syntaxTrees);
         }
     };
     auto recordContextualTop = [&](const ast::InstanceSymbol& instance) {

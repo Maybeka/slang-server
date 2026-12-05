@@ -82,6 +82,12 @@ public:
 
     /// Whether this compilation has bindings to a selected full-design instance.
     bool hasActiveDesign() const { return m_activeDesign.has_value(); }
+    const ActiveDesignContext* getActiveDesign() const {
+        return m_activeDesign ? &*m_activeDesign : nullptr;
+    }
+    bool hasConfiguredProviders() const {
+        return m_activeDesign && m_activeDesign->hasConfiguredProviders();
+    }
     bool usesActiveDesign(const slang::ast::Compilation&) const;
 
     bool canPruneUnindexedInstances() const { return m_pruneUnindexedInstances; }

@@ -12,6 +12,7 @@
 #include "document/ShallowAnalysis.h"
 #include "document/SlangDoc.h"
 #include "lsp/SnippetString.h"
+#include "util/Formatting.h"
 #include "util/Converters.h"
 #include "util/SlangExtensions.h"
 #include <unordered_set>
@@ -144,7 +145,9 @@ public:
                 label += ", ";
             }
             first = false;
-            snippet.appendText(member.name).appendText(": ").appendTabstop();
+            snippet.appendText(escapeIdentifier(member.name).value_or(std::string(member.name)))
+                .appendText(": ")
+                .appendTabstop();
             label += member.name;
         }
         if (first)
@@ -245,7 +248,10 @@ public:
             item.kind = lsp::CompletionItemKind::Field;
             if (!followedByColon) {
                 SnippetString snippet;
-                snippet.appendText(member.name).appendText(": ").appendTabstop();
+                snippet
+                    .appendText(escapeIdentifier(member.name).value_or(std::string(member.name)))
+                    .appendText(": ")
+                    .appendTabstop();
                 item.insertText = snippet.getValue();
                 item.insertTextFormat = lsp::InsertTextFormat::Snippet;
             }

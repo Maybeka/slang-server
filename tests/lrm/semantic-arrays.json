@@ -1,0 +1,1909 @@
+[
+  {
+    "id": "array-bound-return-types",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top;\n shortint fixed_values[3] = '{1,2,3};\n shortint dyn_values[] = '{1,2,3};\n shortint assoc_values[string] = '{\"one\":1,\"two\":2};\n shortint queued_values[$] = '{1,2,3};\n localparam string MINIMAL = $typename(fixed_values.«m0:min»(«a0: »));\n localparam string MAXIMAL = $typename(fixed_values.«m1:max»(«a1: »));\n localparam string ASSOC_FOUND = $typename(assoc_values.«m2:find_index»(«a2:entry») with (entry > 0));\n localparam string ASSOC_FIRST = $typename(assoc_values.«m3:find_first_index»(«a3:entry») with (entry > 0));\n localparam string ASSOC_LAST = $typename(assoc_values.«m4:find_last_index»(«a4:entry») with (entry > 0));\n localparam string ASSOC_UNIQUE = $typename(assoc_values.«m5:unique_index»(«a5: »));\n localparam string MAP_FIXED = $typename(fixed_values.«m6:map»(«a6:entry») with (int'(entry)+1));\n localparam string MAP_DYNAMIC = $typename(dyn_values.«m7:map»(«a7:entry») with (int'(entry)+1));\n localparam string MAP_ASSOCIATIVE = $typename(assoc_values.«m8:map»(«a8:entry») with (int'(entry)+1));\n localparam string MAP_QUEUE = $typename(queued_values.«m9:map»(«a9:entry») with (int'(entry)+1));\n initial $display(MINIMAL, MAXIMAL, ASSOC_FOUND, ASSOC_FIRST, ASSOC_LAST, ASSOC_UNIQUE,\n                  MAP_FIXED, MAP_DYNAMIC, MAP_ASSOCIATIVE, MAP_QUEUE);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "a0",
+        "signatureContains": [
+          "function shortint$[$] array.min(",
+          "with (expression)"
+        ],
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "m0",
+        "hover": [
+          "function shortint$[$] array.min(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a1",
+        "signatureContains": [
+          "function shortint$[$] array.max(",
+          "with (expression)"
+        ],
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "m1",
+        "hover": [
+          "function shortint$[$] array.max(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a2",
+        "signatureContains": [
+          "function string$[$] array.find_index(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m2",
+        "hover": [
+          "function string$[$] array.find_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a3",
+        "signatureContains": [
+          "function string$[$] array.find_first_index(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m3",
+        "hover": [
+          "function string$[$] array.find_first_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a4",
+        "signatureContains": [
+          "function string$[$] array.find_last_index(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m4",
+        "hover": [
+          "function string$[$] array.find_last_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a5",
+        "signatureContains": [
+          "function string$[$] array.unique_index(",
+          "with (expression)"
+        ],
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "m5",
+        "hover": [
+          "function string$[$] array.unique_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a6",
+        "signatureContains": [
+          "function int$[0:2] array.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m6",
+        "hover": [
+          "function int$[0:2] array.map(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a7",
+        "signatureContains": [
+          "function int$[] array.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m7",
+        "hover": [
+          "function int$[] array.map(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a8",
+        "signatureContains": [
+          "function int$[string] array.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m8",
+        "hover": [
+          "function int$[string] array.map(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a9",
+        "signatureContains": [
+          "function int$[$] queue.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m9",
+        "hover": [
+          "function int$[$] queue.map(",
+          "with (expression)"
+        ]
+      }
+    ],
+    "expectedTypes": {
+      "MINIMAL": "shortint$[$]",
+      "MAXIMAL": "shortint$[$]",
+      "ASSOC_FOUND": "string$[$]",
+      "ASSOC_FIRST": "string$[$]",
+      "ASSOC_LAST": "string$[$]",
+      "ASSOC_UNIQUE": "string$[$]",
+      "MAP_FIXED": "int$[0:2]",
+      "MAP_DYNAMIC": "int$[]",
+      "MAP_ASSOCIATIVE": "int$[string]",
+      "MAP_QUEUE": "int$[$]"
+    },
+    "defects": [
+      "S033",
+      "S034"
+    ]
+  },
+  {
+    "id": "array-iterator-arguments",
+    "lrm": "7.9.5; 7.10.2; 7.12",
+    "files": {
+      "top.sv": "module top;\n  shortint values_by_key[string] = '{\"one\":1,\"two\":2};\n  shortint values[$] = '{1,2,3};\n  string key;\n  int result;\n  initial begin\n    void'(values_by_key.«find:find_index»(«iter:entry», «index:key_at») with («with_body:entry» > 0 && entry.«index_use:key_at»(«dim:1») != \"\"));\n    void'(values_by_key.«first:first»(«key:key»));\n    values.«sort:sort»(«sort_it:item_arg») with (item_arg + 1);\n    result = values.«size:size»(«size_slot: »);\n    void'(values.«min:min»(«min_it:entry») with (int'(entry)));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "find",
+        "hover": [
+          "function string$[$] array.find_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "iter",
+        "signatureContains": [
+          "find_index",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "index",
+        "signatureContains": [
+          "find_index",
+          "with (expression)"
+        ],
+        "activeParameter": 1,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "with_body",
+        "signature": "",
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "index_use",
+        "hover": [
+          "function string item.key_at([int dimension])"
+        ]
+      },
+      {
+        "at": "dim",
+        "signature": "function string item.key_at([int dimension])",
+        "activeParameter": 0,
+        "expectedParameters": [
+          "int dimension"
+        ]
+      },
+      {
+        "at": "first",
+        "hover": [
+          "function int array.first(ref string index)"
+        ]
+      },
+      {
+        "at": "key",
+        "signature": "function int array.first(ref string index)",
+        "activeParameter": 0,
+        "expectedParameters": [
+          "ref string index"
+        ]
+      },
+      {
+        "at": "sort",
+        "hover": [
+          "function void queue.sort(",
+          "[with (expression)]"
+        ]
+      },
+      {
+        "at": "sort_it",
+        "signatureContains": [
+          "void queue.sort",
+          "[with (expression)]"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "size",
+        "hover": [
+          "function int queue.size()"
+        ]
+      },
+      {
+        "at": "size_slot",
+        "signature": "function int queue.size()",
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "min",
+        "hover": [
+          "function shortint$[$] queue.min(",
+          "[with (expression)]"
+        ]
+      },
+      {
+        "at": "min_it",
+        "signatureContains": [
+          "shortint$[$] queue.min",
+          "[with (expression)]"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      }
+    ],
+    "defects": [
+      "S033",
+      "S034"
+    ]
+  },
+  {
+    "id": "array-iterator-arguments-2017",
+    "lrm": "7.12",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "module top;\n shortint values[2] = '{1,2};\n initial void'(values.«find:find»(«iter:item_arg») with (item_arg > 0));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "find",
+        "hover": [
+          "function shortint$[$] array.find([iterator]) with (expression)"
+        ]
+      },
+      {
+        "at": "iter",
+        "signature": "function shortint$[$] array.find([iterator]) with (expression)",
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator"
+        ]
+      }
+    ],
+    "defects": [
+      "S033",
+      "S034"
+    ]
+  },
+  {
+    "id": "subroutine-call-returning-queue-method",
+    "lrm": "13.4.1; 7.10",
+    "files": {
+      "top.sv": "module top;\n  typedef int queue_t[$];\n  function automatic queue_t «fn:make»();\n    return {1,2};\n  endfunction\n  int size;\n  initial size = «call:make»().«method:size»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "method",
+        "hover": [
+          "size",
+          "queue"
+        ],
+        "completion": {
+          "size": true,
+          "push_back": true
+        }
+      }
+    ],
+    "defects": [
+      "S033"
+    ]
+  },
+  {
+    "id": "subroutine-call-returning-queue-method-no-build",
+    "lrm": "13.4.1; 7.10",
+    "files": {
+      "top.sv": "module top;\n  typedef int queue_t[$];\n  function automatic queue_t «fn:make»();\n    return {1,2};\n  endfunction\n  int size;\n  initial size = «call:make»().«method:size»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "method",
+        "hover": [
+          "size",
+          "queue"
+        ],
+        "completion": {
+          "size": true,
+          "push_back": true
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S033"
+    ]
+  },
+  {
+    "id": "subroutine-queue-variable-method-control",
+    "lrm": "7.10",
+    "files": {
+      "top.sv": "module top;\n  typedef int queue_t[$];\n  queue_t data;\n  int count;\n  initial count = data.«method:size»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "method",
+        "hover": [
+          "size",
+          "queue"
+        ],
+        "completion": {
+          "size": true,
+          "push_back": true
+        }
+      }
+    ],
+    "defects": [
+      "S033"
+    ]
+  },
+  {
+    "id": "subroutine-queue-variable-method-control-no-build",
+    "lrm": "7.10",
+    "files": {
+      "top.sv": "module top;\n  typedef int queue_t[$];\n  queue_t data;\n  int count;\n  initial count = data.«method:size»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "method",
+        "hover": [
+          "size",
+          "queue"
+        ],
+        "completion": {
+          "size": true,
+          "push_back": true
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S033"
+    ]
+  },
+  {
+    "id": "array-method-completion-with-clauses",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top;\n shortint data[] = '{1,2,3};\n shortint result[$];\n int total;\n initial begin\n  total=data.«sum:sum»;\n  data.«sort:sort»;\n  result=data.«find:find» with (item>0);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "sum",
+        "completion": {
+          "sum": 3
+        },
+        "compileCompletion": {
+          "label": "sum"
+        }
+      },
+      {
+        "at": "sort",
+        "completion": {
+          "sort": 3
+        },
+        "compileCompletion": {
+          "label": "sort"
+        }
+      },
+      {
+        "at": "find",
+        "completion": {
+          "find": 3
+        },
+        "compileCompletion": {
+          "label": "find",
+          "replacePlaceholders": {
+            "${1:item.expr}": "item > 0"
+          }
+        }
+      }
+    ],
+    "defects": [
+      "S035"
+    ]
+  },
+  {
+    "id": "iterator-index-override-2023",
+    "lrm": "7.12",
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "module top;\n  typedef struct {int «field:index»;} T;\n  T values[2];\n  T filtered[$] = values.find(item, «aliasDeclaration:idx») with (item.«fieldRef:index» != item.«alias:idx»(«argument:1»));\n  initial $display(filtered.size());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "alias",
+        "definition": [
+          "aliasDeclaration"
+        ],
+        "hover": [
+          "Built-in method",
+          "function int item.idx([int dimension])"
+        ],
+        "completion": {
+          "idx": 3,
+          "index": 10
+        }
+      },
+      {
+        "at": "fieldRef",
+        "definition": [
+          "field"
+        ],
+        "hover": [
+          "Field",
+          "int index;"
+        ]
+      },
+      {
+        "at": "argument",
+        "signature": "function int item.idx([int dimension])",
+        "activeParameter": 0,
+        "expectedParameters": [
+          "int dimension"
+        ]
+      }
+    ],
+    "defects": [
+      "L11",
+      "S037"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "iterator-index-override-2017",
+    "lrm": "7.12",
+    "standard": "1800-2017",
+    "diagnosticAnchors": {
+      "argument": {
+        "message": "language feature is not supported in version 1800-2017"
+      }
+    },
+    "files": {
+      "top.sv": "module top;\n  int values[2];\n  int result = values.sum(item, «argument:idx») with (item.«alias:idx»);\n  initial $display(result);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "alias",
+        "definition": [],
+        "hoverAbsent": [
+          "Built-in method",
+          "item.idx("
+        ],
+        "completion": {
+          "idx": null
+        },
+        "hover": []
+      }
+    ],
+    "defects": [
+      "L11",
+      "S037"
+    ],
+    "errors": {
+      "top.sv": [
+        "language feature is not supported in version 1800-2017"
+      ]
+    },
+    "cliErrors": [
+      "WrongLanguageVersion"
+    ]
+  },
+  {
+    "id": "iterator-index-default-2017",
+    "lrm": "7.12",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "module top;\n  int values[2];\n  int result = values.sum with (item.«method:index»);\n  initial $display(result);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "method",
+        "definition": [],
+        "hover": [
+          "Built-in method",
+          "function int item.index([int dimension])"
+        ],
+        "completion": {
+          "index": 3
+        }
+      }
+    ],
+    "defects": [
+      "L11",
+      "S037"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "iterator-index-nested-2023",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top;\n  int values[2], other[2];\n  int filtered[$] = values.find(item, «outerDeclaration:idx») with (other.sum(other_item, «innerDeclaration:other_idx») with (item.«outer:idx» + other_item.«inner:other_idx») > 0);\n  initial $display(filtered.size());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outer",
+        "definition": [
+          "outerDeclaration"
+        ],
+        "hover": [
+          "Built-in method",
+          "item.idx("
+        ],
+        "completion": {
+          "idx": 3,
+          "other_idx": null,
+          "index": null
+        }
+      },
+      {
+        "at": "inner",
+        "definition": [
+          "innerDeclaration"
+        ],
+        "hover": [
+          "Built-in method",
+          "item.other_idx("
+        ],
+        "completion": {
+          "other_idx": 3,
+          "idx": null,
+          "index": null
+        }
+      }
+    ],
+    "defects": [
+      "L11",
+      "S037"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "iterator-index-shadow-and-chain-2023",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top;\n  typedef struct {int «nested:idx»;} Leaf;\n  typedef struct {Leaf item; int idx;} T;\n  T values[2];\n  T filtered[$] = values.find(item, «declaration:idx») with (item.item.«real:idx» != item.«alias:idx»);\n  initial $display(filtered.size());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "alias",
+        "definition": [
+          "declaration"
+        ],
+        "hover": [
+          "Built-in method",
+          "item.idx("
+        ],
+        "completion": {
+          "idx": 3,
+          "index": null
+        }
+      },
+      {
+        "at": "real",
+        "definition": [
+          "nested"
+        ],
+        "hover": [
+          "Field",
+          "int idx;"
+        ]
+      }
+    ],
+    "defects": [
+      "L11",
+      "S037"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "iterator-index-special-spellings-2023",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top;\n  int values[2];\n  int first = values.sum(item, «randomizeDecl:randomize») with (item.«randomize:randomize»);\n  int second = values.sum(item, «escapedDecl:\\some-index» ) with (item.«escaped:\\some-index» );\n  int third = values.sum(item, «sameDecl:item») with (item.«same:item»(«argument:1»));\n  initial $display(first, second, third);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "randomize",
+        "definition": [
+          "randomizeDecl"
+        ],
+        "hover": [
+          "Built-in method",
+          "item.randomize("
+        ]
+      },
+      {
+        "at": "escaped",
+        "definition": [
+          "escapedDecl"
+        ],
+        "hover": [
+          "Built-in method",
+          "item.\\some-index ("
+        ],
+        "completion": {
+          "some-index": 3
+        }
+      },
+      {
+        "at": "same",
+        "definition": [
+          "sameDecl"
+        ],
+        "hover": [
+          "Built-in method",
+          "item.item("
+        ],
+        "completion": {
+          "item": 3
+        }
+      },
+      {
+        "at": "argument",
+        "signature": "function int item.item([int dimension])",
+        "activeParameter": 0,
+        "expectedParameters": [
+          "int dimension"
+        ]
+      }
+    ],
+    "defects": [
+      "L11",
+      "S037"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "array-method-keywords-and-iterator-formal",
+    "lrm": "7.12; A.8.2",
+    "files": {
+      "top.sv": "module top;\n  int «numbers:values»[$] = {1, 3, 3};\n  localparam int «border:LIMIT» = 2;\n  int «outer:item»;\n  int out[$], count;\n  initial begin\n    out = «arr_use:values».«find:find»(«formal:x») with («it:x» > «limit:LIMIT»);\n    out = «unique_recv:values».«unique_m:unique» with («implicit:item» % «count_use:LIMIT»);\n    count = «and_recv:values».«and_m:and»() with («implicit2:item» > «limit2:LIMIT»);\n    count += «or_recv:values».«or_m:or»;\n    count += «xor_recv:values».«xor_m:xor»();\n    count += «outside:item»;\n    count += «plain_ref:LIMIT»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arr_use",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "it",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "unique_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "count_use",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "and_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "limit2",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "or_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "xor_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "plain_ref",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "find",
+        "hover": [
+          "find"
+        ]
+      },
+      {
+        "at": "unique_m",
+        "hover": [
+          "unique"
+        ]
+      },
+      {
+        "at": "and_m",
+        "hover": [
+          "and"
+        ]
+      },
+      {
+        "at": "or_m",
+        "hover": [
+          "or"
+        ]
+      },
+      {
+        "at": "xor_m",
+        "hover": [
+          "xor"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "outside"
+        ]
+      },
+      {
+        "at": "border",
+        "references": [
+          "limit",
+          "count_use",
+          "limit2",
+          "plain_ref"
+        ]
+      },
+      {
+        "at": "limit",
+        "hover": [
+          "LIMIT"
+        ]
+      }
+    ],
+    "defects": [
+      "S038"
+    ]
+  },
+  {
+    "id": "array-method-keywords-and-iterator-formal-no-build",
+    "lrm": "7.12; A.8.2",
+    "files": {
+      "top.sv": "module top;\n  int «numbers:values»[$] = {1, 3, 3};\n  localparam int «border:LIMIT» = 2;\n  int «outer:item»;\n  int out[$], count;\n  initial begin\n    out = «arr_use:values».«find:find»(«formal:x») with («it:x» > «limit:LIMIT»);\n    out = «unique_recv:values».«unique_m:unique» with («implicit:item» % «count_use:LIMIT»);\n    count = «and_recv:values».«and_m:and»() with («implicit2:item» > «limit2:LIMIT»);\n    count += «or_recv:values».«or_m:or»;\n    count += «xor_recv:values».«xor_m:xor»();\n    count += «outside:item»;\n    count += «plain_ref:LIMIT»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arr_use",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "it",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "unique_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "count_use",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "and_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "limit2",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "or_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "xor_recv",
+        "definition": [
+          "numbers"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "plain_ref",
+        "definition": [
+          "border"
+        ]
+      },
+      {
+        "at": "find",
+        "hover": [
+          "find"
+        ]
+      },
+      {
+        "at": "unique_m",
+        "hover": [
+          "unique"
+        ]
+      },
+      {
+        "at": "and_m",
+        "hover": [
+          "and"
+        ]
+      },
+      {
+        "at": "or_m",
+        "hover": [
+          "or"
+        ]
+      },
+      {
+        "at": "xor_m",
+        "hover": [
+          "xor"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "outside"
+        ]
+      },
+      {
+        "at": "border",
+        "references": [
+          "limit",
+          "count_use",
+          "limit2",
+          "plain_ref"
+        ]
+      },
+      {
+        "at": "limit",
+        "hover": [
+          "LIMIT"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S038"
+    ]
+  },
+  {
+    "id": "array-method-keywords-and-iterator-formal-border",
+    "lrm": "7.12; A.8.2",
+    "files": {
+      "top.sv": "module top;\n  int «numbers:values»[$] = {1, 3, 3};\n  localparam int «border:LIMIT» = 2;\n  int «outer:item»;\n  int out[$], count;\n  initial begin\n    out = «arr_use:values».«find:find»(«formal:x») with («it:x» > «limit:LIMIT»);\n    out = «unique_recv:values».«unique_m:unique» with («implicit:item» % «count_use:LIMIT»);\n    count = «and_recv:values».«and_m:and»() with («implicit2:item» > «limit2:LIMIT»);\n    count += «or_recv:values».«or_m:or»;\n    count += «xor_recv:values».«xor_m:xor»();\n    count += «outside:item»;\n    count += «plain_ref:LIMIT»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "border",
+        "newName": "THRESHOLD",
+        "edits": {
+          "border": "THRESHOLD",
+          "limit": "THRESHOLD",
+          "count_use": "THRESHOLD",
+          "limit2": "THRESHOLD",
+          "plain_ref": "THRESHOLD"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S038"
+    ]
+  },
+  {
+    "id": "array-method-keywords-and-iterator-formal-outer",
+    "lrm": "7.12; A.8.2",
+    "files": {
+      "top.sv": "module top;\n  int «numbers:values»[$] = {1, 3, 3};\n  localparam int «border:LIMIT» = 2;\n  int «outer:item»;\n  int out[$], count;\n  initial begin\n    out = «arr_use:values».«find:find»(«formal:x») with («it:x» > «limit:LIMIT»);\n    out = «unique_recv:values».«unique_m:unique» with («implicit:item» % «count_use:LIMIT»);\n    count = «and_recv:values».«and_m:and»() with («implicit2:item» > «limit2:LIMIT»);\n    count += «or_recv:values».«or_m:or»;\n    count += «xor_recv:values».«xor_m:xor»();\n    count += «outside:item»;\n    count += «plain_ref:LIMIT»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "outer",
+        "newName": "fallback",
+        "edits": {
+          "outer": "fallback",
+          "outside": "fallback"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S038"
+    ]
+  },
+  {
+    "id": "array-method-keywords-and-iterator-formal-formal",
+    "lrm": "7.12; A.8.2",
+    "files": {
+      "top.sv": "module top;\n  int «numbers:values»[$] = {1, 3, 3};\n  localparam int «border:LIMIT» = 2;\n  int «outer:item»;\n  int out[$], count;\n  initial begin\n    out = «arr_use:values».«find:find»(«formal:x») with («it:x» > «limit:LIMIT»);\n    out = «unique_recv:values».«unique_m:unique» with («implicit:item» % «count_use:LIMIT»);\n    count = «and_recv:values».«and_m:and»() with («implicit2:item» > «limit2:LIMIT»);\n    count += «or_recv:values».«or_m:or»;\n    count += «xor_recv:values».«xor_m:xor»();\n    count += «outside:item»;\n    count += «plain_ref:LIMIT»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "value",
+        "edits": {
+          "formal": "value",
+          "it": "value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S038"
+    ]
+  },
+  {
+    "id": "array-method-result-following-with-clause",
+    "lrm": "7.12; A.8.2",
+    "files": {
+      "top.sv": "module top;\n  int «numbers:values»[$] = {1, 3, 3};\n  localparam int «border:LIMIT» = 2;\n  int «outer:item»;\n  int out[$], count;\n  initial begin\n    out = «arr_use:values».«find:find»(«formal:x») with («it:x» > «limit:LIMIT»);\n    out = «unique_recv:values».«unique_m:unique» with («implicit:item» % «count_use:LIMIT»);\n    count = «and_recv:values».«and_m:and»() with («implicit2:item» > «limit2:LIMIT»);\n    count += «or_recv:values».«or_m:or»;\n    count += «xor_recv:values».«xor_m:xor»();\n    count += «outside:item»;\n    count += values.find(x) with (x > LIMIT).«chain_unique:unique».«chain_size:size»();\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "chain_unique",
+        "hover": [
+          "unique"
+        ],
+        "completion": {
+          "unique": true
+        }
+      },
+      {
+        "at": "chain_size",
+        "hover": [
+          "size"
+        ],
+        "completion": {
+          "size": true
+        }
+      }
+    ],
+    "defects": [
+      "S039"
+    ]
+  },
+  {
+    "id": "array-method-result-following-with-clause-no-build",
+    "lrm": "7.12; A.8.2",
+    "files": {
+      "top.sv": "module top;\n  int «numbers:values»[$] = {1, 3, 3};\n  localparam int «border:LIMIT» = 2;\n  int «outer:item»;\n  int out[$], count;\n  initial begin\n    out = «arr_use:values».«find:find»(«formal:x») with («it:x» > «limit:LIMIT»);\n    out = «unique_recv:values».«unique_m:unique» with («implicit:item» % «count_use:LIMIT»);\n    count = «and_recv:values».«and_m:and»() with («implicit2:item» > «limit2:LIMIT»);\n    count += «or_recv:values».«or_m:or»;\n    count += «xor_recv:values».«xor_m:xor»();\n    count += «outside:item»;\n    count += values.find(x) with (x > LIMIT).«chain_unique:unique».«chain_size:size»();\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "chain_unique",
+        "hover": [
+          "unique"
+        ],
+        "completion": {
+          "unique": true
+        }
+      },
+      {
+        "at": "chain_size",
+        "hover": [
+          "size"
+        ],
+        "completion": {
+          "size": true
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S039"
+    ]
+  },
+  {
+    "id": "1800-2017-array-map-completion-control",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": null,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "S036"
+    ],
+    "standard": "1800-2017",
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "1800-2017-array-map-completion-control-no-build",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": null,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "S036"
+    ],
+    "standard": "1800-2017",
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "1800-2023-array-map-completion-control",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": true,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "S036"
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "1800-2023-array-map-completion-control-no-build",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": true,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "S036"
+    ],
+    "standard": "1800-2023",
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "array-bound-return-types-no-build",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top;\n shortint fixed_values[3] = '{1,2,3};\n shortint dyn_values[] = '{1,2,3};\n shortint assoc_values[string] = '{\"one\":1,\"two\":2};\n shortint queued_values[$] = '{1,2,3};\n localparam string MINIMAL = $typename(fixed_values.«m0:min»(«a0: »));\n localparam string MAXIMAL = $typename(fixed_values.«m1:max»(«a1: »));\n localparam string ASSOC_FOUND = $typename(assoc_values.«m2:find_index»(«a2:entry») with (entry > 0));\n localparam string ASSOC_FIRST = $typename(assoc_values.«m3:find_first_index»(«a3:entry») with (entry > 0));\n localparam string ASSOC_LAST = $typename(assoc_values.«m4:find_last_index»(«a4:entry») with (entry > 0));\n localparam string ASSOC_UNIQUE = $typename(assoc_values.«m5:unique_index»(«a5: »));\n localparam string MAP_FIXED = $typename(fixed_values.«m6:map»(«a6:entry») with (int'(entry)+1));\n localparam string MAP_DYNAMIC = $typename(dyn_values.«m7:map»(«a7:entry») with (int'(entry)+1));\n localparam string MAP_ASSOCIATIVE = $typename(assoc_values.«m8:map»(«a8:entry») with (int'(entry)+1));\n localparam string MAP_QUEUE = $typename(queued_values.«m9:map»(«a9:entry») with (int'(entry)+1));\n initial $display(MINIMAL, MAXIMAL, ASSOC_FOUND, ASSOC_FIRST, ASSOC_LAST, ASSOC_UNIQUE,\n                  MAP_FIXED, MAP_DYNAMIC, MAP_ASSOCIATIVE, MAP_QUEUE);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "a0",
+        "signatureContains": [
+          "function shortint$[$] array.min(",
+          "with (expression)"
+        ],
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "m0",
+        "hover": [
+          "function shortint$[$] array.min(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a1",
+        "signatureContains": [
+          "function shortint$[$] array.max(",
+          "with (expression)"
+        ],
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "m1",
+        "hover": [
+          "function shortint$[$] array.max(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a2",
+        "signatureContains": [
+          "function string$[$] array.find_index(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m2",
+        "hover": [
+          "function string$[$] array.find_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a3",
+        "signatureContains": [
+          "function string$[$] array.find_first_index(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m3",
+        "hover": [
+          "function string$[$] array.find_first_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a4",
+        "signatureContains": [
+          "function string$[$] array.find_last_index(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m4",
+        "hover": [
+          "function string$[$] array.find_last_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a5",
+        "signatureContains": [
+          "function string$[$] array.unique_index(",
+          "with (expression)"
+        ],
+        "activeParameter": null,
+        "expectedParameters": []
+      },
+      {
+        "at": "m5",
+        "hover": [
+          "function string$[$] array.unique_index(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a6",
+        "signatureContains": [
+          "function int$[0:2] array.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m6",
+        "hover": [
+          "function int$[0:2] array.map(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a7",
+        "signatureContains": [
+          "function int$[] array.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m7",
+        "hover": [
+          "function int$[] array.map(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a8",
+        "signatureContains": [
+          "function int$[string] array.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m8",
+        "hover": [
+          "function int$[string] array.map(",
+          "with (expression)"
+        ]
+      },
+      {
+        "at": "a9",
+        "signatureContains": [
+          "function int$[$] queue.map(",
+          "with (expression)"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "iterator",
+          "index_method"
+        ]
+      },
+      {
+        "at": "m9",
+        "hover": [
+          "function int$[$] queue.map(",
+          "with (expression)"
+        ]
+      }
+    ],
+    "defects": [
+      "S033",
+      "S034"
+    ],
+    "configureBuild": false
+  },
+  {
+    "id": "iterator-index-shadowing-and-explicit-default",
+    "defects": [
+      "S037"
+    ],
+    "lrm": "7.12",
+    "configureBuild": true,
+    "files": {
+      "top.sv": "module top;\n  int values[2], other[2];\n  int first = values.sum(item, «outerAlias:idx») with (\n      item.«outerUse:idx» + (other.sum(item, «innerAlias:idx») with (item.«innerUse:idx»)) + item.«outerAgain:idx»);\n  int second = values.sum(item, «explicitDefault:index») with (item.«defaultAliasUse:index»);\n  int third = values.sum with (item.«implicitDefaultUse:index»);\n  initial $display(first, second, third);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outerUse",
+        "definition": [
+          "outerAlias"
+        ]
+      },
+      {
+        "at": "innerUse",
+        "definition": [
+          "innerAlias"
+        ]
+      },
+      {
+        "at": "outerAgain",
+        "definition": [
+          "outerAlias"
+        ]
+      },
+      {
+        "at": "defaultAliasUse",
+        "definition": [
+          "explicitDefault"
+        ]
+      },
+      {
+        "at": "implicitDefaultUse",
+        "definition": []
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "iterator-index-shadowing-and-explicit-default-no-build",
+    "defects": [
+      "S037"
+    ],
+    "lrm": "7.12",
+    "configureBuild": false,
+    "files": {
+      "top.sv": "module top;\n  int values[2], other[2];\n  int first = values.sum(item, «outerAlias:idx») with (\n      item.«outerUse:idx» + (other.sum(item, «innerAlias:idx») with (item.«innerUse:idx»)) + item.«outerAgain:idx»);\n  int second = values.sum(item, «explicitDefault:index») with (item.«defaultAliasUse:index»);\n  int third = values.sum with (item.«implicitDefaultUse:index»);\n  initial $display(first, second, third);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outerUse",
+        "definition": [
+          "outerAlias"
+        ]
+      },
+      {
+        "at": "innerUse",
+        "definition": [
+          "innerAlias"
+        ]
+      },
+      {
+        "at": "outerAgain",
+        "definition": [
+          "outerAlias"
+        ]
+      },
+      {
+        "at": "defaultAliasUse",
+        "definition": [
+          "explicitDefault"
+        ]
+      },
+      {
+        "at": "implicitDefaultUse",
+        "definition": []
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "with-free-names-in-foreach",
+    "lrm": "7.12; 12.7.3",
+    "defects": [
+      "S038"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "module top;\n  int values[$] = {1,2,3};\n  int selected[$];\n  int «outer_limit:limit» = 10;\n  int «outer_item:item» = 20;\n  initial begin\n    int «block_limit:limit» = 1;\n    foreach (values[«index:i»]) begin\n      int «bound:bound» = 2;\n      selected = values.find(«iterator:x») with (\n        «element:x» > «limit_in_find:limit» + «bound_in_find:bound» + «index_in_find:i»\n      );\n      selected = values.find with («implicit:item» > «limit_in_implicit:limit»);\n    end\n    $display(«block_use:limit», «outer_item_use:item»);\n  end\n  initial $display(values.sum with («outer_implicit:item» + «outer_limit_use:limit»));\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "element",
+        "definition": [
+          "iterator"
+        ]
+      },
+      {
+        "at": "limit_in_find",
+        "definition": [
+          "block_limit"
+        ],
+        "hover": [
+          "limit"
+        ]
+      },
+      {
+        "at": "bound_in_find",
+        "definition": [
+          "bound"
+        ]
+      },
+      {
+        "at": "index_in_find",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "implicit",
+        "definition": []
+      },
+      {
+        "at": "limit_in_implicit",
+        "definition": [
+          "block_limit"
+        ]
+      },
+      {
+        "at": "outer_implicit",
+        "definition": []
+      },
+      {
+        "at": "outer_limit_use",
+        "definition": [
+          "outer_limit"
+        ]
+      },
+      {
+        "at": "block_use",
+        "definition": [
+          "block_limit"
+        ]
+      },
+      {
+        "at": "outer_item_use",
+        "definition": [
+          "outer_item"
+        ]
+      },
+      {
+        "at": "block_limit",
+        "references": [
+          "limit_in_find",
+          "limit_in_implicit",
+          "block_use"
+        ]
+      },
+      {
+        "at": "outer_limit",
+        "references": [
+          "outer_limit_use"
+        ]
+      },
+      {
+        "at": "outer_item",
+        "references": [
+          "outer_item_use"
+        ]
+      },
+      {
+        "at": "block_limit",
+        "newName": "threshold",
+        "edits": [
+          "block_limit",
+          "limit_in_find",
+          "limit_in_implicit",
+          "block_use"
+        ],
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "with-free-names-in-nested-iterators",
+    "lrm": "7.12",
+    "defects": [
+      "S038"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "module top;\n  int values[2], other[2];\n  localparam int «threshold:LIMIT»=2;\n  int filtered[$];\n  initial filtered = values.find(«outer:x») with (\n    other.sum(«inner:x») with («inner_use:x» + «inner_limit:LIMIT») >\n    «outer_use:x» + «outer_limit:LIMIT»\n  );\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "inner_use",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "inner_limit",
+        "definition": [
+          "threshold"
+        ]
+      },
+      {
+        "at": "outer_limit",
+        "definition": [
+          "threshold"
+        ]
+      },
+      {
+        "at": "inner",
+        "references": [
+          "inner_use"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "outer_use"
+        ]
+      },
+      {
+        "at": "threshold",
+        "references": [
+          "inner_limit",
+          "outer_limit"
+        ]
+      },
+      {
+        "at": "threshold",
+        "newName": "BORDER",
+        "edits": [
+          "threshold",
+          "inner_limit",
+          "outer_limit"
+        ],
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "with-free-names-in-foreach-no-build",
+    "lrm": "7.12; 12.7.3",
+    "defects": [
+      "S038"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "module top;\n  int values[$] = {1,2,3};\n  int selected[$];\n  int «outer_limit:limit» = 10;\n  int «outer_item:item» = 20;\n  initial begin\n    int «block_limit:limit» = 1;\n    foreach (values[«index:i»]) begin\n      int «bound:bound» = 2;\n      selected = values.find(«iterator:x») with (\n        «element:x» > «limit_in_find:limit» + «bound_in_find:bound» + «index_in_find:i»\n      );\n      selected = values.find with («implicit:item» > «limit_in_implicit:limit»);\n    end\n    $display(«block_use:limit», «outer_item_use:item»);\n  end\n  initial $display(values.sum with («outer_implicit:item» + «outer_limit_use:limit»));\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "element",
+        "definition": [
+          "iterator"
+        ]
+      },
+      {
+        "at": "limit_in_find",
+        "definition": [
+          "block_limit"
+        ],
+        "hover": [
+          "limit"
+        ]
+      },
+      {
+        "at": "bound_in_find",
+        "definition": [
+          "bound"
+        ]
+      },
+      {
+        "at": "index_in_find",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "implicit",
+        "definition": []
+      },
+      {
+        "at": "limit_in_implicit",
+        "definition": [
+          "block_limit"
+        ]
+      },
+      {
+        "at": "outer_implicit",
+        "definition": []
+      },
+      {
+        "at": "outer_limit_use",
+        "definition": [
+          "outer_limit"
+        ]
+      },
+      {
+        "at": "block_use",
+        "definition": [
+          "block_limit"
+        ]
+      },
+      {
+        "at": "outer_item_use",
+        "definition": [
+          "outer_item"
+        ]
+      },
+      {
+        "at": "block_limit",
+        "references": [
+          "limit_in_find",
+          "limit_in_implicit",
+          "block_use"
+        ]
+      },
+      {
+        "at": "outer_limit",
+        "references": [
+          "outer_limit_use"
+        ]
+      },
+      {
+        "at": "outer_item",
+        "references": [
+          "outer_item_use"
+        ]
+      },
+      {
+        "at": "block_limit",
+        "newName": "threshold",
+        "edits": [
+          "block_limit",
+          "limit_in_find",
+          "limit_in_implicit",
+          "block_use"
+        ],
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "with-free-names-in-nested-iterators-no-build",
+    "lrm": "7.12",
+    "defects": [
+      "S038"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "module top;\n  int values[2], other[2];\n  localparam int «threshold:LIMIT»=2;\n  int filtered[$];\n  initial filtered = values.find(«outer:x») with (\n    other.sum(«inner:x») with («inner_use:x» + «inner_limit:LIMIT») >\n    «outer_use:x» + «outer_limit:LIMIT»\n  );\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "inner_use",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "inner_limit",
+        "definition": [
+          "threshold"
+        ]
+      },
+      {
+        "at": "outer_limit",
+        "definition": [
+          "threshold"
+        ]
+      },
+      {
+        "at": "inner",
+        "references": [
+          "inner_use"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "outer_use"
+        ]
+      },
+      {
+        "at": "threshold",
+        "references": [
+          "inner_limit",
+          "outer_limit"
+        ]
+      },
+      {
+        "at": "threshold",
+        "newName": "BORDER",
+        "edits": [
+          "threshold",
+          "inner_limit",
+          "outer_limit"
+        ],
+        "compileRename": true
+      }
+    ]
+  }
+]

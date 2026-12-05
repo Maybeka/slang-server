@@ -78,6 +78,9 @@ module automatic m1 import p::*; #(int i = 1)
     (a, b, , .c({a, b[0]}));
      ^ Ref -> **Input Net** `a` in `m1`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`input a;`
         ^ Ref -> **Output Net** `b` in `m1`  \n\Type: `logic[1:0]`  \n\Width: `2`  \n\\n\\n\---\n\\n\`output [1:0] b;`
+              ^ Sym c : MultiPort
+                 ^ Ref -> **Input Net** `a` in `m1`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`input a;`
+                    ^ Ref -> **Output Net** `b` in `m1`  \n\Type: `logic[1:0]`  \n\Width: `2`  \n\\n\\n\---\n\\n\`output [1:0] b;`
 
     input a;
           ^ Sym a : Net
@@ -183,7 +186,7 @@ macromodule m3;
     ^^ Ref -> **Module** `m2`  \n\\n\\n\---\n\\n\`module m2 #(\n\    parameter i = 1,\n\    localparam j = i,\n\    parameter type x_t = bit\n\)\n\    (input int a[], (* bar = "asdf" *) output logic b = 1, ref c,\n\    input p::y2 d2,\n\     interface.mod d, .e());`
 
         .x_t(y_t)
-         ^^^ Ref -> **TypeAlias** `x_t` in `m2`  \n\Value: [`y_t (aka logic[1:0])`](<file:///tests/data/all.sv#L58,20>)  \n\Resolved Type: [`x_t (aka logic[1:0])`](<file:///tests/data/all.sv#L38,20>)  \n\Resolved Width: `2`  \n\\n\\n\---\n\\n\`parameter type x_t = bit`
+         ^^^ Ref -> **TypeParameter** `x_t` in `m2`  \n\Value: [`y_t (aka logic[1:0])`](<file:///tests/data/all.sv#L58,20>)  \n\Resolved Type: [`x_t (aka logic[1:0])`](<file:///tests/data/all.sv#L38,20>)  \n\Resolved Width: `2`  \n\\n\\n\---\n\\n\`parameter type x_t = bit`
              ^^^ Ref -> **TypeAlias** `y_t` in `m3`  \n\Resolved Type: [`y_t (aka logic[1:0])`](<file:///tests/data/all.sv#L58,20>)  \n\Resolved Width: `2`  \n\\n\\n\---\n\\n\`typedef p::y_t y_t;`
 
     ) m (, b, c, d, );
@@ -210,7 +213,7 @@ macromodule m3;
          ^ Ref -> **Parameter** `i` in `m2`  \n\Type: `logic signed[31:0]`  \n\Value: `1`  \n\\n\\n\---\n\\n\`parameter i = 1`
 
         .x_t(y2)
-         ^^^ Ref -> **TypeAlias** `x_t` in `m2`  \n\Value: [`y2 (aka logic[2:0])`](<file:///tests/data/all.sv#L65,19>)  \n\Resolved Type: [`x_t (aka logic[2:0])`](<file:///tests/data/all.sv#L38,20>)  \n\Resolved Width: `3`  \n\\n\\n\---\n\\n\`parameter type x_t = bit`
+         ^^^ Ref -> **TypeParameter** `x_t` in `m2`  \n\Value: [`y2 (aka logic[2:0])`](<file:///tests/data/all.sv#L65,19>)  \n\Resolved Type: [`x_t (aka logic[2:0])`](<file:///tests/data/all.sv#L38,20>)  \n\Resolved Width: `3`  \n\\n\\n\---\n\\n\`parameter type x_t = bit`
              ^^ Ref -> **TypeAlias** `y2` in `m3`  \n\Resolved Type: [`y2 (aka logic[2:0])`](<file:///tests/data/all.sv#L65,19>)  \n\Resolved Width: `3`  \n\\n\\n\---\n\\n\`typedef p::y2 y2;`
 
     ) m2_inst (
@@ -281,6 +284,7 @@ macromodule m3;
         wait fork;
 
         wait_order (m3.ev) f++;
+                    ^^ Ref -> **Module** `m3`  \n\\n\\n\---\n\\n\`macromodule m3;`
                        ^^ Ref -> **Variable** `ev` in `m3`  \n\Type: `event`  \n\\n\\n\---\n\\n\`event ev;`
                            ^ Ref -> **Variable** `f` in `m3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic f, z;`\n\\n\---\n\\n\Driven by initial at [all.sv:88:5](<file:///tests/data/all.sv#L88,5>)  \n\`initial begin\n\    repeat (3) @(negedge b) f = #2 1;\n\    wait (f) ++f;\n\    wait fork;\n\    wait_order (m3.ev) f++;\n\    fork : fkb\n\        static int i = 1;\n\        disable fork;\n\    join_none\n\    disable m3.foo;\n\    assign z = 1;\n\    deassign z;\n\    if (1) begin end else begin end\n\    unique0 casex (w)\n\        0, 1: ;\n\        default ;\n\    endcase\n\    case (w) inside\n\        [0: 3]: ;\n\    endcase\n\end`
 
@@ -299,6 +303,7 @@ macromodule m3;
 
 
         disable m3.foo;
+                ^^ Ref -> **Module** `m3`  \n\\n\\n\---\n\\n\`macromodule m3;`
                    ^^^ Ref -> **StatementBlock** `foo` in `m3`  \n\\n\\n\---\n\\n\`begin : foo\n\end : foo`
 
 
@@ -395,6 +400,9 @@ macromodule m3;
             struct {
 
                 bit [4:0] reg1, reg2, regd;
+                          ^^^^ Sym reg1 : Field
+                                ^^^^ Sym reg2 : Field
+                                      ^^^^ Sym regd : Field
 
             } Add;
               ^^^ Sym Add : Field
@@ -402,14 +410,18 @@ macromodule m3;
             union tagged {
 
                 bit [9:0] JmpU;
+                          ^^^^ Sym JmpU : Field
 
                 struct {
 
                     bit [1:0] cc;
+                              ^^ Sym cc : Field
 
                     bit [9:0] addr;
+                              ^^^^ Sym addr : Field
 
                 } JmpC;
+                  ^^^^ Sym JmpC : Field
 
             } Jmp;
               ^^^ Sym Jmp : Field
@@ -439,10 +451,12 @@ macromodule m3;
               ^ Ref -> **Variable** `v` in `m3`  \n\Type: [`UnpackedUnion VInt`](<file:///tests/data/all.sv#L132,11>)  \n\\n\\n\---\n\\n\`VInt v;`
 
             tagged Invalid &&& ~w : $display ("v is Invalid");
+                   ^^^^^^^ Ref -> **Field** `Invalid` in `m3::VInt`  \n\Type: `void`  \n\\n\\n\---\n\\n\`void Invalid;`
                                 ^ Ref -> **Net** `w` in `m3`  \n\Type: `logic[1:0]`  \n\Width: `2`  \n\\n\\n\---\n\\n\`wor [1:0] w = 1;`\n\\n\---\n\\n\Driven by continuous assignment at [all.sv:81:5](<file:///tests/data/all.sv#L81,5>)  \n\`assign (supply0, weak1) #(1:0:1, 2:1:0) w = 2;`\n\\n\---\n\\n\Driven by initializer at [all.sv:80:5](<file:///tests/data/all.sv#L80,5>)  \n\`wor [1:0] w = 1;`
                                     ^^^^^^^^ Sym $display : SystemName
 
             tagged Valid .n : $display ("v is Valid with value %d", n);
+                   ^^^^^ Ref -> **Field** `Valid` in `m3::VInt`  \n\Type: `int`  \n\Width: `32`  \n\\n\\n\---\n\\n\`int Valid;`
                           ^ Sym n : PatternVar
                               ^^^^^^^^ Sym $display : SystemName
                                                                     ^ Ref -> **PatternVar** `n` in `m3`  \n\Type: `int`  \n\Width: `32`  \n\\n\\n\---\n\\n\`.n`
@@ -455,6 +469,7 @@ macromodule m3;
               ^^^^^ Ref -> **Variable** `instr` in `m3`  \n\Type: [`UnpackedUnion Instr`](<file:///tests/data/all.sv#L145,11>)  \n\\n\\n\---\n\\n\`Instr instr;`
 
             tagged Add .s: case (s) matches
+                   ^^^ Ref -> **Field** `Add` in `m3::Instr`  \n\Type: [`UnpackedStruct struct{bit[4:0] reg1, bit[4:0] reg2, bit[4:0] regd}`](<file:///tests/data/all.sv#L135,13>)  \n\\n\\n\---\n\\n\`struct {\n\    bit [4:0] reg1, reg2, regd;\n\} Add;`
                         ^ Sym s : PatternVar
                                  ^ Ref -> **PatternVar** `s` in `m3`  \n\Type: [`UnpackedStruct struct{bit[4:0] reg1, bit[4:0] reg2, bit[4:0] regd}`](<file:///tests/data/all.sv#L135,13>)  \n\\n\\n\---\n\\n\`.s`
 
@@ -474,16 +489,19 @@ macromodule m3;
                           endcase
 
             tagged Jmp .j: case (j) matches
+                   ^^^ Ref -> **Field** `Jmp` in `m3::Instr`  \n\Type: [`UnpackedUnion union{bit[9:0] JmpU, struct{bit[1:0] cc, bit[9:0] addr} JmpC}`](<file:///tests/data/all.sv#L138,13>)  \n\\n\\n\---\n\\n\`union tagged {\n\    bit [9:0] JmpU;\n\    struct {\n\        bit [1:0] cc;\n\        bit [9:0] addr;\n\    } JmpC;\n\} Jmp;`
                         ^ Sym j : PatternVar
                                  ^ Ref -> **PatternVar** `j` in `m3`  \n\Type: [`UnpackedUnion union{bit[9:0] JmpU, struct{bit[1:0] cc, bit[9:0] addr} JmpC}`](<file:///tests/data/all.sv#L138,13>)  \n\\n\\n\---\n\\n\`.j`
 
                             tagged JmpU .a : pc = pc + a;
+                                   ^^^^ Ref -> **Field** `JmpU` in `m3`  \n\Type: `bit[9:0]`  \n\Width: `10`  \n\\n\\n\---\n\\n\`bit [9:0] JmpU;`
                                          ^ Sym a : PatternVar
                                              ^^ Ref -> **Variable** `pc` in `m3`  \n\Type: `longint`  \n\Width: `64`  \n\\n\\n\---\n\\n\`static longint pc = 'x;`\n\\n\---\n\\n\Driven by always_comb at [all.sv:128:5](<file:///tests/data/all.sv#L128,5>)  \n\`always_comb begin\n\    typedef union tagged {\n\        void Invalid;\n\        int Valid;\n\    } VInt;\n\    typedef union tagged {\n\        struct {\n\            bit [4:0] reg1, reg2, regd;\n\        } Add;\n\        union tagged {\n\            bit [9:0] JmpU;\n\            struct {\n\                bit [1:0] cc;\n\                bit [9:0] addr;\n\            } JmpC;\n\        } Jmp;\n\    } Instr;\n\    VInt v;\n\    Instr instr;\n\    automatic int rf[] = new [3];\n\    static longint pc = 'x;\n\    case (v) matches\n\        tagged Invalid &&& ~w : $display ("v is Invalid");\n\        tagged Valid .n : $display ("v is Valid with value %d", n);\n\    endcase\n\    case (instr) matches\n\        tagged Add .s: case (s) matches\n\                        '{.*, .*, 0} : ; // no op\n\                        '{.r1, .r2, .rd} : rf[rd] = rf[r1] + rf[r2];\n\                      endcase\n\        tagged Jmp .j: case (j) matches\n\                        tagged JmpU .a : pc = pc + a;\n\                        tagged JmpC '{.c, .a} : if (rf[c]) pc = a;\n\                       endcase\n\    endcase\n\    if (instr matches (tagged Jmp .j) &&&\n\        j matches (tagged JmpC '{cc:.c,addr:.a})) begin\n\        pc = c[0] & a[0];\n\        pc = instr matches (tagged Jmp .j) &&&\n\              j matches (tagged JmpC '{cc:.c,addr:.a}) ? c[0] & a[0] : 0;\n\    end\n\    else begin\n\    end\n\end`\n\\n\---\n\\n\Driven by initializer at [all.sv:150:9](<file:///tests/data/all.sv#L150,9>)  \n\`static longint pc = 'x;`
                                                   ^^ Ref -> **Variable** `pc` in `m3`  \n\Type: `longint`  \n\Width: `64`  \n\\n\\n\---\n\\n\`static longint pc = 'x;`\n\\n\---\n\\n\Driven by always_comb at [all.sv:128:5](<file:///tests/data/all.sv#L128,5>)  \n\`always_comb begin\n\    typedef union tagged {\n\        void Invalid;\n\        int Valid;\n\    } VInt;\n\    typedef union tagged {\n\        struct {\n\            bit [4:0] reg1, reg2, regd;\n\        } Add;\n\        union tagged {\n\            bit [9:0] JmpU;\n\            struct {\n\                bit [1:0] cc;\n\                bit [9:0] addr;\n\            } JmpC;\n\        } Jmp;\n\    } Instr;\n\    VInt v;\n\    Instr instr;\n\    automatic int rf[] = new [3];\n\    static longint pc = 'x;\n\    case (v) matches\n\        tagged Invalid &&& ~w : $display ("v is Invalid");\n\        tagged Valid .n : $display ("v is Valid with value %d", n);\n\    endcase\n\    case (instr) matches\n\        tagged Add .s: case (s) matches\n\                        '{.*, .*, 0} : ; // no op\n\                        '{.r1, .r2, .rd} : rf[rd] = rf[r1] + rf[r2];\n\                      endcase\n\        tagged Jmp .j: case (j) matches\n\                        tagged JmpU .a : pc = pc + a;\n\                        tagged JmpC '{.c, .a} : if (rf[c]) pc = a;\n\                       endcase\n\    endcase\n\    if (instr matches (tagged Jmp .j) &&&\n\        j matches (tagged JmpC '{cc:.c,addr:.a})) begin\n\        pc = c[0] & a[0];\n\        pc = instr matches (tagged Jmp .j) &&&\n\              j matches (tagged JmpC '{cc:.c,addr:.a}) ? c[0] & a[0] : 0;\n\    end\n\    else begin\n\    end\n\end`\n\\n\---\n\\n\Driven by initializer at [all.sv:150:9](<file:///tests/data/all.sv#L150,9>)  \n\`static longint pc = 'x;`
                                                        ^ Ref -> **PatternVar** `a` in `m3`  \n\Type: `bit[9:0]`  \n\Width: `10`  \n\\n\\n\---\n\\n\`.a`
 
                             tagged JmpC '{.c, .a} : if (rf[c]) pc = a;
+                                   ^^^^ Ref -> **Field** `JmpC` in `m3`  \n\Type: [`UnpackedStruct struct{bit[1:0] cc, bit[9:0] addr}`](<file:///tests/data/all.sv#L140,17>)  \n\\n\\n\---\n\\n\`struct {\n\    bit [1:0] cc;\n\    bit [9:0] addr;\n\} JmpC;`
                                            ^ Sym c : PatternVar
                                                ^ Sym a : PatternVar
                                                         ^^ Ref -> **Variable** `rf` in `m3`  \n\Type: `int$[]`  \n\\n\\n\---\n\\n\`automatic int rf[] = new [3];`
@@ -499,11 +517,15 @@ macromodule m3;
 
         if (instr matches (tagged Jmp .j) &&&
             ^^^^^ Ref -> **Variable** `instr` in `m3`  \n\Type: [`UnpackedUnion Instr`](<file:///tests/data/all.sv#L145,11>)  \n\\n\\n\---\n\\n\`Instr instr;`
+                                  ^^^ Ref -> **Field** `Jmp` in `m3::Instr`  \n\Type: [`UnpackedUnion union{bit[9:0] JmpU, struct{bit[1:0] cc, bit[9:0] addr} JmpC}`](<file:///tests/data/all.sv#L138,13>)  \n\\n\\n\---\n\\n\`union tagged {\n\    bit [9:0] JmpU;\n\    struct {\n\        bit [1:0] cc;\n\        bit [9:0] addr;\n\    } JmpC;\n\} Jmp;`
                                        ^ Sym j : PatternVar
 
             j matches (tagged JmpC '{cc:.c,addr:.a})) begin
             ^ Ref -> **PatternVar** `j` in `m3`  \n\Type: [`UnpackedUnion union{bit[9:0] JmpU, struct{bit[1:0] cc, bit[9:0] addr} JmpC}`](<file:///tests/data/all.sv#L138,13>)  \n\\n\\n\---\n\\n\`.j`
+                              ^^^^ Ref -> **Field** `JmpC` in `m3`  \n\Type: [`UnpackedStruct struct{bit[1:0] cc, bit[9:0] addr}`](<file:///tests/data/all.sv#L140,17>)  \n\\n\\n\---\n\\n\`struct {\n\    bit [1:0] cc;\n\    bit [9:0] addr;\n\} JmpC;`
+                                     ^^ Ref -> **Field** `cc` in `m3`  \n\Type: `bit[1:0]`  \n\Width: `2`  \n\\n\\n\---\n\\n\`bit [1:0] cc;`
                                          ^ Sym c : PatternVar
+                                           ^^^^ Ref -> **Field** `addr` in `m3`  \n\Type: `bit[9:0]`  \n\Width: `10`  \n\\n\\n\---\n\\n\`bit [9:0] addr;`
                                                  ^ Sym a : PatternVar
 
             pc = c[0] & a[0];
@@ -514,9 +536,16 @@ macromodule m3;
             pc = instr matches (tagged Jmp .j) &&&
             ^^ Ref -> **Variable** `pc` in `m3`  \n\Type: `longint`  \n\Width: `64`  \n\\n\\n\---\n\\n\`static longint pc = 'x;`\n\\n\---\n\\n\Driven by always_comb at [all.sv:128:5](<file:///tests/data/all.sv#L128,5>)  \n\`always_comb begin\n\    typedef union tagged {\n\        void Invalid;\n\        int Valid;\n\    } VInt;\n\    typedef union tagged {\n\        struct {\n\            bit [4:0] reg1, reg2, regd;\n\        } Add;\n\        union tagged {\n\            bit [9:0] JmpU;\n\            struct {\n\                bit [1:0] cc;\n\                bit [9:0] addr;\n\            } JmpC;\n\        } Jmp;\n\    } Instr;\n\    VInt v;\n\    Instr instr;\n\    automatic int rf[] = new [3];\n\    static longint pc = 'x;\n\    case (v) matches\n\        tagged Invalid &&& ~w : $display ("v is Invalid");\n\        tagged Valid .n : $display ("v is Valid with value %d", n);\n\    endcase\n\    case (instr) matches\n\        tagged Add .s: case (s) matches\n\                        '{.*, .*, 0} : ; // no op\n\                        '{.r1, .r2, .rd} : rf[rd] = rf[r1] + rf[r2];\n\                      endcase\n\        tagged Jmp .j: case (j) matches\n\                        tagged JmpU .a : pc = pc + a;\n\                        tagged JmpC '{.c, .a} : if (rf[c]) pc = a;\n\                       endcase\n\    endcase\n\    if (instr matches (tagged Jmp .j) &&&\n\        j matches (tagged JmpC '{cc:.c,addr:.a})) begin\n\        pc = c[0] & a[0];\n\        pc = instr matches (tagged Jmp .j) &&&\n\              j matches (tagged JmpC '{cc:.c,addr:.a}) ? c[0] & a[0] : 0;\n\    end\n\    else begin\n\    end\n\end`\n\\n\---\n\\n\Driven by initializer at [all.sv:150:9](<file:///tests/data/all.sv#L150,9>)  \n\`static longint pc = 'x;`
                  ^^^^^ Ref -> **Variable** `instr` in `m3`  \n\Type: [`UnpackedUnion Instr`](<file:///tests/data/all.sv#L145,11>)  \n\\n\\n\---\n\\n\`Instr instr;`
+                                       ^^^ Ref -> **Field** `Jmp` in `m3::Instr`  \n\Type: [`UnpackedUnion union{bit[9:0] JmpU, struct{bit[1:0] cc, bit[9:0] addr} JmpC}`](<file:///tests/data/all.sv#L138,13>)  \n\\n\\n\---\n\\n\`union tagged {\n\    bit [9:0] JmpU;\n\    struct {\n\        bit [1:0] cc;\n\        bit [9:0] addr;\n\    } JmpC;\n\} Jmp;`
+                                            ^ Sym j : PatternVar
 
                   j matches (tagged JmpC '{cc:.c,addr:.a}) ? c[0] & a[0] : 0;
                   ^ Ref -> **PatternVar** `j` in `m3`  \n\Type: [`UnpackedUnion union{bit[9:0] JmpU, struct{bit[1:0] cc, bit[9:0] addr} JmpC}`](<file:///tests/data/all.sv#L138,13>)  \n\\n\\n\---\n\\n\`.j`
+                                    ^^^^ Ref -> **Field** `JmpC` in `m3`  \n\Type: [`UnpackedStruct struct{bit[1:0] cc, bit[9:0] addr}`](<file:///tests/data/all.sv#L140,17>)  \n\\n\\n\---\n\\n\`struct {\n\    bit [1:0] cc;\n\    bit [9:0] addr;\n\} JmpC;`
+                                           ^^ Ref -> **Field** `cc` in `m3`  \n\Type: `bit[1:0]`  \n\Width: `2`  \n\\n\\n\---\n\\n\`bit [1:0] cc;`
+                                               ^ Sym c : PatternVar
+                                                 ^^^^ Ref -> **Field** `addr` in `m3`  \n\Type: `bit[9:0]`  \n\Width: `10`  \n\\n\\n\---\n\\n\`bit [9:0] addr;`
+                                                       ^ Sym a : PatternVar
                                                              ^ Ref -> **PatternVar** `c` in `m3`  \n\Type: `bit[1:0]`  \n\Width: `2`  \n\\n\\n\---\n\\n\`.c`
                                                                     ^ Ref -> **PatternVar** `a` in `m3`  \n\Type: `bit[9:0]`  \n\Width: `10`  \n\\n\\n\---\n\\n\`.a`
 
@@ -601,8 +630,8 @@ macromodule m3;
                       ^ Sym y : AssertionPort
 
             ##1 x |-> y;
-                ^ Ref -> **AssertionPort** `x` in `m3.genblk3.p1`  \n\\n\\n\---\n\\n\`x`
-                      ^ Ref -> **AssertionPort** `y` in `m3.genblk3.p1`  \n\\n\\n\---\n\\n\`y`
+                ^ Ref -> **AssertionPort** `x` in `m3.genblk3.p1`  \n\Formal parameter: `untyped x`  \n\\n\\n\---\n\\n\`x`
+                      ^ Ref -> **AssertionPort** `y` in `m3.genblk3.p1`  \n\Formal parameter: `untyped y`  \n\\n\\n\---\n\\n\`y`
 
         endproperty
 
@@ -652,14 +681,15 @@ macromodule m3;
                       ^ Sym r : Net
 
     rcmos #1step (q, r, s, t);
-                  ^ Ref -> **Net** `q` in `m3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`q`\n\\n\---\n\\n\Driven by continuous assignment at [all.sv:219:19](<file:///tests/data/all.sv#L219,19>)  \n\`q`\n\\n\---\n\\n\Driven by continuous assignment at [all.sv:218:20](<file:///tests/data/all.sv#L218,20>)  \n\`q`
-                     ^ Ref -> **Net** `r` in `m3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`r`
+                  ^ Ref -> **Net** `q` in `m3`  \n\Type: `logic`  \n\Net type: `wire`  \n\\n\\n\---\n\\n\`q`\n\\n\---\n\\n\Driven by continuous assignment at [all.sv:219:19](<file:///tests/data/all.sv#L219,19>)  \n\`q`\n\\n\---\n\\n\Driven by continuous assignment at [all.sv:218:20](<file:///tests/data/all.sv#L218,20>)  \n\`q`
+                     ^ Ref -> **Net** `r` in `m3`  \n\Type: `logic`  \n\Net type: `wire`  \n\\n\\n\---\n\\n\`r`
                         ^ Sym s : Net
                            ^ Sym t : Net
 
 
 
     defparam m3.m.i = 1:1:1;
+             ^^ Ref -> **Module** `m3`  \n\\n\\n\---\n\\n\`macromodule m3;`
                 ^ Ref -> `m2` `m` in `m3`  \n\\n\\n\---\n\\n\`m2 #(\n\    .x_t(y_t)\n\) m (, b, c, d, );`
                   ^ Ref -> **Parameter** `i` in `m2`  \n\Type: `logic signed[31:0]`  \n\Value: `1`  \n\\n\\n\---\n\\n\`parameter i = 1`
 
@@ -667,14 +697,14 @@ macromodule m3;
 
     clocking cb @(r or s);
              ^^ Sym cb : ClockingBlock
-                  ^ Ref -> **Net** `r` in `m3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`r`
-                       ^ Ref -> **Net** `s` in `m3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`s`
+                  ^ Ref -> **Net** `r` in `m3`  \n\Type: `logic`  \n\Net type: `wire`  \n\\n\\n\---\n\\n\`r`
+                       ^ Ref -> **Net** `s` in `m3`  \n\Type: `logic`  \n\Net type: `wire`  \n\\n\\n\---\n\\n\`s`
 
         default input posedge #3ps;
 
         input a = t;
               ^ Sym a : ClockVar
-                  ^ Ref -> **Net** `t` in `m3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`t`
+                  ^ Ref -> **Net** `t` in `m3`  \n\Type: `logic`  \n\Net type: `wire`  \n\\n\\n\---\n\\n\`t`
 
     endclocking
 
@@ -682,11 +712,12 @@ macromodule m3;
 
     global clocking cb2 @t; endclocking
                     ^^^ Sym cb2 : ClockingBlock
-                         ^ Ref -> **Net** `t` in `m3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`t`
+                         ^ Ref -> **Net** `t` in `m3`  \n\Type: `logic`  \n\Net type: `wire`  \n\\n\\n\---\n\\n\`t`
 
 
 
     default clocking cb;
+                     ^^ Ref -> **ClockingBlock** `cb` in `m3`  \n\\n\\n\---\n\\n\`clocking cb @(r or s);\n\    default input posedge #3ps;\n\    input a = t;\n\endclocking`
 
     default disable iff 1 dist { [1:2] :/ 3, 2 };
 
@@ -739,6 +770,7 @@ endprimitive
 
 
 (* attr = 3.14 *) bind m3.m m1 #(1) bound('x, , , );
+                       ^^ Ref -> **Module** `m3`  \n\\n\\n\---\n\\n\`macromodule m3;`
                           ^ Ref -> `m2` `m` in `m3`  \n\\n\\n\---\n\\n\`m2 #(\n\    .x_t(y_t)\n\) m (, b, c, d, );`
                             ^^ Ref -> **Module** `m1`  \n\\n\\n\---\n\\n\`module automatic m1 import p::*; #(int i = 1)\n\(a, b, , .c({a, b[0]}));`
                                     ^^^^^ Sym bound : Instance
@@ -1002,10 +1034,10 @@ checker assert_window1 (
 );
 
     default clocking @clock; endclocking
-                      ^^^^^ Ref -> **AssertionPort** `clock` in `assert_window1`  \n\\n\\n\---\n\\n\`event clock = $inferred_clock`
+                      ^^^^^ Ref -> **AssertionPort** `clock` in `assert_window1`  \n\Formal parameter: `input event clock = $inferred_clock`  \n\\n\\n\---\n\\n\`event clock = $inferred_clock`
 
     default disable iff reset;
-                        ^^^^^ Ref -> **AssertionPort** `reset` in `assert_window1`  \n\\n\\n\---\n\\n\`logic reset = $inferred_disable`
+                        ^^^^^ Ref -> **AssertionPort** `reset` in `assert_window1`  \n\Formal parameter: `input logic reset = $inferred_disable`  \n\\n\\n\---\n\\n\`logic reset = $inferred_disable`
 
     bit window = 1'b0, next_window = 1'b1;
         ^^^^^^ Sym window : Variable
@@ -1019,16 +1051,16 @@ checker assert_window1 (
     always_comb begin
 
         if (reset || window && end_event)
-            ^^^^^ Ref -> **AssertionPort** `reset` in `assert_window1`  \n\\n\\n\---\n\\n\`logic reset = $inferred_disable`
+            ^^^^^ Ref -> **AssertionPort** `reset` in `assert_window1`  \n\Formal parameter: `input logic reset = $inferred_disable`  \n\\n\\n\---\n\\n\`logic reset = $inferred_disable`
                      ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
-                               ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped end_event`
+                               ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\Formal parameter: `input untyped end_event`  \n\\n\\n\---\n\\n\`untyped end_event`
 
             next_window = 1'b0;
             ^^^^^^^^^^^ Ref -> **Variable** `next_window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_comb at [all.sv:336:5](<file:///tests/data/all.sv#L336,5>)  \n\`always_comb begin\n\    if (reset || window && end_event)\n\        next_window = 1'b0;\n\    else if (!window && start_event)\n\        next_window = 1'b1;\n\    else\n\        next_window = window;\n\end`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
 
         else if (!window && start_event)
                   ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
-                            ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped start_event`
+                            ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\Formal parameter: `input untyped start_event`  \n\\n\\n\---\n\\n\`untyped start_event`
 
             next_window = 1'b1;
             ^^^^^^^^^^^ Ref -> **Variable** `next_window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_comb at [all.sv:336:5](<file:///tests/data/all.sv#L336,5>)  \n\`always_comb begin\n\    if (reset || window && end_event)\n\        next_window = 1'b0;\n\    else if (!window && start_event)\n\        next_window = 1'b1;\n\    else\n\        next_window = window;\n\end`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
@@ -1044,7 +1076,7 @@ checker assert_window1 (
 
 
     always_ff @clock
-               ^^^^^ Ref -> **AssertionPort** `clock` in `assert_window1`  \n\\n\\n\---\n\\n\`event clock = $inferred_clock`
+               ^^^^^ Ref -> **AssertionPort** `clock` in `assert_window1`  \n\Formal parameter: `input event clock = $inferred_clock`  \n\\n\\n\---\n\\n\`event clock = $inferred_clock`
 
         window <= next_window;
         ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
@@ -1056,10 +1088,10 @@ checker assert_window1 (
              ^^^^^^^^ Sym p_window : Property
 
         start_event && !window |=> test_expr[+] ##0 end_event;
-        ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped start_event`
+        ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\Formal parameter: `input untyped start_event`  \n\\n\\n\---\n\\n\`untyped start_event`
                         ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
-                                   ^^^^^^^^^ Ref -> **AssertionPort** `test_expr` in `assert_window1`  \n\\n\\n\---\n\\n\`logic test_expr`
-                                                    ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped end_event`
+                                   ^^^^^^^^^ Ref -> **AssertionPort** `test_expr` in `assert_window1`  \n\Formal parameter: `input logic test_expr`  \n\\n\\n\---\n\\n\`logic test_expr`
+                                                    ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\Formal parameter: `input untyped end_event`  \n\\n\\n\---\n\\n\`untyped end_event`
 
     endproperty
 
@@ -1069,18 +1101,18 @@ checker assert_window1 (
     ^^^^^^^^ Sym a_window : StatementBlock
                                ^^^^^^^^ Ref -> **Property** `p_window` in `assert_window1`  \n\\n\\n\---\n\\n\`property p_window;\n\    start_event && !window |=> test_expr[+] ##0 end_event;\n\endproperty`
                                               ^^^^^^ Sym $error : SystemName
-                                                     ^^^^^^^^^ Ref -> **AssertionPort** `error_msg` in `assert_window1`  \n\\n\\n\---\n\\n\`string error_msg = "violation"`
+                                                     ^^^^^^^^^ Ref -> **AssertionPort** `error_msg` in `assert_window1`  \n\Formal parameter: `input string error_msg = "violation"`  \n\\n\\n\---\n\\n\`string error_msg = "violation"`
 
 
 
     generate if (clevel != cover_none) begin : cover_b
-                 ^^^^^^ Ref -> **AssertionPort** `clevel` in `assert_window1`  \n\\n\\n\---\n\\n\`coverage_level clevel = cover_all`
+                 ^^^^^^ Ref -> **AssertionPort** `clevel` in `assert_window1`  \n\Formal parameter: `input coverage_level clevel = cover_all`  \n\\n\\n\---\n\\n\`coverage_level clevel = cover_all`
                            ^^^^^^^^^^ Ref -> **EnumValue** `cover_none` in `coverage_level`  \n\Value: `0`  \n\\n\\n\---\n\\n\`typedef enum { cover_none, cover_all } coverage_level;`
                                                ^^^^^^^ Sym cover_b : GenerateBlock
 
         cover_window_open: cover property (start_event && !window)
         ^^^^^^^^^^^^^^^^^ Sym cover_window_open : StatementBlock
-                                           ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped start_event`
+                                           ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\Formal parameter: `input untyped start_event`  \n\\n\\n\---\n\\n\`untyped start_event`
                                                            ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
 
         $display("window_open covered");
@@ -1090,15 +1122,15 @@ checker assert_window1 (
         ^^^^^^^^^^^^ Sym cover_window : StatementBlock
 
             start_event && !window
-            ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped start_event`
+            ^^^^^^^^^^^ Ref -> **AssertionPort** `start_event` in `assert_window1`  \n\Formal parameter: `input untyped start_event`  \n\\n\\n\---\n\\n\`untyped start_event`
                             ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
 
             ##1 (!end_event && window) [*]
-                  ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped end_event`
+                  ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\Formal parameter: `input untyped end_event`  \n\\n\\n\---\n\\n\`untyped end_event`
                                ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
 
             ##1 end_event && window
-                ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\\n\\n\---\n\\n\`untyped end_event`
+                ^^^^^^^^^ Ref -> **AssertionPort** `end_event` in `assert_window1`  \n\Formal parameter: `input untyped end_event`  \n\\n\\n\---\n\\n\`untyped end_event`
                              ^^^^^^ Ref -> **Variable** `window` in `assert_window1`  \n\Type: `bit`  \n\\n\\n\---\n\\n\`bit window = 1'b0, next_window = 1'b1;`\n\\n\---\n\\n\Driven by always_ff at [all.sv:345:5](<file:///tests/data/all.sv#L345,5>)  \n\`always_ff @clock\n\window <= next_window;`\n\\n\---\n\\n\Driven by initializer at [all.sv:333:5](<file:///tests/data/all.sv#L333,5>)  \n\`bit window = 1'b0, next_window = 1'b1;`
 
         ) $display("window covered");
@@ -1133,6 +1165,7 @@ module m5;
 
 
     assert_window1 aw1(1 + 1, a, b);
+    ^^^^^^^^^^^^^^ Ref -> **Checker** `assert_window1`  \n\\n\\n\---\n\\n\`checker assert_window1 (\n\    logic test_expr,\n\    untyped start_event,\n\    untyped end_event,\n\    event clock = $inferred_clock,\n\    logic reset = $inferred_disable,\n\    string error_msg = "violation",\n\    coverage_level clevel = cover_all\n\);\n\    default clocking @clock; endclocking\n\    default disable iff reset;\n\    bit window = 1'b0, next_window = 1'b1;\n\    rand bit q;\n\    always_comb begin\n\        if (reset || window && end_event)\n\            next_window = 1'b0;\n\        else if (!window && start_event)\n\            next_window = 1'b1;\n\        else\n\            next_window = window;\n\    end\n\    always_ff @clock\n\        window <= next_window;\n\    property p_window;\n\        start_event && !window |=> test_expr[+] ##0 end_event;\n\    endproperty\n\    a_window: assert property (p_window) else $error(error_msg);\n\    generate if (clevel != cover_none) begin : cover_b\n\        cover_window_open: cover property (start_event && !window)\n\        $display("window_open covered");\n\        cover_window: cover property (\n\            start_event && !window\n\            ##1 (!end_event && window) [*]\n\            ##1 end_event && window\n\        ) $display("window covered");\n\    end : cover_b\n\    endgenerate\n\endchecker : assert_window1`
                    ^^^ Sym aw1 : CheckerInstance
                               ^ Ref -> **Variable** `a` in `m5`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic a, b, c, d, e, clk;`
                                  ^ Ref -> **Variable** `b` in `m5`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic a, b, c, d, e, clk;`
@@ -1269,6 +1302,7 @@ endfunction
 
 class G #(type T);
       ^ Sym G : GenericClassDef
+               ^ Sym T : TypeAlias
 
     extern function T foo;
                     ^ Ref -> **TypeAlias** `T` in `G`  \n\\n\\n\---\n\\n\`type T`
@@ -1290,7 +1324,7 @@ endfunction
 
 class H #(int p);
       ^ Sym H : GenericClassDef
-              ^ Ref -> **Parameter** `p` in `H`  \n\Type: `int`  \n\\n\\n\---\n\\n\`int p`
+              ^ Sym p : Parameter
 
     extern function int foo;
                         ^^^ Sym foo : MethodPrototype
@@ -1447,7 +1481,9 @@ class C2 extends B;
         if (q) { foreach (value[b]) { value[b] == 0; } } else { disable soft value; }
             ^ Ref -> **ClassProperty** `q` in `C2`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic q;`
                           ^^^^^ Ref -> **ClassProperty** `value` in `C2`  \n\Type: `bit[63:0]`  \n\Width: `64`  \n\\n\\n\---\n\\n\`bit [63:0] value;`
+                                ^ Sym b : Iterator
                                       ^^^^^ Ref -> **ClassProperty** `value` in `C2`  \n\Type: `bit[63:0]`  \n\Width: `64`  \n\\n\\n\---\n\\n\`bit [63:0] value;`
+                                            ^ Ref -> **Iterator** `b` in `C2::value_c`  \n\Type: `int`  \n\Width: `32`  \n\\n\\n\---\n\\n\`b`
                                                                              ^^^^^ Ref -> **ClassProperty** `value` in `C2`  \n\Type: `bit[63:0]`  \n\Width: `64`  \n\\n\\n\---\n\\n\`bit [63:0] value;`
 
     }
@@ -1503,35 +1539,48 @@ module m6;
 
 
         randsequence(main)
+                     ^^^^ Ref -> **RandSeqProduction** `main` in `m6`  \n\\n\\n\---\n\\n\`main : first second;`
 
             main : first second;
             ^^^^ Sym main : RandSeqProduction
+                   ^^^^^ Ref -> **RandSeqProduction** `first` in `m6`  \n\\n\\n\---\n\\n\`first : add | dec := (1 + 1);`
+                         ^^^^^^ Ref -> **RandSeqProduction** `second` in `m6`  \n\\n\\n\---\n\\n\`second : repeat($urandom_range(2, 6)) first;`
 
             first : add | dec := (1 + 1);
             ^^^^^ Sym first : RandSeqProduction
+                    ^^^ Ref -> **RandSeqProduction** `add` in `m6`  \n\\n\\n\---\n\\n\`add : if (depth < 2) first else second;`
+                          ^^^ Ref -> **RandSeqProduction** `dec` in `m6`  \n\\n\\n\---\n\\n\`dec : case (depth & 7)\n\    0 : add;\n\    1, 2 : dec;\n\    default : first;\n\endcase;`
 
             second : repeat($urandom_range(2, 6)) first;
             ^^^^^^ Sym second : RandSeqProduction
                             ^^^^^^^^^^^^^^ Sym $urandom_range : SystemName
+                                                  ^^^^^ Ref -> **RandSeqProduction** `first` in `m6`  \n\\n\\n\---\n\\n\`first : add | dec := (1 + 1);`
 
             add : if (depth < 2) first else second;
             ^^^ Sym add : RandSeqProduction
                       ^^^^^ Ref -> **Variable** `depth` in `m6`  \n\Type: `int`  \n\Width: `32`  \n\\n\\n\---\n\\n\`int depth;`
+                                 ^^^^^ Ref -> **RandSeqProduction** `first` in `m6`  \n\\n\\n\---\n\\n\`first : add | dec := (1 + 1);`
+                                            ^^^^^^ Ref -> **RandSeqProduction** `second` in `m6`  \n\\n\\n\---\n\\n\`second : repeat($urandom_range(2, 6)) first;`
 
             dec : case (depth & 7)
             ^^^ Sym dec : RandSeqProduction
                         ^^^^^ Ref -> **Variable** `depth` in `m6`  \n\Type: `int`  \n\Width: `32`  \n\\n\\n\---\n\\n\`int depth;`
 
                 0 : add;
+                    ^^^ Ref -> **RandSeqProduction** `add` in `m6`  \n\\n\\n\---\n\\n\`add : if (depth < 2) first else second;`
 
                 1, 2 : dec;
+                       ^^^ Ref -> **RandSeqProduction** `dec` in `m6`  \n\\n\\n\---\n\\n\`dec : case (depth & 7)\n\    0 : add;\n\    1, 2 : dec;\n\    default : first;\n\endcase;`
 
                 default : first;
+                          ^^^^^ Ref -> **RandSeqProduction** `first` in `m6`  \n\\n\\n\---\n\\n\`first : add | dec := (1 + 1);`
 
             endcase;
 
             third : rand join first second;
             ^^^^^ Sym third : RandSeqProduction
+                              ^^^^^ Ref -> **RandSeqProduction** `first` in `m6`  \n\\n\\n\---\n\\n\`first : add | dec := (1 + 1);`
+                                    ^^^^^^ Ref -> **RandSeqProduction** `second` in `m6`  \n\\n\\n\---\n\\n\`second : repeat($urandom_range(2, 6)) first;`
 
             fourth(string s = "done") : { if (depth) break; };
             ^^^^^^ Sym fourth : RandSeqProduction
@@ -1569,6 +1618,7 @@ class C3;
 
 
     covergroup g2 (string instComment) @(posedge clk);
+               ^^ Sym g2 : ClassProperty
                           ^^^^^^^^^^^ Sym instComment : FormalArgument
                                                  ^^^ Ref -> **ClassProperty** `clk` in `C3`  \n\Type: `logic`  \n\\n\\n\---\n\\n\`logic clk, x, y, c;`
 

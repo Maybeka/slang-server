@@ -122,6 +122,7 @@ struct OwnedOptions {
     std::optional<OwnedPreprocessorOptions> preprocessor;
     std::optional<OwnedParserOptions> parser;
     std::optional<OwnedCompilationOptions> compilation;
+    std::optional<std::vector<std::string>> systemSubroutinePrototypes;
     std::optional<OwnedAnalysisOptions> analysis;
     std::optional<OwnedSourceOptions> source;
 };

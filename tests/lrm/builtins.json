@@ -1,0 +1,4828 @@
+[
+  {
+    "id": "vpi-registered-system-calls",
+    "lrm": "36.3–36.5,38.37",
+    "files": {
+      "top.sv": "`ifndef AUDIT_DPI_FLAG\nmodule unexpected_flags; initial $display(missing_config_macro); endmodule\n`endif\nmodule host;\nint «address:location»=12;\n    initial begin\n      $display($«read:audit_foreign_read»(«addr_read:location», «mode:\"fast\"»));\n      $«write:audit_foreign_write»(«addr_write:location», «payload:42»);\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "hover": [
+          "audit_foreign_read",
+          "int"
+        ],
+        "completion": {
+          "$audit_foreign_read": true
+        },
+        "definition": []
+      },
+      {
+        "at": "write",
+        "hover": [
+          "audit_foreign_write",
+          "task"
+        ],
+        "completion": {
+          "$audit_foreign_write": true
+        },
+        "definition": []
+      },
+      {
+        "at": "addr_read",
+        "definition": [
+          "address"
+        ]
+      },
+      {
+        "at": "addr_write",
+        "definition": [
+          "address"
+        ]
+      },
+      {
+        "at": "mode",
+        "activeParameter": 1,
+        "signatureContains": [
+          "$audit_foreign_read",
+          "address",
+          "mode"
+        ]
+      },
+      {
+        "at": "payload",
+        "activeParameter": 1,
+        "signatureContains": [
+          "$audit_foreign_write",
+          "address",
+          "payload"
+        ]
+      }
+    ],
+    "flags": [
+      "-DAUDIT_DPI_FLAG",
+      "--define-system-task",
+      "function int $audit_foreign_read(input int address, input string mode)",
+      "--define-system-task",
+      "task $audit_foreign_write(input int address, input int payload)"
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U24"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "vpi-registered-system-call-arguments",
+    "lrm": "36.3–36.5,38.37",
+    "files": {
+      "top.sv": "module host;\ninitial «bad:$audit_foreign_write(1)»;\nendmodule\n\nmodule audit_receiver;\n    int «normal:keep_value» = 42;\n    initial $display(«safe:keep_value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "normal"
+        ]
+      }
+    ],
+    "flags": [
+      "-DAUDIT_DPI_FLAG",
+      "--define-system-task",
+      "function int $audit_foreign_read(input int address, input string mode)",
+      "--define-system-task",
+      "task $audit_foreign_write(input int address, input int payload)"
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U24"
+    ],
+    "cliErrors": [
+      "TooFewArguments"
+    ],
+    "errors": {
+      "top.sv": [
+        "too few arguments for '$audit_foreign_write'; expected 2 but 1 were provided"
+      ]
+    },
+    "diagnosticAnchors": {
+      "bad": "too few arguments for '$audit_foreign_write'; expected 2 but 1 were provided"
+    }
+  },
+  {
+    "id": "vpi-unregistered-system-task",
+    "lrm": "36.3–36.5,38.37",
+    "files": {
+      "top.sv": "module host;\ninitial «bad:$audit_foreign_write»(12,42);\nendmodule\n\nmodule audit_receiver;\n    int «normal:keep_value» = 42;\n    initial $display(«safe:keep_value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "normal"
+        ]
+      },
+      {
+        "at": "bad",
+        "definition": [],
+        "hoverAbsent": [
+          "address",
+          "payload"
+        ],
+        "completion": {
+          "$audit_foreign_write": null
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U24"
+    ],
+    "cliErrors": [
+      "UnknownSystemName"
+    ],
+    "errors": {
+      "top.sv": [
+        "unknown system name '$audit_foreign_write'"
+      ]
+    },
+    "diagnosticAnchors": {
+      "bad": "unknown system name '$audit_foreign_write'"
+    }
+  },
+  {
+    "id": "vpi-registered-variadic-task",
+    "lrm": "36.3–36.5,38.37",
+    "files": {
+      "top.sv": "`ifndef AUDIT_DPI_FLAG\nmodule unexpected_flags; initial $display(missing_config_macro); endmodule\n`endif\nmodule host;\ninitial $audit_generic(42, \"tag\");\nendmodule\n\nmodule audit_receiver;\n    int «normal:keep_value» = 42;\n    initial $display(«safe:keep_value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "normal"
+        ]
+      }
+    ],
+    "flags": [
+      "-DAUDIT_DPI_FLAG",
+      "--define-system-task",
+      "$audit_generic"
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U24"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-import-explicit-c-linkage-preserved",
+    "lrm": "35.4,35.5",
+    "files": {
+      "top.sv": "module host;\n import \"DPI-C\" c_entry = function int «decl:read_value»(int arg);\n initial $display(«call:read_value»(7));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "get_value",
+        "edits": {
+          "decl": "get_value",
+          "call": "get_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "U20"
+    ]
+  },
+  {
+    "id": "dpi-import-implicit-c-linkage-preserved",
+    "lrm": "35.4,35.5",
+    "files": {
+      "top.sv": "module host;\n import \"DPI-C\" «introducer:function» int «decl:read_value»(int arg);\n initial $display(«call:read_value»(7));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "get_value",
+        "edits": {
+          "introducer": "read_value = function",
+          "decl": "get_value",
+          "call": "get_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "U20"
+    ]
+  },
+  {
+    "id": "dpi-import-same-c-linkage-distinct-sv-binding",
+    "lrm": "35.4,35.5",
+    "files": {
+      "a.sv": "module consumer_a;\n import \"DPI-C\" c_shared = function int «decl:local_name»(int arg);\n initial $display(«call:local_name»(7));\nendmodule\n",
+      "b.sv": "module consumer_b;\n import \"DPI-C\" c_shared = function int local_name(int arg);\n initial $display(local_name(7));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "get_value",
+        "edits": {
+          "decl": "get_value",
+          "call": "get_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "U20"
+    ]
+  },
+  {
+    "id": "dpi-export-task-explicit-c-linkage-preserved",
+    "lrm": "35.4,35.8",
+    "files": {
+      "top.sv": "module host;\n task «decl:write_value»(int arg); $display(arg); endtask\n export \"DPI-C\" c_entry = task «exported:write_value»;\n initial «call:write_value»(7);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "send_value",
+        "edits": {
+          "decl": "send_value",
+          "exported": "send_value",
+          "call": "send_value"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "exported",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "exported",
+        "newName": "send_value",
+        "edits": {
+          "decl": "send_value",
+          "exported": "send_value",
+          "call": "send_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "U21"
+    ]
+  },
+  {
+    "id": "dpi-export-function-implicit-c-linkage-preserved",
+    "lrm": "35.4,35.7",
+    "files": {
+      "top.sv": "module host;\n function int «decl:read_value»(int arg); return arg; endfunction\n export \"DPI-C\" «introducer:function» «exported:read_value»;\n initial $display(«call:read_value»(7));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "get_value",
+        "edits": {
+          "decl": "get_value",
+          "introducer": "read_value = function",
+          "exported": "get_value",
+          "call": "get_value"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "exported",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "exported",
+        "newName": "get_value",
+        "edits": {
+          "decl": "get_value",
+          "introducer": "read_value = function",
+          "exported": "get_value",
+          "call": "get_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "U21"
+    ]
+  },
+  {
+    "id": "dpi-export-function-and-task",
+    "lrm": "35.4,35.7,35.8",
+    "files": {
+      "top.sv": "module host;\nfunction int «func:read_value»(int arg); return arg; endfunction\n    task «task:write_value»(input int new_value); $display(new_value); endtask\n    export \"DPI-C\" «alias:c_read» = function «f_export:read_value»;\n    export \"DPI-C\" task «t_export:write_value»;\n    initial begin\n      $display(«f_call:read_value»(3));\n      «t_call:write_value»(4);\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "f_export",
+        "definition": [
+          "func"
+        ]
+      },
+      {
+        "at": "t_export",
+        "definition": [
+          "task"
+        ]
+      },
+      {
+        "at": "f_call",
+        "definition": [
+          "func"
+        ]
+      },
+      {
+        "at": "t_call",
+        "definition": [
+          "task"
+        ]
+      },
+      {
+        "at": "alias",
+        "definition": []
+      },
+      {
+        "at": "func",
+        "references": [
+          "f_export",
+          "f_call"
+        ]
+      },
+      {
+        "at": "task",
+        "references": [
+          "t_export",
+          "t_call"
+        ]
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "func",
+      "task"
+    ],
+    "defects": [
+      "U21"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-export-instantiated-scopes",
+    "lrm": "35.4,35.7,Annex H",
+    "files": {
+      "top.sv": "module Cell #(parameter int ID=0);\n    function int «def_fn:read_id»(); return ID; endfunction\n    export \"DPI-C\" function «sv_export:read_id»;\nendmodule\nmodule host;\n    Cell #(7) item_a();\n    Cell #(8) item_b();\n    initial $display(item_a.«use_a:read_id»(), item_b.«use_b:read_id»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "sv_export",
+        "definition": [
+          "def_fn"
+        ]
+      },
+      {
+        "at": "use_a",
+        "definition": [
+          "def_fn"
+        ]
+      },
+      {
+        "at": "use_b",
+        "definition": [
+          "def_fn"
+        ]
+      },
+      {
+        "at": "def_fn",
+        "references": [
+          "sv_export",
+          "use_a",
+          "use_b"
+        ]
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "def_fn"
+    ],
+    "defects": [
+      "U21"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-export-function-and-task-no-build",
+    "lrm": "35.4,35.7,35.8",
+    "files": {
+      "top.sv": "module host;\nfunction int «func:read_value»(int arg); return arg; endfunction\n    task «task:write_value»(input int new_value); $display(new_value); endtask\n    export \"DPI-C\" «alias:c_read» = function «f_export:read_value»;\n    export \"DPI-C\" task «t_export:write_value»;\n    initial begin\n      $display(«f_call:read_value»(3));\n      «t_call:write_value»(4);\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "f_export",
+        "definition": [
+          "func"
+        ]
+      },
+      {
+        "at": "t_export",
+        "definition": [
+          "task"
+        ]
+      },
+      {
+        "at": "f_call",
+        "definition": [
+          "func"
+        ]
+      },
+      {
+        "at": "t_call",
+        "definition": [
+          "task"
+        ]
+      },
+      {
+        "at": "alias",
+        "definition": []
+      },
+      {
+        "at": "func",
+        "references": [
+          "f_export",
+          "f_call"
+        ]
+      },
+      {
+        "at": "task",
+        "references": [
+          "t_export",
+          "t_call"
+        ]
+      }
+    ],
+    "flags": [],
+    "configureBuild": false,
+    "outlineDeclarations": [
+      "func",
+      "task"
+    ],
+    "defects": [
+      "U21"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-open-array-packed",
+    "lrm": "35.5.6.1,Annex H.12",
+    "files": {
+      "top.sv": "module host;\nimport \"DPI-C\" function void «decl:transfer»(input logic [] «formal:data»);\n      logic [7:0] «actual_decl:incoming»;\n      initial «use:transfer»(.«label:data»(«actual:incoming»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "actual_decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "activeParameter": 0,
+        "signaturePattern": "input\\s+logic\\s*\\[\\]\\s+data\\b"
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "defects": [
+      "U22"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-open-array-unpacked",
+    "lrm": "35.5.6.1,Annex H.12",
+    "files": {
+      "top.sv": "module host;\nimport \"DPI-C\" function void «decl:transfer»(input int «formal:data»[]);\n      int «actual_decl:incoming»[5];\n      initial «use:transfer»(.«label:data»(«actual:incoming»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "actual_decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "activeParameter": 0,
+        "signaturePattern": "input\\s+int\\s+data\\s*\\[\\]"
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "defects": [
+      "U22"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-open-array-both-kinds",
+    "lrm": "35.5.6.1,Annex H.12",
+    "files": {
+      "top.sv": "module host;\nimport \"DPI-C\" function void «decl:transfer»(input logic [] «formal:data»[]);\n      logic [7:0] «actual_decl:incoming»[5];\n      initial «use:transfer»(.«label:data»(«actual:incoming»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "actual_decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "activeParameter": 0,
+        "signaturePattern": "input\\s+logic\\s*\\[\\]\\s+data\\s*\\[\\]"
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "defects": [
+      "U22"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-open-array-mixed-unpacked",
+    "lrm": "35.5.6.1,Annex H.12",
+    "files": {
+      "top.sv": "module host;\nimport \"DPI-C\" function void «decl:transfer»(output int «formal:data»[][3][]);\n      int «actual_decl:incoming»[2][3][4];\n      initial «use:transfer»(.«label:data»(«actual:incoming»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "actual_decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "activeParameter": 0,
+        "signaturePattern": "output\\s+int\\s+data\\s*\\[\\]\\s*\\[(?:3|0\\s*:\\s*2)\\]\\s*\\[\\]"
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "defects": [
+      "U22"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-open-array-packed-fixed-open-unpacked",
+    "lrm": "35.5.6.1,Annex H.12",
+    "files": {
+      "top.sv": "module host;\nimport \"DPI-C\" function void «decl:transfer»(input logic [7:0] «formal:data»[]);\n      logic [7:0] «actual_decl:incoming»[5];\n      initial «use:transfer»(.«label:data»(«actual:incoming»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "actual_decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "activeParameter": 0,
+        "signaturePattern": "input\\s+logic\\s*\\[7\\s*:\\s*0\\]\\s+data\\s*\\[\\]"
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "defects": [
+      "U22"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "dpi-open-array-unpacked-no-build",
+    "lrm": "35.5.6.1,Annex H.12",
+    "files": {
+      "top.sv": "module host;\nimport \"DPI-C\" function void «decl:transfer»(input int «formal:data»[]);\n      int «actual_decl:incoming»[5];\n      initial «use:transfer»(.«label:data»(«actual:incoming»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "actual_decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "activeParameter": 0,
+        "signaturePattern": "input\\s+int\\s+data\\s*\\[\\]"
+      }
+    ],
+    "flags": [],
+    "configureBuild": false,
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "defects": [
+      "U22"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-start",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_START»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:START»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `0`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_START",
+          "0"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_START": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-stop",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_STOP»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:STOP»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `1`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_STOP",
+          "1"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_STOP": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-reset",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_RESET»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:RESET»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `2`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_RESET",
+          "2"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_RESET": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-check",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_CHECK»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:CHECK»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `3`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_CHECK",
+          "3"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_CHECK": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-module",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_MODULE»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:MODULE»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `10`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_MODULE",
+          "10"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_MODULE": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-hier",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_HIER»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:HIER»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `11`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_HIER",
+          "11"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_HIER": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-assertion",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_ASSERTION»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:ASSERTION»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `20`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_ASSERTION",
+          "20"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_ASSERTION": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-fsm_state",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_FSM_STATE»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:FSM_STATE»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `21`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_FSM_STATE",
+          "21"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_FSM_STATE": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-statement",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_STATEMENT»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:STATEMENT»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `22`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_STATEMENT",
+          "22"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_STATEMENT": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-toggle",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_TOGGLE»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:TOGGLE»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `23`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_TOGGLE",
+          "23"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_TOGGLE": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-overflow",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_OVERFLOW»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:OVERFLOW»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `-2`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_OVERFLOW",
+          "-2"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_OVERFLOW": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-error",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_ERROR»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:ERROR»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `-1`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_ERROR",
+          "-1"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_ERROR": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-nocov",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_NOCOV»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:NOCOV»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `0`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_NOCOV",
+          "0"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_NOCOV": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-ok",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_OK»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:OK»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `1`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_OK",
+          "1"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_OK": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-partial",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_PARTIAL»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:PARTIAL»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `2`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_PARTIAL",
+          "2"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_PARTIAL": true
+        }
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-completion-controls",
+    "lrm": "22.5,40.3",
+    "files": {
+      "top.sv": "`define AUDIT_LOCAL_RESULT 3\nmodule host;\n    localparam int FROM_LOCAL = `AUDIT_LOCAL_«local:RESULT»;\n    localparam int FROM_CONFIG = `AUDIT_CONFIG_«from_config:RESULT»;\n    localparam int FROM_STANDARD = `SV_COV_«from_standard:CHECK»;\n    initial $display(FROM_LOCAL,FROM_CONFIG,FROM_STANDARD);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "local",
+        "completion": {
+          "`AUDIT_LOCAL_RESULT": true
+        }
+      },
+      {
+        "at": "from_config",
+        "completion": {
+          "`AUDIT_CONFIG_RESULT": true
+        }
+      },
+      {
+        "at": "from_standard",
+        "completion": {
+          "`SV_COV_CHECK": true
+        }
+      }
+    ],
+    "flags": [
+      "-DAUDIT_CONFIG_RESULT=4"
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-control-module-name-and-macros",
+    "lrm": "40.3",
+    "files": {
+      "top.sv": "module Wrapped; endmodule\nmodule host;\n    Wrapped «inst:sensor_scope»();\n    initial begin\n        void'($coverage_control(`SV_COV_START, `SV_COV_ASSERTION, `SV_COV_MODULE, «scope:sensor_scope»));\n        void'($coverage_get_max(`SV_COV_ASSERTION, `SV_COV_HIER, «scope_again:sensor_scope»));\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "scope",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "scope_again",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "scope",
+        "activeParameter": 3,
+        "signatureContains": [
+          "$coverage_control",
+          "modules_or_instance"
+        ]
+      }
+    ],
+    "flags": [],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "U10"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-finished",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:FINISHED»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:FINISHED»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "definition": [],
+        "hover": [
+          "FINISHED"
+        ]
+      },
+      {
+        "at": "type_alias",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "case_label",
+        "definition": [],
+        "hover": [
+          "FINISHED"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-finished-hover",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:FINISHED»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:FINISHED»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "hover": [
+          "FINISHED",
+          "Value: `0`"
+        ]
+      },
+      {
+        "at": "case_label",
+        "hover": [
+          "FINISHED"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-finished-direct",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state state_now = std::process::«use:FINISHED»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "FINISHED",
+          "Value: `0`"
+        ],
+        "completion": {
+          "FINISHED": true,
+          "RUNNING": true,
+          "WAITING": true,
+          "SUSPENDED": true,
+          "KILLED": true
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-running",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:RUNNING»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:RUNNING»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "definition": [],
+        "hover": [
+          "RUNNING"
+        ]
+      },
+      {
+        "at": "type_alias",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "case_label",
+        "definition": [],
+        "hover": [
+          "RUNNING"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-running-hover",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:RUNNING»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:RUNNING»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "hover": [
+          "RUNNING",
+          "Value: `1`"
+        ]
+      },
+      {
+        "at": "case_label",
+        "hover": [
+          "RUNNING"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-running-direct",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state state_now = std::process::«use:RUNNING»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "RUNNING",
+          "Value: `1`"
+        ],
+        "completion": {
+          "FINISHED": true,
+          "RUNNING": true,
+          "WAITING": true,
+          "SUSPENDED": true,
+          "KILLED": true
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-waiting",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:WAITING»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:WAITING»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "definition": [],
+        "hover": [
+          "WAITING"
+        ]
+      },
+      {
+        "at": "type_alias",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "case_label",
+        "definition": [],
+        "hover": [
+          "WAITING"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-waiting-hover",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:WAITING»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:WAITING»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "hover": [
+          "WAITING",
+          "Value: `2`"
+        ]
+      },
+      {
+        "at": "case_label",
+        "hover": [
+          "WAITING"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-waiting-direct",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state state_now = std::process::«use:WAITING»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "WAITING",
+          "Value: `2`"
+        ],
+        "completion": {
+          "FINISHED": true,
+          "RUNNING": true,
+          "WAITING": true,
+          "SUSPENDED": true,
+          "KILLED": true
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-suspended",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:SUSPENDED»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:SUSPENDED»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "definition": [],
+        "hover": [
+          "SUSPENDED"
+        ]
+      },
+      {
+        "at": "type_alias",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "case_label",
+        "definition": [],
+        "hover": [
+          "SUSPENDED"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-suspended-hover",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:SUSPENDED»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:SUSPENDED»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "hover": [
+          "SUSPENDED",
+          "Value: `3`"
+        ]
+      },
+      {
+        "at": "case_label",
+        "hover": [
+          "SUSPENDED"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-suspended-direct",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state state_now = std::process::«use:SUSPENDED»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "SUSPENDED",
+          "Value: `3`"
+        ],
+        "completion": {
+          "FINISHED": true,
+          "RUNNING": true,
+          "WAITING": true,
+          "SUSPENDED": true,
+          "KILLED": true
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-killed",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:KILLED»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:KILLED»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "definition": [],
+        "hover": [
+          "KILLED"
+        ]
+      },
+      {
+        "at": "type_alias",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "case_label",
+        "definition": [],
+        "hover": [
+          "KILLED"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-killed-hover",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state «decl:current» = std::process::«value:KILLED»;\n    typedef std::process::«type_alias:state» state_alias_t;\n    initial begin\n        $display(«actual:current»);\n        case (current)\n            std::process::«case_label:KILLED»: $display(\"matched\");\n            default: ;\n        endcase\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "hover": [
+          "KILLED",
+          "Value: `4`"
+        ]
+      },
+      {
+        "at": "case_label",
+        "hover": [
+          "KILLED"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-killed-direct",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state state_now = std::process::«use:KILLED»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "KILLED",
+          "Value: `4`"
+        ],
+        "completion": {
+          "FINISHED": true,
+          "RUNNING": true,
+          "WAITING": true,
+          "SUSPENDED": true,
+          "KILLED": true
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-definition-minimum",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state state_now = std::process::«use:RUNNING»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "RUNNING"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-definition-minimum-no-build",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state state_now = std::process::«use:RUNNING»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "RUNNING"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-ordinary-procedural-definition",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nint status_value; initial status_value=std::process::«use:RUNNING»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "RUNNING"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-constant-context-definition",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nlocalparam int S=std::process::«use:RUNNING»; initial $display(S);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [],
+        "hover": [
+          "RUNNING"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-alias-unrelated-definition",
+    "lrm": "6.18,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\ntypedef std::process::state status_t;\n    status_t «decl:state_now»;\n    initial $display(«other:state_now»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "other",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-alias-unrelated-hover",
+    "lrm": "6.18,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\ntypedef std::process::state status_t;\n    status_t «decl:state_now»;\n    initial $display(«other:state_now»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "other",
+        "hover": [
+          "state_now"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-alias-unrelated-definition-no-build",
+    "lrm": "6.18,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\ntypedef std::process::state status_t;\n    status_t «decl:state_now»;\n    initial $display(«other:state_now»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "other",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-alias-unrelated-hover-no-build",
+    "lrm": "6.18,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\ntypedef std::process::state status_t;\n    status_t «decl:state_now»;\n    initial $display(«other:state_now»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "other",
+        "hover": [
+          "state_now"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-case-without-alias",
+    "lrm": "9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process::state value;\n    initial case(value)\n        std::process::«case_value:RUNNING»: $display(\"run\");\n        default: ;\n    endcase\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "case_value",
+        "definition": [],
+        "hover": [
+          "RUNNING"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-state-alias-module-without-current-usage",
+    "lrm": "6.18,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\ntypedef std::process::state status_t;\n    int «decl:n»=1;\n    initial $display(«use:n»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-user-enum-control",
+    "lrm": "6.19,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nclass Worker; typedef enum {«wait_def:WAITING», WORK} state; endclass\n    Worker::state s = Worker::«use:WAITING»;\n    initial $display(s);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "wait_def"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "defects": [
+      "U25"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-countdrivers-six-formals",
+    "lrm": "Annex D.2",
+    "files": {
+      "top.sv": "module host;\nwire «net_decl:source_wire»;\n    int «forced:forced_flag», «count:total_unforced», count0, count1, countx;\n    initial $display(«call:$countdrivers»(«net:source_wire», «arg_force:forced_flag», «arg_count:total_unforced»,\n                 «arg_0:count0», «arg_1:count1», «arg_x:countx»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "net",
+        "definition": [
+          "net_decl"
+        ]
+      },
+      {
+        "at": "arg_force",
+        "definition": [
+          "forced"
+        ]
+      },
+      {
+        "at": "arg_count",
+        "definition": [
+          "count"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "function bit",
+          "D.2"
+        ]
+      },
+      {
+        "at": "arg_force",
+        "signatureContains": [
+          "output",
+          "is_forced"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "arg_count",
+        "signatureContains": [
+          "output",
+          "number_of_01x_drivers"
+        ],
+        "activeParameter": 2
+      },
+      {
+        "at": "arg_0",
+        "signatureContains": [
+          "number_of_0_drivers"
+        ],
+        "activeParameter": 3
+      },
+      {
+        "at": "arg_1",
+        "signatureContains": [
+          "number_of_1_drivers"
+        ],
+        "activeParameter": 4
+      },
+      {
+        "at": "arg_x",
+        "signatureContains": [
+          "number_of_x_drivers"
+        ],
+        "activeParameter": 5
+      }
+    ],
+    "defects": [
+      "U14"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-countdrivers-selected-net",
+    "lrm": "Annex D.2",
+    "files": {
+      "top.sv": "module host;\nwire [7:0] «net_decl:bus»;\n    localparam int «idx_decl:BIT_INDEX»=2;\n    int drivers;\n    initial $display($countdrivers(«bus_use:bus»[«idx_use:BIT_INDEX»], drivers));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "bus_use",
+        "definition": [
+          "net_decl"
+        ]
+      },
+      {
+        "at": "idx_use",
+        "definition": [
+          "idx_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "U14"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-countdrivers-vector-net",
+    "lrm": "Annex D.2",
+    "files": {
+      "top.sv": "module host;\nwire [7:0] bus;\n    initial $display($countdrivers(bus));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U14"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "expected a reference to a net"
+      ]
+    },
+    "cliErrors": [
+      "ExpectedNetRef"
+    ]
+  },
+  {
+    "id": "annex-d-countdrivers-variable-argument",
+    "lrm": "Annex D.2",
+    "files": {
+      "top.sv": "module host;\nlogic var_a; initial $display($countdrivers(var_a));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U14"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "expected a reference to a net"
+      ]
+    },
+    "cliErrors": [
+      "ExpectedNetRef"
+    ]
+  },
+  {
+    "id": "annex-d-countdrivers-output-literal",
+    "lrm": "Annex D.2",
+    "files": {
+      "top.sv": "module host;\nwire target; initial $display($countdrivers(target,0));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U14"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "annex-d-countdrivers-return-type",
+    "lrm": "Annex D.2",
+    "files": {
+      "top.sv": "module host;\nwire target;\n    localparam string «decl:TYPE_DESC»=$typename($countdrivers(target));\n    initial $display(«use:TYPE_DESC»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value:",
+          "bit"
+        ]
+      }
+    ],
+    "defects": [
+      "U14"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-countdrivers-part-select",
+    "lrm": "Annex D.2",
+    "files": {
+      "top.sv": "module host;\nwire [7:0] bus; initial $display($countdrivers(bus[4:2]));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U14"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "expected a reference to a net"
+      ]
+    },
+    "cliErrors": [
+      "ExpectedNetRef"
+    ]
+  },
+  {
+    "id": "annex-d-getpattern-memory-binding",
+    "lrm": "Annex D.3",
+    "files": {
+      "top.sv": "module host;\nlogic [1:0] «mem:data_mem»[0:1];\n    int «idx:location»=0;\n    wire left_bit, right_bit;\n    assign {left_bit,right_bit}=$getpattern(«actual:data_mem»[«idx_use:location»]);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "actual",
+        "definition": [
+          "mem"
+        ]
+      },
+      {
+        "at": "idx_use",
+        "definition": [
+          "idx"
+        ]
+      },
+      {
+        "at": "actual",
+        "signatureContains": [
+          "memory_element"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-getpattern-invalid-procedural",
+    "lrm": "Annex D.3",
+    "files": {
+      "top.sv": "module host;\nlogic [1:0] data_mem[0:1]; wire left_bit, right_bit;\ninitial $display($getpattern(data_mem[0]));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U15"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "$getpattern requires a continuous assignment"
+      ]
+    },
+    "cliErrors": [
+      "GetPatternAssignment"
+    ]
+  },
+  {
+    "id": "annex-d-getpattern-invalid-vector-lvalue",
+    "lrm": "Annex D.3",
+    "files": {
+      "top.sv": "module host;\nlogic [1:0] data_mem[0:1]; wire left_bit, right_bit;\nwire [1:0] vector_wire; assign vector_wire=$getpattern(data_mem[0]);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U15"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "$getpattern requires a continuous assignment"
+      ]
+    },
+    "cliErrors": [
+      "GetPatternAssignment"
+    ]
+  },
+  {
+    "id": "annex-d-getpattern-invalid-non-memory-literal",
+    "lrm": "Annex D.3",
+    "files": {
+      "top.sv": "module host;\nlogic [1:0] data_mem[0:1]; wire left_bit, right_bit;\nassign {left_bit,right_bit}=$getpattern(2'b10);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U15"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "$getpattern requires a reference to a memory element"
+      ]
+    },
+    "cliErrors": [
+      "GetPatternMemory"
+    ]
+  },
+  {
+    "id": "annex-d-getpattern-invalid-non-memory-vector",
+    "lrm": "Annex D.3",
+    "files": {
+      "top.sv": "module host;\nlogic [1:0] data_mem[0:1]; wire left_bit, right_bit;\nlogic [1:0] source_word; assign {left_bit,right_bit}=$getpattern(source_word);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U15"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "$getpattern requires a reference to a memory element"
+      ]
+    },
+    "cliErrors": [
+      "GetPatternMemory"
+    ]
+  },
+  {
+    "id": "annex-d-getpattern-concat-variable-lvalue",
+    "lrm": "Annex D.3",
+    "files": {
+      "top.sv": "module host;\nreg [1:0] data_mem[0:2];\n    logic left_bit, right_bit;\n    assign {left_bit,right_bit}=$getpattern(data_mem[0]);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U15"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "$getpattern requires a continuous assignment"
+      ]
+    },
+    "cliErrors": [
+      "GetPatternAssignment"
+    ]
+  },
+  {
+    "id": "annex-d-getpattern-packed-index",
+    "lrm": "Annex D.3",
+    "files": {
+      "top.sv": "module host;\nlogic [1:0][1:0] packed_word;\n    wire left_bit, right_bit;\n    assign {left_bit,right_bit}=$getpattern(packed_word[0]);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U15"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "$getpattern requires a reference to a memory element"
+      ]
+    },
+    "cliErrors": [
+      "GetPatternMemory"
+    ]
+  },
+  {
+    "id": "annex-d-scale-time-variable",
+    "lrm": "Annex D.10",
+    "files": {
+      "top.sv": "module leaf; time «tick:stamp»; endmodule\nmodule host;\nleaf «inst:provider»(); initial $display($scale(«who:provider».«time:stamp»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "who",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "time",
+        "definition": [
+          "tick"
+        ]
+      },
+      {
+        "at": "time",
+        "signatureContains": [
+          "hierarchical"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U16"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-scale-not-a-time-value",
+    "lrm": "Annex D.10",
+    "files": {
+      "top.sv": "module leaf; time stamp; endmodule\nmodule host;\nleaf u(); initial $display($scale(u));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U16"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "annex-d-formal-showscopes",
+    "lrm": "Annex D.12",
+    "files": {
+      "top.sv": "module host;\ninitial $showscopes(«actual:2»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "actual",
+        "signatureContains": [
+          "n"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-no-arg-showscopes",
+    "lrm": "Annex D.12",
+    "files": {
+      "top.sv": "module host;\ninitial $«item:showscopes»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "item",
+        "hover": [
+          "$showscopes"
+        ]
+      }
+    ],
+    "defects": [
+      "U17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-showscopes-boolean-depth",
+    "lrm": "Annex D.12",
+    "files": {
+      "top.sv": "module host;\ninitial $«call:showscopes»(2);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "hover": [
+          "all",
+          "scope"
+        ]
+      }
+    ],
+    "defects": [
+      "U17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-sreadmemb-multi-chunk",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] «mem:data_mem»[0:3];\n        localparam int «start:BEGIN_ADDR»=0, «finish:END_ADDR»=3;\n        initial $sreadmemb(«mem_arg:data_mem», «from:BEGIN_ADDR», «to:END_ADDR»,\n            «first:\"0110\"», «second:\"@2 0110\"», «third:\"0110\"»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "mem_arg",
+        "definition": [
+          "mem"
+        ]
+      },
+      {
+        "at": "from",
+        "definition": [
+          "start"
+        ]
+      },
+      {
+        "at": "to",
+        "definition": [
+          "finish"
+        ]
+      },
+      {
+        "at": "mem_arg",
+        "signatureContains": [
+          "memory"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "from",
+        "signatureContains": [
+          "start_addr"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "to",
+        "signatureContains": [
+          "finish_addr"
+        ],
+        "activeParameter": 2
+      },
+      {
+        "at": "first",
+        "signatureContains": [
+          "str0"
+        ],
+        "activeParameter": 3
+      },
+      {
+        "at": "second",
+        "signatureContains": [
+          "..."
+        ],
+        "activeParameter": 4
+      },
+      {
+        "at": "third",
+        "signatureContains": [
+          "..."
+        ],
+        "activeParameter": 4
+      }
+    ],
+    "defects": [
+      "U18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-sreadmemb-non-memory",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] scalar_word;\n        initial $sreadmemb(«bad:scalar_word», «from:0», 3, \"1\");\nendmodule\n"
+    },
+    "queries": [],
+    "diagnosticAnchors": {
+      "bad": "invalid argument"
+    },
+    "defects": [
+      "U18"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "annex-d-sreadmemb-variable-text",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] data_mem[0:3];\n        string data_text = \"0110\";\n        initial $sreadmemb(data_mem, 0, 3, data_text);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U18"
+    ],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "annex-d-sreadmemb-missing-string",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] data_mem[0:3];\n        initial $sreadmemb(data_mem, 0, 3);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U18"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "annex-d-sreadmemh-multi-chunk",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] «mem:data_mem»[0:3];\n        localparam int «start:BEGIN_ADDR»=0, «finish:END_ADDR»=3;\n        initial $sreadmemh(«mem_arg:data_mem», «from:BEGIN_ADDR», «to:END_ADDR»,\n            «first:\"be\"», «second:\"@2 be\"», «third:\"be\"»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "mem_arg",
+        "definition": [
+          "mem"
+        ]
+      },
+      {
+        "at": "from",
+        "definition": [
+          "start"
+        ]
+      },
+      {
+        "at": "to",
+        "definition": [
+          "finish"
+        ]
+      },
+      {
+        "at": "mem_arg",
+        "signatureContains": [
+          "memory"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "from",
+        "signatureContains": [
+          "start_addr"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "to",
+        "signatureContains": [
+          "finish_addr"
+        ],
+        "activeParameter": 2
+      },
+      {
+        "at": "first",
+        "signatureContains": [
+          "str0"
+        ],
+        "activeParameter": 3
+      },
+      {
+        "at": "second",
+        "signatureContains": [
+          "..."
+        ],
+        "activeParameter": 4
+      },
+      {
+        "at": "third",
+        "signatureContains": [
+          "..."
+        ],
+        "activeParameter": 4
+      }
+    ],
+    "defects": [
+      "U18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "annex-d-sreadmemh-non-memory",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] scalar_word;\n        initial $sreadmemh(«bad:scalar_word», «from:0», 3, \"1\");\nendmodule\n"
+    },
+    "queries": [],
+    "diagnosticAnchors": {
+      "bad": "invalid argument"
+    },
+    "defects": [
+      "U18"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "annex-d-sreadmemh-variable-text",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] data_mem[0:3];\n        string data_text = \"be\";\n        initial $sreadmemh(data_mem, 0, 3, data_text);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U18"
+    ],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "annex-d-sreadmemh-missing-string",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] data_mem[0:3];\n        initial $sreadmemh(data_mem, 0, 3);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "U18"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "annex-d-sreadmemb-bad-address-control",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] data_mem[0:3];\n        string start_addr = \"zero\";\n        initial $sreadmemb(data_mem, «bad:start_addr», 3, \"1\");\nendmodule\n"
+    },
+    "queries": [],
+    "diagnosticAnchors": {
+      "bad": "invalid argument"
+    },
+    "defects": [
+      "U18"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "annex-d-sreadmemh-bad-address-control",
+    "lrm": "Annex D.14",
+    "files": {
+      "top.sv": "module host;\nreg [7:0] data_mem[0:3];\n        string start_addr = \"zero\";\n        initial $sreadmemh(data_mem, «bad:start_addr», 3, \"1\");\nendmodule\n"
+    },
+    "queries": [],
+    "diagnosticAnchors": {
+      "bad": "invalid argument"
+    },
+    "defects": [
+      "U18"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "timescale-tail-hierarchy",
+    "lrm": "11.2.1; 20.4.1",
+    "files": {
+      "top.sv": "timeunit 100ps / 10fs;\nmodule child;\n  timeunit 1ns / 1ps;\nendmodule\nmodule top;\n  timeunit 10ns / 1ns;\n  child «instance:u»();\n  initial $display(«p:$timeprecision»(«target:u»), «u:$timeunit»(«target2:u»));\n  wire «decl:kept» = 1;\n  wire valid = «use:kept»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p",
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "u",
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "target",
+        "definition": [
+          "instance"
+        ],
+        "signatureContains": [
+          "$timeprecision"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "target2",
+        "definition": [
+          "instance"
+        ],
+        "signatureContains": [
+          "$timeunit"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "U12"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "timescale-tail-constant-precision",
+    "lrm": "11.2.1; 20.4.1",
+    "files": {
+      "top.sv": "timeunit 100ps / 10fs;\nmodule child;\n  timeunit 1ns / 1ps;\nendmodule\nmodule top;\n  timeunit 10ns / 1ns;\n  child «instance:u»();\n  localparam int P = «p:$timeprecision»;\n  wire «decl:kept» = 1;\n  wire valid = «use:kept»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p",
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "U13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "timescale-tail-constant-precision-parens",
+    "lrm": "11.2.1; 20.4.1",
+    "files": {
+      "top.sv": "timeunit 100ps / 10fs;\nmodule child;\n  timeunit 1ns / 1ps;\nendmodule\nmodule top;\n  timeunit 10ns / 1ns;\n  child «instance:u»();\n  localparam int P = «p:$timeprecision»();\n  wire «decl:kept» = 1;\n  wire valid = «use:kept»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p",
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "U13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "timescale-tail-constant-unit",
+    "lrm": "11.2.1; 20.4.1",
+    "files": {
+      "top.sv": "timeunit 100ps / 10fs;\nmodule child;\n  timeunit 1ns / 1ps;\nendmodule\nmodule top;\n  timeunit 10ns / 1ns;\n  child «instance:u»();\n  localparam int U = «u:$timeunit»;\n  wire «decl:kept» = 1;\n  wire valid = «use:kept»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "u",
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "U13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "timescale-tail-constant-control",
+    "lrm": "11.2.1; 20.4.1",
+    "files": {
+      "top.sv": "timeunit 100ps / 10fs;\nmodule child;\n  timeunit 1ns / 1ps;\nendmodule\nmodule top;\n  timeunit 10ns / 1ns;\n  child «instance:u»();\n  localparam int P = $clog2(8);\n  wire «decl:kept» = 1;\n  wire valid = «use:kept»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "U13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sdf-complete-array-target",
+    "lrm": "32.9",
+    "files": {
+      "top.sv": "module child;\nendmodule\nmodule top;\n  child «inst:stage»[1:0]();\n  localparam «file:SDF_NAME» = \"top.sdf\";\n  initial «task:$sdf_annotate»(«filename:SDF_NAME», «target:stage»[1], ,\n    «log:\"annotate.log\"», «mtm:\"MINIMUM\"», «factors:\"1.6:1.4:1.2\"», «scale:\"FROM_MTM\"»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "filename",
+        "definition": [
+          "file"
+        ]
+      },
+      {
+        "at": "target",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "target",
+        "signatureContains": [
+          "$sdf_annotate",
+          "module_instance"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "log",
+        "signatureContains": [
+          "$sdf_annotate",
+          "log_file"
+        ],
+        "activeParameter": 3
+      },
+      {
+        "at": "mtm",
+        "signatureContains": [
+          "$sdf_annotate",
+          "mtm_spec"
+        ],
+        "activeParameter": 4
+      },
+      {
+        "at": "factors",
+        "signatureContains": [
+          "$sdf_annotate",
+          "scale_factors"
+        ],
+        "activeParameter": 5
+      },
+      {
+        "at": "scale",
+        "signatureContains": [
+          "$sdf_annotate",
+          "scale_type"
+        ],
+        "activeParameter": 6
+      }
+    ],
+    "defects": [
+      "U11"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sdf-complete-array-target-no-build",
+    "lrm": "32.9",
+    "files": {
+      "top.sv": "module child;\nendmodule\nmodule top;\n  child «inst:stage»[1:0]();\n  localparam «file:SDF_NAME» = \"top.sdf\";\n  initial «task:$sdf_annotate»(«filename:SDF_NAME», «target:stage»[1], ,\n    «log:\"annotate.log\"», «mtm:\"MINIMUM\"», «factors:\"1.6:1.4:1.2\"», «scale:\"FROM_MTM\"»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "filename",
+        "definition": [
+          "file"
+        ]
+      },
+      {
+        "at": "target",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "target",
+        "signatureContains": [
+          "$sdf_annotate",
+          "module_instance"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "log",
+        "signatureContains": [
+          "$sdf_annotate",
+          "log_file"
+        ],
+        "activeParameter": 3
+      },
+      {
+        "at": "mtm",
+        "signatureContains": [
+          "$sdf_annotate",
+          "mtm_spec"
+        ],
+        "activeParameter": 4
+      },
+      {
+        "at": "factors",
+        "signatureContains": [
+          "$sdf_annotate",
+          "scale_factors"
+        ],
+        "activeParameter": 5
+      },
+      {
+        "at": "scale",
+        "signatureContains": [
+          "$sdf_annotate",
+          "scale_type"
+        ],
+        "activeParameter": 6
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "U11"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sdf-annotate-omitted-middle",
+    "lrm": "32.9",
+    "files": {
+      "top.sv": "module leaf; endmodule\nmodule host;\n    leaf «inst:scope_a»();\n    initial «system_name:$sdf_annotate»(\"design.sdf\",«actual:scope_a»,,«log:\"sdf.log\"»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "actual",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "log",
+        "signature": "task $sdf_annotate(string sdf_file[, module_instance][, string config_file][, string log_file][, string mtm_spec][, string scale_factors][, string scale_type])",
+        "activeParameter": 3
+      },
+      {
+        "at": "system_name",
+        "hover": [
+          "§32.9"
+        ]
+      }
+    ],
+    "outlineDeclarations": [],
+    "outlineAbsent": [],
+    "defects": [
+      "U11"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-rand-assignment",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial result = packet.«target:value».«call:rand_mode»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "rand_mode",
+          "function void",
+          "function int"
+        ]
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-rand-void-cast",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial void'(packet.«target:value».«call:rand_mode»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "rand_mode",
+          "function void",
+          "function int"
+        ]
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-rand-discard",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial packet.«target:value».«call:rand_mode»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "rand_mode",
+          "function void",
+          "function int"
+        ]
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-rand-setter-statement",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial packet.«target:value».«call:rand_mode»(«arg:0»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "rand_mode",
+          "function void",
+          "function int"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "rand_mode",
+          "on_off"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-rand-setter-inside-function",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  function void set_mode(); packet.«target:value».«call:rand_mode»(«arg:0»); endfunction\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "rand_mode",
+          "function void",
+          "function int"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "rand_mode",
+          "on_off"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-rand-cannot-assign-setter-result",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial result = packet.«target:value».«call:rand_mode»(«arg:0»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "rand_mode",
+          "function void",
+          "function int"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "rand_mode",
+          "on_off"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "mode-constraint-assignment",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial result = packet.«target:ordered».«call:constraint_mode»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "constraint"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "constraint_mode",
+          "function void",
+          "function int"
+        ]
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-constraint-void-cast",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial void'(packet.«target:ordered».«call:constraint_mode»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "constraint"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "constraint_mode",
+          "function void",
+          "function int"
+        ]
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-constraint-discard",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial packet.«target:ordered».«call:constraint_mode»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "constraint"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "constraint_mode",
+          "function void",
+          "function int"
+        ]
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-constraint-setter-statement",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial packet.«target:ordered».«call:constraint_mode»(«arg:0»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "constraint"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "constraint_mode",
+          "function void",
+          "function int"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "constraint_mode",
+          "on_off"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-constraint-setter-inside-function",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  function void set_mode(); packet.«target:ordered».«call:constraint_mode»(«arg:0»); endfunction\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "constraint"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "constraint_mode",
+          "function void",
+          "function int"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "constraint_mode",
+          "on_off"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "mode-constraint-cannot-assign-setter-result",
+    "lrm": "13.4.1; 18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «field:value»;\n    constraint «constraint:ordered» {value > 0;}\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new;\n  int result;\n  initial result = packet.«target:ordered».«call:constraint_mode»(«arg:0»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "constraint"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "constraint_mode",
+          "function void",
+          "function int"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "constraint_mode",
+          "on_off"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "U07"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "items-finish-runtime-zero",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  initial «task:$fatal»(0, \"severity %0d\", «value:CODE»);\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "value",
+        "signatureContains": [
+          "$fatal",
+          "finish_number"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "items-finish-elaboration-zero",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  if (ENABLED) begin : option_path «task:$fatal»(0, \"severity %0d\", «value:CODE»); end\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "value",
+        "signatureContains": [
+          "$fatal",
+          "finish_number"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": ["$fatal encountered: severity 2"]
+    }
+  },
+  {
+    "id": "items-finish-runtime-one",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  initial «task:$fatal»(1, \"severity %0d\", «value:CODE»);\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "value",
+        "signatureContains": [
+          "$fatal",
+          "finish_number"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "items-finish-elaboration-one",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  if (ENABLED) begin : option_path «task:$fatal»(1, \"severity %0d\", «value:CODE»); end\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "value",
+        "signatureContains": [
+          "$fatal",
+          "finish_number"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": ["$fatal encountered: severity 2"]
+    }
+  },
+  {
+    "id": "items-finish-runtime-two",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  initial «task:$fatal»(2, \"severity %0d\", «value:CODE»);\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "value",
+        "signatureContains": [
+          "$fatal",
+          "finish_number"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "items-finish-elaboration-two",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  if (ENABLED) begin : option_path «task:$fatal»(2, \"severity %0d\", «value:CODE»); end\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "value",
+        "signatureContains": [
+          "$fatal",
+          "finish_number"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": ["$fatal encountered: severity 2"]
+    }
+  },
+  {
+    "id": "items-finish-runtime-no-arguments",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  initial «task:$fatal»;\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "items-finish-elaboration-no-arguments",
+    "lrm": "20.10; A.1.4",
+    "files": {
+      "top.sv": "module top #(parameter bit ENABLED = 1);\n  localparam int «definition:CODE» = 2;\n  int code;\n  if (ENABLED) begin : option_path «task:$fatal»; end\n  wire «s:okay» = 1;\n  wire keep = «safe:okay»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "s"
+        ]
+      }
+    ],
+    "defects": [
+      "U02"
+    ],
+    "errors": {
+      "top.sv": ["$fatal encountered"]
+    }
+  },
+  {
+    "id": "cast-and-stacktrace-statement-and-expression",
+    "defects": [
+      "U03"
+    ],
+    "files": {
+      "top.sv": "module top;\n  typedef enum { LOW, HIGH } level_t;\n  level_t level = LOW;\n  int raw = 1, ok;\n  string trace;\n  initial begin\n    «cast_task:$cast»(level, «src_task:raw»);\n    ok = «cast_function:$cast»(level, «src_function:raw»);\n    «stack_task:$stacktrace»;\n    trace = «stack_function:$stacktrace»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cast_task",
+        "hover": [
+          "task $cast"
+        ]
+      },
+      {
+        "at": "src_task",
+        "signatureContains": [
+          "task $cast",
+          "source"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "cast_function",
+        "hover": [
+          "function int $cast"
+        ]
+      },
+      {
+        "at": "src_function",
+        "signatureContains": [
+          "function int $cast",
+          "source"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "stack_task",
+        "hover": [
+          "task $stacktrace"
+        ]
+      },
+      {
+        "at": "stack_function",
+        "hover": [
+          "function string $stacktrace"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "display-optional-format-after-value",
+    "defects": [
+      "U09"
+    ],
+    "files": {
+      "top.sv": "module top;\n  int code = 1, detail = 2;\n  initial begin\n    $display(«leading:code», «format:\"%d\"», «tail:detail»);\n    $display(«first:\"%d\"», code);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leading",
+        "inlayHints": []
+      },
+      {
+        "at": "format",
+        "inlayHints": [
+          "format:"
+        ]
+      },
+      {
+        "at": "tail",
+        "inlayHints": []
+      },
+      {
+        "at": "first",
+        "inlayHints": [
+          "format:"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "settings": {
+      "inlayHints": {
+        "funcArgNames": 1
+      }
+    }
+  },
+  {
+    "id": "queue-remove-output-job-id",
+    "defects": [
+      "U19"
+    ],
+    "files": {
+      "top.sv": "module top;\n  int job, info, status;\n  initial $q_remove(1, «job:job», info, status);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "job",
+        "signatureContains": [
+          "output int job_id"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "queue-remove-literal-job-id",
+    "defects": [
+      "U19"
+    ],
+    "files": {
+      "top.sv": "module top;\n  int info, status;\n  initial $q_remove(1, «literal:2», info, status);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "literal",
+        "signatureContains": [
+          "output int job_id"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "expectError": true,
+    "diagnosticAnchors": {
+      "literal": "assign"
+    },
+    "errors": {
+      "top.sv": [
+        "expression is not assignable"
+      ]
+    },
+    "cliErrors": [
+      "ExpressionNotAssignable"
+    ]
+  },
+  {
+    "id": "random-mode-array-getter",
+    "defects": [
+      "U30"
+    ],
+    "files": {
+      "top.sv": "class Packet;\n  rand int values[2];\n  constraint valid { values[0] > 0; }\nendclass\nmodule top;\n  Packet p = new;\n  int enabled;\n  initial enabled = p.values.rand_mode();\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "requires a singular random variable"
+      ]
+    },
+    "cliErrors": [
+      "RandModeNonSingular"
+    ]
+  },
+  {
+    "id": "random-mode-element-getter",
+    "defects": [
+      "U30"
+    ],
+    "files": {
+      "top.sv": "class Packet;\n  rand int values[2];\n  constraint valid { values[0] > 0; }\nendclass\nmodule top;\n  Packet p = new;\n  int enabled;\n  initial enabled = p.values[0].rand_mode();\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "random-mode-array-setter",
+    "defects": [
+      "U30"
+    ],
+    "files": {
+      "top.sv": "class Packet;\n  rand int values[2];\n  constraint valid { values[0] > 0; }\nendclass\nmodule top;\n  Packet p = new;\n  int enabled;\n  initial p.values.rand_mode(0);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "random-mode-object-getter",
+    "defects": [
+      "U30"
+    ],
+    "files": {
+      "top.sv": "class Packet;\n  rand int values[2];\n  constraint valid { values[0] > 0; }\nendclass\nmodule top;\n  Packet p = new;\n  int enabled;\n  initial enabled = p.rand_mode();\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true
+  },
+  {
+    "id": "random-mode-object-setter",
+    "defects": [
+      "U30"
+    ],
+    "files": {
+      "top.sv": "class Packet;\n  rand int values[2];\n  constraint valid { values[0] > 0; }\nendclass\nmodule top;\n  Packet p = new;\n  int enabled;\n  initial p.rand_mode(0);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "random-mode-constraint-getter",
+    "defects": [
+      "U30"
+    ],
+    "files": {
+      "top.sv": "class Packet;\n  rand int values[2];\n  constraint valid { values[0] > 0; }\nendclass\nmodule top;\n  Packet p = new;\n  int enabled;\n  initial enabled = p.valid.constraint_mode();\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "optional-system-arguments-assert-on",
+    "defects": [
+      "U01"
+    ],
+    "files": {
+      "top.sv": "module leaf; endmodule\nmodule top;\n  leaf u();\n  initial $asserton(0, «at:u»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "signatureContains": [
+          "$asserton",
+          "levels",
+          "scope_or_assertion"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "optional-system-arguments-time-format",
+    "defects": [
+      "U01"
+    ],
+    "files": {
+      "top.sv": "module leaf; endmodule\nmodule top;\n  leaf u();\n  initial $timeformat(-9, 2, \"ns\", «at:20»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "signatureContains": [
+          "$timeformat",
+          "minimum_field_width"
+        ],
+        "activeParameter": 3
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "optional-system-arguments-list",
+    "defects": [
+      "U01"
+    ],
+    "files": {
+      "top.sv": "module leaf; endmodule\nmodule top;\n  leaf u();\n  initial $list(«at:u»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "signatureContains": [
+          "$list",
+          "hierarchical_identifier"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "elaboration-severity-and-static-assert",
+    "defects": [
+      "U02"
+    ],
+    "files": {
+      "top.sv": "module top;\n  $static_assert(1, «assert_message:\"ok\"»);\n  $warning(«warning_message:\"elaboration warning\"»);\n  if (0) begin : inactive_branch\n    $fatal(1, «fatal_message:\"inactive\"»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "assert_message",
+        "signatureContains": [
+          "$static_assert",
+          "condition",
+          "message"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "warning_message",
+        "signatureContains": [
+          "$warning",
+          "format"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "fatal_message",
+        "signatureContains": [
+          "$fatal",
+          "finish_number",
+          "format"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "diagnosticAbsent": [
+      "inactive"
+    ]
+  },
+  {
+    "id": "width-no-optional-args-project",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», «hint:6»);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "configureBuild": true,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-no-optional-args-standalone",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», «hint:6»);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "configureBuild": false,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-explicit-threshold-project",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, «hint:0»);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 2
+      }
+    ],
+    "configureBuild": true,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-explicit-threshold-standalone",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, «hint:0»);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 2
+      }
+    ],
+    "configureBuild": false,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-omitted-notifier-project",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, «hint:0»,);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 2
+      }
+    ],
+    "configureBuild": true,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-omitted-notifier-standalone",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, «hint:0»,);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 2
+      }
+    ],
+    "configureBuild": false,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-explicit-notifier-project",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, 0, «hint:notifier»);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 3
+      }
+    ],
+    "configureBuild": true,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-explicit-notifier-standalone",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, 0, «hint:notifier»);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "hint",
+        "signatureContains": [
+          "$width",
+          "limit",
+          "threshold",
+          "notifier"
+        ],
+        "signatureDocContains": [
+          "requires an explicit threshold"
+        ],
+        "activeParameter": 3
+      }
+    ],
+    "configureBuild": false,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "width-omitted-threshold-project",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, , notifier);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "cliErrors": [
+      "EmptyArgNotAllowed"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "width-omitted-threshold-standalone",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, , notifier);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "cliErrors": [
+      "EmptyArgNotAllowed"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "width-nonconstant-threshold-project",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, notifier);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "width-nonconstant-threshold-standalone",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(posedge «use:clk», 6, notifier);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "width-missing-edge-project",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(«use:clk», 6);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "cliErrors": [
+      "TimingCheckEventEdgeRequired"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "width-missing-edge-standalone",
+    "defects": [
+      "31.4.4"
+    ],
+    "files": {
+      "top.sv": "module top(input wire «decl:clk»);\n  reg notifier;\n  specify\n    $width(«use:clk», 6);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "cliErrors": [
+      "TimingCheckEventEdgeRequired"
+    ],
+    "expectError": true
+  },
+  {
+    "id": "timescale-constant-uses-current-design-unit",
+    "defects": [
+      "U13"
+    ],
+    "files": {
+      "top.sv": "timeunit 100ps / 10fs;\nmodule top;\n  timeunit 10ns / 1ns;\n  localparam int T = «unit:$timeunit»;\n  localparam int P = «precision:$timeprecision»;\n  if (T != -8 || P != -9) begin : bad_scale\n    $error(\"incorrect current-scope time scale\");\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "unit",
+        "hover": [
+          "function int"
+        ]
+      },
+      {
+        "at": "precision",
+        "hover": [
+          "function int"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "vpi-registered-system-calls-standalone",
+    "lrm": "36.3–36.5,38.37",
+    "files": {
+      "top.sv": "`ifndef AUDIT_DPI_FLAG\nmodule unexpected_flags; initial $display(missing_config_macro); endmodule\n`endif\nmodule host;\nint «address:location»=12;\n    initial begin\n      $display($«read:audit_foreign_read»(«addr_read:location», «mode:\"fast\"»));\n      $«write:audit_foreign_write»(«addr_write:location», «payload:42»);\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "hover": [
+          "audit_foreign_read",
+          "int"
+        ],
+        "completion": {
+          "$audit_foreign_read": true
+        },
+        "definition": []
+      },
+      {
+        "at": "write",
+        "hover": [
+          "audit_foreign_write",
+          "task"
+        ],
+        "completion": {
+          "$audit_foreign_write": true
+        },
+        "definition": []
+      },
+      {
+        "at": "addr_read",
+        "definition": [
+          "address"
+        ]
+      },
+      {
+        "at": "addr_write",
+        "definition": [
+          "address"
+        ]
+      },
+      {
+        "at": "mode",
+        "activeParameter": 1,
+        "signatureContains": [
+          "$audit_foreign_read",
+          "address",
+          "mode"
+        ]
+      },
+      {
+        "at": "payload",
+        "activeParameter": 1,
+        "signatureContains": [
+          "$audit_foreign_write",
+          "address",
+          "payload"
+        ]
+      }
+    ],
+    "flags": [
+      "-DAUDIT_DPI_FLAG",
+      "--define-system-task",
+      "function int $audit_foreign_read(input int address, input string mode)",
+      "--define-system-task",
+      "task $audit_foreign_write(input int address, input int payload)"
+    ],
+    "configureBuild": false,
+    "outlineDeclarations": [],
+    "defects": [
+      "U24"
+    ],
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "vpi-registered-system-call-arguments-standalone",
+    "lrm": "36.3–36.5,38.37",
+    "files": {
+      "top.sv": "module host;\ninitial «bad:$audit_foreign_write(1)»;\nendmodule\n\nmodule audit_receiver;\n    int «normal:keep_value» = 42;\n    initial $display(«safe:keep_value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "safe",
+        "definition": [
+          "normal"
+        ]
+      }
+    ],
+    "flags": [
+      "-DAUDIT_DPI_FLAG",
+      "--define-system-task",
+      "function int $audit_foreign_read(input int address, input string mode)",
+      "--define-system-task",
+      "task $audit_foreign_write(input int address, input int payload)"
+    ],
+    "configureBuild": false,
+    "outlineDeclarations": [],
+    "defects": [
+      "U24"
+    ],
+    "cliErrors": [
+      "TooFewArguments"
+    ],
+    "errors": {
+      "top.sv": [
+        "too few arguments for '$audit_foreign_write'; expected 2 but 1 were provided"
+      ]
+    },
+    "diagnosticAnchors": {
+      "bad": "too few arguments for '$audit_foreign_write'; expected 2 but 1 were provided"
+    }
+  }
+]

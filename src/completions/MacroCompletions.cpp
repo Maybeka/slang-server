@@ -77,7 +77,19 @@ std::string getCompletionText(const syntax::DefineDirectiveSyntax& macro) {
 }
 
 void resolve(const syntax::DefineDirectiveSyntax& macro, lsp::CompletionItem& item) {
-    item.documentation = svCodeBlock(macro);
+    if (macro.name.location() == SourceLocation::NoLocation) {
+        // Compiler-defined macros have no source directive to print.
+        std::string definition = "`define ";
+        definition += macro.name.valueText();
+        for (auto token : macro.body) {
+            definition += ' ';
+            definition += token.rawText();
+        }
+        item.documentation = svCodeBlock(definition);
+    }
+    else {
+        item.documentation = svCodeBlock(macro);
+    }
     if (!item.insertText) {
         item.insertText = getCompletionText(macro);
         item.insertTextFormat = lsp::InsertTextFormat::Snippet;
@@ -127,12 +139,10 @@ struct MacroIndex : syntax::SyntaxVisitor<MacroIndex> {
         for (const auto& ref : tree->getMacroRefs())
             remember(ref.definition);
         for (auto* def : tree->getDefinedMacros()) {
-            if (def->name.location() != SourceLocation::NoLocation) {
-                auto& history = names[def->name.valueText()];
-                if (history.changes.empty())
-                    history.initial = def;
-                remember(def);
-            }
+            auto& history = names[def->name.valueText()];
+            if (history.changes.empty() || def->name.location() == SourceLocation::NoLocation)
+                history.initial = def;
+            remember(def);
         }
         for (const auto& [name, _] : names)
             sortedNames.push_back(name);
@@ -170,6 +180,8 @@ struct MacroIndex : syntax::SyntaxVisitor<MacroIndex> {
 
     const syntax::DefineDirectiveSyntax* active(const SourceManager& sm, const History& history,
                                                 SourceLocation cursor, SourceLocation reset) const {
+        if (history.initial && history.initial->name.location() == SourceLocation::NoLocation)
+            return history.initial;
         auto def = reset ? history.commandLine : history.initial;
         for (const auto& event : history.changes) {
             if (!beforeOrAt(sm, event.location, cursor))

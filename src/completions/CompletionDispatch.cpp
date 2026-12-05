@@ -18,6 +18,7 @@
 #include "document/ShallowAnalysis.h"
 #include "lsp/SnippetString.h"
 #include "util/Converters.h"
+#include "util/Formatting.h"
 #include "util/Logging.h"
 #include "util/SlangExtensions.h"
 #include <algorithm>
@@ -72,6 +73,14 @@ CompletionSite getCompletionSite(const SlangDoc& doc, const ShallowAnalysis& ana
     auto* targetToken = analysis.getWordTokenAt(cursor);
     if (!targetToken && cursor.offset() > 0)
         targetToken = analysis.getWordTokenAt(cursor - 1);
+    if (!targetToken) {
+        if (const auto* token = analysis.getTokenAt(cursor);
+            token && token->kind == TokenKind::NewKeyword)
+            targetToken = token;
+        else if (const auto* previous = analysis.syntaxes.getTokenBefore(cursor);
+                 previous && previous->kind == TokenKind::NewKeyword)
+            targetToken = previous;
+    }
 
     // The fallback probe is valid only within the token or exactly at its end.
     if (targetToken &&
@@ -129,23 +138,34 @@ bool isSeparatedOnlyByWhitespace(const slang::parsing::Token& token) {
 void setCompletionEdit(lsp::CompletionItem& item, const lsp::Range& replacementRange,
                        bool followedByCall, bool followedByInstantiation) {
     // Existing calls and instances still resolve documentation but retain their source shape.
-    if ((followedByCall && item.kind == lsp::CompletionItemKind::Constant) ||
-        (followedByInstantiation && item.kind == lsp::CompletionItemKind::Module)) {
+    const bool module = item.kind == lsp::CompletionItemKind::Module;
+    if (followedByCall && item.kind == lsp::CompletionItemKind::Constant) {
         item.insertText = item.label;
+        item.insertTextFormat = lsp::InsertTextFormat::PlainText;
+    }
+    else if (followedByInstantiation && module) {
+        item.insertText = escapeIdentifier(item.label).value_or(item.label);
         item.insertTextFormat = lsp::InsertTextFormat::PlainText;
     }
 
     auto newText = item.insertText.value_or(item.label);
-    auto useLabelOnly = (followedByCall &&
-                         item.insertTextFormat == lsp::InsertTextFormat::Snippet) ||
-                        (followedByInstantiation && item.kind == lsp::CompletionItemKind::Module);
-    if (useLabelOnly && item.insertTextFormat == lsp::InsertTextFormat::Snippet) {
-        SnippetString escapedLabel;
-        escapedLabel.appendText(item.label);
-        newText = escapedLabel.getValue();
+    if (followedByCall && item.insertTextFormat == lsp::InsertTextFormat::Snippet) {
+        // Only preserve an escaped spelling when the producer emitted it.
+        // Keyword, constructor, macro and system-call snippets use their own spelling.
+        auto escaped = escapeIdentifier(item.label);
+        SnippetString label;
+        if (escaped) {
+            label.appendText(*escaped);
+            if (!newText.starts_with(label.getValue()))
+                label = SnippetString{};
+        }
+        if (label.getValue().empty())
+            label.appendText(item.label);
+        newText = label.getValue();
     }
-    else if (useLabelOnly) {
-        newText = item.label;
+    else if (module && newText == item.label) {
+        if (auto escaped = escapeIdentifier(item.label))
+            newText = std::move(*escaped);
     }
     item.textEdit = lsp::TextEdit{.range = replacementRange, .newText = std::move(newText)};
 }
@@ -194,8 +214,9 @@ std::unique_ptr<CompletionQuery> CompletionQuery::fromLocation(
             if (auto named = completions::InstanceCompletionQuery::createNamed(
                     site.replacementRange, *parent, *site.tokenBefore, followedByCall))
                 return named;
+        const bool followedByWith = site.tokenAfter && site.tokenAfter->kind == TokenKind::WithKeyword;
         return completions::MemberCompletionQuery::createMemberAccess(
-            std::move(site.replacementRange), site.tokenBefore, followedByCall);
+            std::move(site.replacementRange), site.tokenBefore, followedByCall || followedByWith);
     }
     if (!site.targetToken && site.tokenBefore && site.tokenBefore->kind == TokenKind::Hash) {
         return completions::InstanceCompletionQuery::create(std::move(site.replacementRange),
@@ -212,9 +233,12 @@ std::unique_ptr<CompletionQuery> CompletionQuery::fromLocation(
                                                                 cursor, followedByColon);
     }
 
-    return completions::MemberCompletionQuery::createLexical(std::move(site.replacementRange),
-                                                             followedByCall,
-                                                             followedByInstantiation);
+    const bool constructorWord = site.targetToken &&
+        (site.targetToken->kind == TokenKind::NewKeyword ||
+         (!site.typedPrefix.empty() && std::string_view("new").starts_with(site.typedPrefix)));
+    return completions::MemberCompletionQuery::createLexical(
+        std::move(site.replacementRange), cursor, followedByCall, followedByInstantiation,
+        constructorWord ? site.targetToken : nullptr);
 }
 
 void CompletionQuery::setCompletionEdit(lsp::CompletionItem& item) const {

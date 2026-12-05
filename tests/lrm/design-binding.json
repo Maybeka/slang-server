@@ -1,0 +1,5520 @@
+[
+  {
+    "id": "design-configuration-instance-override",
+    "defects": [
+      "D001"
+    ],
+    "lrm": "33.4",
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "files": {
+      "top.sv": "\nconfig chosen;\n design «top_cfg:top»;\n instance «top_path:top».«child_path:u» use «replacement:alternate»;\nendconfig\nmodule «primary_module:primary»(output wire [2:0] y);\n wire [2:0] «primary:state»=3'b101;\n assign y=state;\nendmodule\nmodule «use_target:alternate»(output wire [2:0] y);\n wire [7:0] «alternate:state»=8'he1;\n assign y=state[2:0];\nendmodule\nmodule «top:top»;\n wire [2:0] y;\n primary «u:u»(.y(y));\n primary v(.y());\n initial $display(u.«binding:state», v.«other:state»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "top_cfg",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "top_path",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "child_path",
+        "definition": [
+          "u"
+        ]
+      },
+      {
+        "at": "replacement",
+        "definition": [
+          "use_target"
+        ]
+      },
+      {
+        "at": "binding",
+        "definition": [
+          "alternate"
+        ],
+        "hover": [
+          "[7:0]",
+          "8'he1"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "primary"
+        ],
+        "hover": [
+          "[2:0]",
+          "3'b101"
+        ]
+      }
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "state",
+      "at": "alternate",
+      "typeContains": "[7:0]"
+    },
+    "expectError": false
+  },
+  {
+    "id": "library-map-liblist-precedence",
+    "defects": [
+      "D001"
+    ],
+    "lrm": "33.3,33.4.1.5",
+    "flags": [
+      "--libmap",
+      "libraries.map",
+      "--top",
+      "preferred"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "files": {
+      "libraries.map": "library first leaf_a.sv;\nlibrary second leaf_b.sv;\n",
+      "leaf_a.sv": "module «a_module:leaf»; wire [2:0] «a_value:value»=3'b101; endmodule\n",
+      "leaf_b.sv": "module «b_module:leaf»; wire [7:0] «b_value:value»=8'hf1; endmodule\n",
+      "top.sv": "config preferred;\n design top;\n default liblist second first;\nendconfig\nmodule top;\n «module_ref:leaf» u();\n initial $display(u.«value_ref:value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "module_ref",
+        "definition": [
+          "b_module"
+        ]
+      },
+      {
+        "at": "value_ref",
+        "definition": [
+          "b_value"
+        ],
+        "hover": [
+          "[7:0]",
+          "8'hf1"
+        ]
+      }
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "value",
+      "at": "b_value",
+      "typeContains": "[7:0]"
+    },
+    "expectError": false
+  },
+  {
+    "id": "config-included-libmap-cell-and-instance-precedence",
+    "defects": [
+      "D001"
+    ],
+    "lrm": "33.3.2; 33.4.1.1–33.4.1.6",
+    "files": {
+      "entry.map": "include providers.map;\nlibrary core top.sv;\n",
+      "providers.map": "library near leaf_near.sv;\nlibrary far leaf_far.sv;\nlibrary replacement leaf_replacement.sv;\n",
+      "leaf_near.sv": "module «near_cell:leaf»; wire [1:0] «near_value:payload» = '0; endmodule\n",
+      "leaf_far.sv": "module «far_cell:leaf»; wire [3:0] «far_value:payload» = '0; endmodule\n",
+      "leaf_replacement.sv": "module «replace_cell:other»; wire [7:0] «replace_value:payload» = '0; endmodule\n",
+      "top.sv": "config chosen;\n  design core.«design:top»;\n  default liblist near far;\n  cell near.«specific:leaf» use replacement.«replacement:other»;\n  instance «root:top».«instance:first» liblist far;\nendconfig\nmodule «top:top»;\n  «first_module:leaf» «first:first»();\n  «other_module:leaf» other_i();\n  initial $display(first.«first_value:payload», other_i.«other_value:payload»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "design",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "specific",
+        "definition": [
+          "near_cell"
+        ]
+      },
+      {
+        "at": "replacement",
+        "definition": [
+          "replace_cell"
+        ]
+      },
+      {
+        "at": "root",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "instance",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "first_module",
+        "definition": [
+          "far_cell"
+        ]
+      },
+      {
+        "at": "other_module",
+        "definition": [
+          "replace_cell"
+        ]
+      },
+      {
+        "at": "first_value",
+        "definition": [
+          "far_value"
+        ]
+      },
+      {
+        "at": "other_value",
+        "definition": [
+          "replace_value"
+        ]
+      },
+      {
+        "at": "first_value",
+        "hover": [
+          "[3:0]"
+        ]
+      },
+      {
+        "at": "other_value",
+        "hover": [
+          "[7:0]"
+        ]
+      }
+    ],
+    "oracleMember": {
+      "instance": "top.other_i",
+      "member": "payload",
+      "at": "replace_value",
+      "typeContains": "[7:0]"
+    },
+    "flags": [
+      "--libmap",
+      "entry.map",
+      "--top",
+      "core.chosen"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "expectError": false
+  },
+  {
+    "id": "items-library-east-first",
+    "defects": [
+      "D001"
+    ],
+    "lrm": "33.5–33.8",
+    "files": {
+      "top.sv": "module top;\n  «cell:leaf» u();\n  initial $display(\"binding %L in %m: %b\", u.«value:status»);\nendmodule\n",
+      "units.map": "library east east_?.sv;\nlibrary west west_?.sv;\n",
+      "east_a.sv": "module «em:leaf»; wire [2:0] «ev:status» = 3'b010; endmodule\n",
+      "west_a.sv": "module «wm:leaf»; wire [7:0] «wv:status» = 8'hcf; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cell",
+        "definition": [
+          "em"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "ev"
+        ]
+      },
+      {
+        "at": "value",
+        "hover": [
+          "[2:0]",
+          "3'b010"
+        ]
+      }
+    ],
+    "flags": [
+      "--libmap",
+      "units.map",
+      "-L",
+      "east",
+      "-L",
+      "west",
+      "--top",
+      "top"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "status",
+      "at": "ev",
+      "typeContains": "[2:0]"
+    },
+    "expectError": false
+  },
+  {
+    "id": "items-library-west-first",
+    "defects": [
+      "D001"
+    ],
+    "lrm": "33.5–33.8",
+    "files": {
+      "top.sv": "module top;\n  «cell:leaf» u();\n  initial $display(\"binding %L in %m: %b\", u.«value:status»);\nendmodule\n",
+      "units.map": "library east east_?.sv;\nlibrary west west_?.sv;\n",
+      "east_a.sv": "module «em:leaf»; wire [2:0] «ev:status» = 3'b010; endmodule\n",
+      "west_a.sv": "module «wm:leaf»; wire [7:0] «wv:status» = 8'hcf; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cell",
+        "definition": [
+          "wm"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "wv"
+        ]
+      },
+      {
+        "at": "value",
+        "hover": [
+          "[7:0]",
+          "8'hcf"
+        ]
+      }
+    ],
+    "flags": [
+      "--libmap",
+      "units.map",
+      "-L",
+      "west",
+      "-L",
+      "east",
+      "--top",
+      "top"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "status",
+      "at": "wv",
+      "typeContains": "[7:0]"
+    },
+    "expectError": false
+  },
+  {
+    "id": "items-library-config-overrides-cli",
+    "defects": [
+      "D001"
+    ],
+    "lrm": "33.5–33.8",
+    "files": {
+      "top.sv": "config chosen;\n  design top;\n  default liblist east west;\nendconfig\nmodule top;\n  «cell:leaf» u();\n  initial $display(\"binding %L in %m: %b\", u.«value:status»);\nendmodule\n",
+      "units.map": "library east east_?.sv;\nlibrary west west_?.sv;\n",
+      "east_a.sv": "module «em:leaf»; wire [2:0] «ev:status» = 3'b010; endmodule\n",
+      "west_a.sv": "module «wm:leaf»; wire [7:0] «wv:status» = 8'hcf; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cell",
+        "definition": [
+          "em"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "ev"
+        ]
+      },
+      {
+        "at": "value",
+        "hover": [
+          "[2:0]",
+          "3'b010"
+        ]
+      }
+    ],
+    "flags": [
+      "--libmap",
+      "units.map",
+      "-L",
+      "west",
+      "-L",
+      "east",
+      "--top",
+      "chosen"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "status",
+      "at": "ev",
+      "typeContains": "[2:0]"
+    },
+    "expectError": false
+  },
+  {
+    "id": "nonansi-per-bit-port",
+    "defects": [
+      "D004"
+    ],
+    "lrm": "23.2.2",
+    "files": {
+      "top.sv": "\nmodule top(.«ext:channel»({«first:lo», «second:hi»}), y);\n output wire y;\n input «decl_first:lo», «decl_second:hi»;\n assign y=lo^hi;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "first",
+        "definition": [
+          "decl_first"
+        ]
+      },
+      {
+        "at": "second",
+        "definition": [
+          "decl_second"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "nonansi-direct-alias-navigation",
+    "defects": [
+      "D004"
+    ],
+    "lrm": "23.2.2.1",
+    "files": {
+      "top.sv": "module child(.«external:outer_label»(«mapped:internal_name»), y);\n input wire «internal:internal_name»;\n output wire y;\n assign y=internal_name;\nendmodule\nmodule top(input wire value, output wire y);\n child u(.«named:outer_label»(value), .y(y));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "mapped",
+        "definition": [
+          "internal"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "external"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "nonansi-explicit-port",
+    "defects": [
+      "D004"
+    ],
+    "lrm": "23.2.2.1,23.3.2",
+    "files": {
+      "leaf.sv": "module leaf(.«external:iface_in»(«mapped:inside_signal»), out);\n input «internal:inside_signal»;\n output out;\n assign out=«body:inside_signal»;\nendmodule\n",
+      "top.sv": "module top(input wire ext_sig, output wire result);\n leaf u(.«actual_label:iface_in»(ext_sig), .out(result));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "external",
+        "newName": "data_in",
+        "edits": {
+          "external": "data_in",
+          "actual_label": "data_in"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "internal",
+        "newName": "inner",
+        "edits": {
+          "mapped": "inner",
+          "internal": "inner",
+          "body": "inner"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "interface-extern-prototype",
+    "defects": [
+      "D009"
+    ],
+    "lrm": "25.7",
+    "files": {
+      "top.sv": "\ninterface bus;\n extern function int «proto:plus_one»(int «formal:amount»);\n modport caller(import plus_one);\nendinterface\nmodule top;\n bus ifc();\n function int ifc.«impl:plus_one»(int «impl_formal:amount»);\n  return amount+1;\n endfunction\n initial $display(ifc.«use:plus_one»(.«named:amount»(«arg:2»)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "impl",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function int plus_one(input int amount)"
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "separate-global-namespaces",
+    "defects": [
+      "D012"
+    ],
+    "lrm": "3.12.1; 3.13; 26.3",
+    "files": {
+      "pack.sv": "package «pkg:shared»; typedef int «alias:word_t»; endpackage\n",
+      "part.sv": "macromodule «design:shared»(input logic «port:enable»); endmodule\n",
+      "top.sv": "module top;\n  «pkg_use:shared»::«alias_use:word_t» value;\n  «type_use:shared» instance_name(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pkg_use",
+        "definition": [
+          "pkg"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "design"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "singleUnit": false,
+    "open": [
+      "top.sv"
+    ],
+    "expectError": false
+  },
+  {
+    "id": "separate-global-namespaces-module-all-open",
+    "defects": [
+      "D012"
+    ],
+    "lrm": "3.12.1; 3.13; 26.3",
+    "files": {
+      "pack.sv": "package «pkg:shared»; typedef int «alias:word_t»; endpackage\n",
+      "part.sv": "module «design:shared»(input logic «port:enable»); endmodule\n",
+      "top.sv": "module top;\n  «pkg_use:shared»::«alias_use:word_t» value;\n  «type_use:shared» instance_name(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pkg_use",
+        "definition": [
+          "pkg"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "design"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "expectError": false
+  },
+  {
+    "id": "separate-global-namespaces-macromodule-all-open",
+    "defects": [
+      "D012"
+    ],
+    "lrm": "3.12.1; 3.13; 26.3",
+    "files": {
+      "pack.sv": "package «pkg:shared»; typedef int «alias:word_t»; endpackage\n",
+      "part.sv": "macromodule «design:shared»(input logic «port:enable»); endmodule\n",
+      "top.sv": "module top;\n  «pkg_use:shared»::«alias_use:word_t» value;\n  «type_use:shared» instance_name(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pkg_use",
+        "definition": [
+          "pkg"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "design"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "expectError": false
+  },
+  {
+    "id": "root-bypasses-shadow",
+    "defects": [
+      "D013"
+    ],
+    "lrm": "3.9; 23.3.1; 23.6",
+    "files": {
+      "top.sv": "module cells(input logic «port:enable»);\n  int «leaf:count»;\nendmodule\nmodule «root:provider»;\n  cells «inst:child»(1'b1);\nendmodule\nmodule consumer;\n  int «local:provider»;\n  initial begin\n    «local_use:provider» = $root.«root_ref:provider».«inst_ref:child».«leaf_ref:count»;\n    «local_ref:provider» = $root.«other_root:provider».child.«port_ref:enable»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "local_use",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "local_ref",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "definition": [
+          "root"
+        ]
+      },
+      {
+        "at": "inst_ref",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "leaf_ref",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "port_ref",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "root",
+        "references": [
+          "root_ref",
+          "other_root"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "newName": "renamed_provider",
+        "edits": [
+          "root",
+          "root_ref",
+          "other_root"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": false
+  },
+  {
+    "id": "root-bypasses-shadow-no-build",
+    "defects": [
+      "D013"
+    ],
+    "lrm": "3.9; 23.3.1; 23.6",
+    "files": {
+      "top.sv": "module cells(input logic «port:enable»);\n  int «leaf:count»;\nendmodule\nmodule «root:provider»;\n  cells «inst:child»(1'b1);\nendmodule\nmodule consumer;\n  int «local:provider»;\n  initial begin\n    «local_use:provider» = $root.«root_ref:provider».«inst_ref:child».«leaf_ref:count»;\n    «local_ref:provider» = $root.«other_root:provider».child.«port_ref:enable»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "local_use",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "local_ref",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "definition": [
+          "root"
+        ]
+      },
+      {
+        "at": "inst_ref",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "leaf_ref",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "port_ref",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "root",
+        "references": [
+          "root_ref",
+          "other_root"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "newName": "renamed_provider",
+        "edits": [
+          "root",
+          "root_ref",
+          "other_root"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": false,
+    "configureBuild": false,
+    "expectError": false
+  },
+  {
+    "id": "root-unqualified-path",
+    "defects": [
+      "D013"
+    ],
+    "lrm": "23.6; 23.8",
+    "files": {
+      "top.sv": "module cells(input logic «port:enable»);\n  int «leaf:count»;\nendmodule\nmodule «root:provider»;\n  cells «inst:child»(1'b1);\nendmodule\nmodule consumer;\n  int «local:local_value»;\n  initial begin\n    «local_use:local_value» = «root_ref:provider».«inst_ref:child».«leaf_ref:count»;\n    «local_ref:local_value» = «other_root:provider».child.«port_ref:enable»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "local_use",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "local_ref",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "definition": [
+          "root"
+        ]
+      },
+      {
+        "at": "inst_ref",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "leaf_ref",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "port_ref",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "root",
+        "references": [
+          "root_ref",
+          "other_root"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "newName": "renamed_provider",
+        "edits": [
+          "root",
+          "root_ref",
+          "other_root"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": false
+  },
+  {
+    "id": "nested-lexical-identity",
+    "defects": [
+      "D013"
+    ],
+    "lrm": "23.4",
+    "files": {
+      "top.sv": "module «global_mod:leaf»;\n  int «global_data:counter»;\nendmodule\nmodule left;\n  int «outer:enable»;\n  module «first:leaf»;\n    int «first_data:counter» = «capture:enable»;\n  endmodule : «first_end:leaf»\n  «first_type:leaf» «first_ins:u»();\n  int x = «first_ref:u».«first_member:counter»;\nendmodule\nmodule right;\n  module «second:leaf»;\n    int «second_data:counter»;\n  endmodule : «second_end:leaf»\n  «second_type:leaf» u();\n  int x = u.«second_member:counter»;\nendmodule\nmodule top;\n  «global_type:leaf» u();\n  int x = u.«global_member:counter»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "first_type",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "capture",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "definition": [
+          "first_ins"
+        ]
+      },
+      {
+        "at": "first_member",
+        "definition": [
+          "first_data"
+        ]
+      },
+      {
+        "at": "second_type",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "second_member",
+        "definition": [
+          "second_data"
+        ]
+      },
+      {
+        "at": "global_type",
+        "definition": [
+          "global_mod"
+        ]
+      },
+      {
+        "at": "global_member",
+        "definition": [
+          "global_data"
+        ]
+      },
+      {
+        "at": "first",
+        "references": [
+          "first_type",
+          "first_end"
+        ]
+      },
+      {
+        "at": "second",
+        "references": [
+          "second_type",
+          "second_end"
+        ]
+      },
+      {
+        "at": "global_mod",
+        "references": [
+          "global_type"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "first",
+        "newName": "first_leaf",
+        "edits": [
+          "first",
+          "first_type",
+          "first_end"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "second",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "second",
+        "newName": "second_leaf",
+        "edits": [
+          "second",
+          "second_type",
+          "second_end"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "global_mod",
+        "definition": [
+          "global_mod"
+        ]
+      },
+      {
+        "at": "global_mod",
+        "newName": "global_mod_leaf",
+        "edits": [
+          "global_mod",
+          "global_type"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "first_end",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "second_end",
+        "definition": [
+          "second"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "outlineDeclarations": [
+      "global_mod",
+      "first",
+      "second"
+    ],
+    "expectError": false
+  },
+  {
+    "id": "upward-module-name-no-build",
+    "defects": [
+      "D026"
+    ],
+    "lrm": "23.6; 23.8",
+    "files": {
+      "top.sv": "module observer;\n  initial $display(«remote:hub».«target:state»);\nendmodule\nmodule hub;\n  logic «state:state» = 1'b0;\n  observer u();\nendmodule\nmodule top;\n  hub «first:first»();\n  hub second();\n  initial $display($root.«root:top».«first_ref:first».«read:state»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "state"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "upward-real-missing-target-no-build",
+    "defects": [
+      "D026"
+    ],
+    "lrm": "23.6; 23.8",
+    "files": {
+      "top.sv": "module observer;\n  initial $display(hub.«use:present», hub.«missing:absent»);\nendmodule\nmodule hub;\n  logic «value:present» = 1'b0;\n  observer u();\nendmodule\nmodule top;\n  hub holder();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "missing",
+        "definition": []
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "errors": {
+      "top.sv": [
+        "could not resolve hierarchical path name 'absent'"
+      ]
+    },
+    "expectedDiagnostics": {
+      "top.sv": [
+        "'hub' is an upward hierarchical name reference"
+      ]
+    },
+    "cliErrors": [
+      "CouldNotResolveHierarchicalPath"
+    ]
+  },
+  {
+    "id": "upward-multiple-receivers-no-build",
+    "defects": [
+      "D026"
+    ],
+    "lrm": "23.8",
+    "files": {
+      "top.sv": "module observer;\n  initial $display(anchor.«shared:state»);\nendmodule\nmodule host_a;\n  if (1) begin : anchor\n    logic «a:state» = 1'b0;\n  end\n  observer monitor();\nendmodule\nmodule host_b;\n  if (1) begin : anchor\n    int «b:state» = 1;\n  end\n  observer monitor();\nendmodule\nmodule top;\n  host_a u();\n  host_b v();\n  initial $display(u.anchor.«a_read:state», v.anchor.«b_read:state»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "shared",
+        "definition": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "at": "a_read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "b_read",
+        "definition": [
+          "b"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "udp-sequence-edge-and-level",
+    "defects": [
+      "D030"
+    ],
+    "lrm": "29.5,29.6,29.7,29.9,29.10",
+    "files": {
+      "top.sv": "primitive «udp:truth_unit» («header:q», clk, reset_n, d);\n    output «out_decl:q»; reg «reg_name:q»;\n    input clk, reset_n, d;\n    initial «initial_q:q» = 1'b0;\n    table\n     ? 0 ? : ? : 0;\n     r 1 0 : ? : 0;\n     r 1 1 : ? : 1;\n     f 1 ? : ? : -;\n     (01) 1 x : ? : x;\n    endtable\nendprimitive\nmodule host(input wire «clk:clock_in», reset_n, d, output wire q);\n    «type:truth_unit» «inst:instance_a» (q, «clk_use:clock_in», reset_n,d);\nendmodule\n"
+    },
+    "expectError": false,
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "udp"
+        ]
+      },
+      {
+        "at": "initial_q",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "clk_use",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "reg_name",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "header",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "initial_q",
+        "references": [
+          "header",
+          "reg_name",
+          "initial_q"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "udp",
+      "inst"
+    ]
+  },
+  {
+    "id": "udp-sequence-edge-and-level-no-build",
+    "defects": [
+      "D030"
+    ],
+    "lrm": "29.5,29.6,29.7,29.9,29.10",
+    "files": {
+      "top.sv": "primitive «udp:truth_unit» («header:q», clk, reset_n, d);\n    output «out_decl:q»; reg «reg_name:q»;\n    input clk, reset_n, d;\n    initial «initial_q:q» = 1'b0;\n    table\n     ? 0 ? : ? : 0;\n     r 1 0 : ? : 0;\n     r 1 1 : ? : 1;\n     f 1 ? : ? : -;\n     (01) 1 x : ? : x;\n    endtable\nendprimitive\nmodule host(input wire «clk:clock_in», reset_n, d, output wire q);\n    «type:truth_unit» «inst:instance_a» (q, «clk_use:clock_in», reset_n,d);\nendmodule\n"
+    },
+    "expectError": false,
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "udp"
+        ]
+      },
+      {
+        "at": "initial_q",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "clk_use",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "reg_name",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "header",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "initial_q",
+        "references": [
+          "header",
+          "reg_name",
+          "initial_q"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "udp",
+      "inst"
+    ],
+    "configureBuild": false
+  },
+  {
+    "id": "pulse-encoded-path",
+    "defects": [
+      "D035"
+    ],
+    "lrm": "30.4–30.7; A.7.3–A.7.4",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, 2);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "in_id",
+        "definition": [
+          "inp"
+        ]
+      },
+      {
+        "at": "out_id",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "style",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "show",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "pathin",
+        "definition": [
+          "inp"
+        ]
+      },
+      {
+        "at": "pathout",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "pathdelay",
+        "definition": [
+          "delay"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pulse-encoded-path-inp",
+    "defects": [
+      "D035"
+    ],
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, 2);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "inp",
+        "newName": "source_pin",
+        "edits": {
+          "inp": "source_pin",
+          "in_id": "source_pin",
+          "pathin": "source_pin",
+          "passthrough_in": "source_pin"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "in_id",
+        "includeDeclaration": true,
+        "references": ["inp", "in_id", "pathin", "passthrough_in"],
+        "newName": "source_pin",
+        "edits": {
+          "inp": "source_pin",
+          "in_id": "source_pin",
+          "pathin": "source_pin",
+          "passthrough_in": "source_pin"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023",
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pulse-encoded-path-out",
+    "defects": [
+      "D035"
+    ],
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, 2);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "out",
+        "newName": "sink_pin",
+        "edits": {
+          "out": "sink_pin",
+          "out_id": "sink_pin",
+          "style": "sink_pin",
+          "show": "sink_pin",
+          "pathout": "sink_pin",
+          "passthrough_out": "sink_pin"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "out_id",
+        "definition": ["out"],
+        "newName": "sink_pin",
+        "edits": {
+          "out": "sink_pin",
+          "out_id": "sink_pin",
+          "style": "sink_pin",
+          "show": "sink_pin",
+          "pathout": "sink_pin",
+          "passthrough_out": "sink_pin"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "in_id",
+        "newName": "target$extra",
+        "edits": {}
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023",
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pulse-encoded-path-escaped-identifier",
+    "lrm": "5.6.1; 30.7",
+    "files": {
+      "top.sv": "module timed(input wire «input:din», output wire «output:qout»);\n  assign «assigned:qout» = «source:din»;\n  specify\n    specparam \\PATHPULSE$«left:din»$«right:qout» = (1, 2);\n    («pathin:din» => «pathout:qout») = 4;\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {"at": "left", "definition": ["input"], "newName": "driver", "compileRename": true,
+       "edits": {"input": "driver", "left": "driver", "source": "driver", "pathin": "driver"}},
+      {"at": "right", "definition": ["output"], "references": ["right", "assigned", "pathout"]}
+    ],
+    "defects": ["D035"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "header-bind-target-scope-import",
+    "defects": [
+      "D045"
+    ],
+    "lrm": "23.11; 26.3",
+    "files": {
+      "top.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\nmodule core;\n  import plan::«imported:WIDTH»;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\nmodule top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p",
+        "definition": [
+          "parameter"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "target"
+        ]
+      },
+      {
+        "at": "width",
+        "definition": [
+          "pv"
+        ]
+      },
+      {
+        "at": "probe",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "probe",
+        "hover": [
+          "[6:0]"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "header-bind-target-scope-import-pv",
+    "defects": [
+      "D045"
+    ],
+    "files": {
+      "top.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\nmodule core;\n  import plan::«imported:WIDTH»;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\nmodule top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pv",
+        "newName": "COUNT",
+        "edits": {
+          "pv": "COUNT",
+          "imported": "COUNT",
+          "width": "COUNT"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u.o",
+          "member": "captured",
+          "typeContains": "[6:0]"
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-bind-target-scope-import-wrong",
+    "defects": [
+      "D045"
+    ],
+    "files": {
+      "top.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\nmodule core;\n  import plan::«imported:WIDTH»;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\nmodule top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "wrong",
+        "newName": "OTHER_WIDTH",
+        "edits": {
+          "wrong": "OTHER_WIDTH"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u.o",
+          "member": "captured",
+          "typeContains": "[6:0]"
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-bind-array-and-distinct-widths-w",
+    "defects": [
+      "D045"
+    ],
+    "files": {
+      "top.sv": "module «core:core» #(parameter int «w:WIDTH»=2);\n  logic [«w_signal:WIDTH»-1:0] «signal:d» = '0;\nendmodule\nmodule «mon:monitor» #(parameter int «size:SIZE»=1)(input logic [«size_port:SIZE»-1:0] «formal:value»);\n  wire [«size_wire:SIZE»-1:0] «mirror:observed» = value;\nendmodule\nmodule top;\n  core #(2) «arr:pipes»[1:0]();\n  core #(5) «extra:spare»();\n  initial $display(«first_array:pipes»[0].«use_first:watcher».«first:observed», spare.«use_extra:watcher».«second:observed»);\nendmodule\nbind «bcore:core» : top.«target:pipes»[0], top.«other:spare»\n    «bm:monitor» #(.«bsize:SIZE»(«bw:WIDTH»)) «name:watcher»(.«bf:value»(«bs:d»));\n"
+    },
+    "queries": [
+      {
+        "at": "w",
+        "newName": "LANES",
+        "edits": {
+          "w": "LANES",
+          "w_signal": "LANES",
+          "bw": "LANES"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-bind-array-and-distinct-widths",
+    "defects": [
+      "D046"
+    ],
+    "lrm": "23.11; A.1.4; A.4.1.1",
+    "files": {
+      "top.sv": "module «core:core» #(parameter int «w:WIDTH»=2);\n  logic [«w_signal:WIDTH»-1:0] «signal:d» = '0;\nendmodule\nmodule «mon:monitor» #(parameter int «size:SIZE»=1)(input logic [«size_port:SIZE»-1:0] «formal:value»);\n  wire [«size_wire:SIZE»-1:0] «mirror:observed» = value;\nendmodule\nmodule top;\n  core #(2) «arr:pipes»[1:0]();\n  core #(5) «extra:spare»();\n  initial $display(«first_array:pipes»[0].«use_first:watcher».«first:observed», spare.«use_extra:watcher».«second:observed»);\nendmodule\nbind «bcore:core» : top.«target:pipes»[0], top.«other:spare»\n    «bm:monitor» #(.«bsize:SIZE»(«bw:WIDTH»)) «name:watcher»(.«bf:value»(«bs:d»));\n"
+    },
+    "queries": [
+      {
+        "at": "use_first",
+        "definition": [
+          "name"
+        ]
+      },
+      {
+        "at": "use_extra",
+        "definition": [
+          "name"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "mirror"
+        ]
+      },
+      {
+        "at": "second",
+        "definition": [
+          "mirror"
+        ]
+      },
+      {
+        "at": "bcore",
+        "definition": [
+          "core"
+        ]
+      },
+      {
+        "at": "target",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "extra"
+        ]
+      },
+      {
+        "at": "bm",
+        "definition": [
+          "mon"
+        ]
+      },
+      {
+        "at": "bsize",
+        "definition": [
+          "size"
+        ]
+      },
+      {
+        "at": "bw",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "bf",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "bs",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "first",
+        "hover": [
+          "[1:0]"
+        ]
+      },
+      {
+        "at": "second",
+        "hover": [
+          "[4:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "header-bind-array-and-distinct-widths-no-build",
+    "defects": [
+      "D046"
+    ],
+    "lrm": "23.11; A.1.4; A.4.1.1",
+    "files": {
+      "top.sv": "module «core:core» #(parameter int «w:WIDTH»=2);\n  logic [«w_signal:WIDTH»-1:0] «signal:d» = '0;\nendmodule\nmodule «mon:monitor» #(parameter int «size:SIZE»=1)(input logic [«size_port:SIZE»-1:0] «formal:value»);\n  wire [«size_wire:SIZE»-1:0] «mirror:observed» = value;\nendmodule\nmodule top;\n  core #(2) «arr:pipes»[1:0]();\n  core #(5) «extra:spare»();\n  initial $display(«first_array:pipes»[0].«use_first:watcher».«first:observed», spare.«use_extra:watcher».«second:observed»);\nendmodule\nbind «bcore:core» : top.«target:pipes»[0], top.«other:spare»\n    «bm:monitor» #(.«bsize:SIZE»(«bw:WIDTH»)) «name:watcher»(.«bf:value»(«bs:d»));\n"
+    },
+    "queries": [
+      {
+        "at": "use_first",
+        "definition": [
+          "name"
+        ]
+      },
+      {
+        "at": "use_extra",
+        "definition": [
+          "name"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "mirror"
+        ]
+      },
+      {
+        "at": "second",
+        "definition": [
+          "mirror"
+        ]
+      },
+      {
+        "at": "bcore",
+        "definition": [
+          "core"
+        ]
+      },
+      {
+        "at": "target",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "extra"
+        ]
+      },
+      {
+        "at": "bm",
+        "definition": [
+          "mon"
+        ]
+      },
+      {
+        "at": "bsize",
+        "definition": [
+          "size"
+        ]
+      },
+      {
+        "at": "bw",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "bf",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "bs",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "first",
+        "hover": [
+          "[1:0]"
+        ]
+      },
+      {
+        "at": "second",
+        "hover": [
+          "[4:0]"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "config-parameter-overrides",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "config «configure:chosen»;\n  localparam «const:SEL» = 5;\n  design «design:top»;\n  instance «path:top».«segment:u» use #(.«width_param:WIDTH»(«local:SEL»));\n  instance top.v use #(.«relative_param:WIDTH»(top.«outer_use:OUTER»));\nendconfig\nmodule leaf #(parameter int «width_decl:WIDTH»=2);\n  wire [«width_read:WIDTH»-1:0] «data_decl:data» = '0;\nendmodule\nmodule «top:top»;\n  localparam int «outer_decl:OUTER» = 7;\n  leaf «inst:u»(), v();\n  defparam «dp_inst:u».«defparam:WIDTH» = 3;\n  initial $display(«data_inst:u».«u_data:data», v.«v_data:data», «width_inst:u».«u_width:WIDTH», v.«v_width:WIDTH»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "design",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "path",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "segment",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "width_param",
+        "definition": [
+          "width_decl"
+        ]
+      },
+      {
+        "at": "relative_param",
+        "definition": [
+          "width_decl"
+        ]
+      },
+      {
+        "at": "local",
+        "definition": [
+          "const"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "definition": [
+          "outer_decl"
+        ]
+      },
+      {
+        "at": "u_data",
+        "definition": [
+          "data_decl"
+        ]
+      },
+      {
+        "at": "v_data",
+        "definition": [
+          "data_decl"
+        ]
+      },
+      {
+        "at": "u_width",
+        "definition": [
+          "width_decl"
+        ]
+      },
+      {
+        "at": "v_width",
+        "definition": [
+          "width_decl"
+        ]
+      },
+      {
+        "at": "u_data",
+        "hover": [
+          "[4:0]"
+        ]
+      },
+      {
+        "at": "v_data",
+        "hover": [
+          "[6:0]"
+        ]
+      },
+      {
+        "at": "u_width",
+        "hover": [
+          "Value: `5`"
+        ]
+      },
+      {
+        "at": "v_width",
+        "hover": [
+          "Value: `7`"
+        ]
+      }
+    ],
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data_decl",
+      "typeContains": "[4:0]"
+    },
+    "expectError": false
+  },
+  {
+    "id": "config-hierarchical-use",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.4.1.6; 33.4.2",
+    "files": {
+      "top.sv": "config «main:maincfg»;\n  design «design:top»;\n  instance «i_top:top».«path:u» use «nested:subcfg»:config;\nendconfig\nconfig «sub:subcfg»;\n  design «alt_design:alternate»;\n  instance «alt_path:alternate».«leaf_path:w» use «replace:chosen_leaf»;\nendconfig\nmodule «old_leaf:default_leaf»;\n  wire [1:0] «original_value:payload» = 0;\nendmodule\nmodule «new_leaf:chosen_leaf»;\n  wire [7:0] «chosen_value:payload» = 0;\nendmodule\nmodule «provider:alternate»;\n  default_leaf «inner:w»();\nendmodule\nmodule shell;\n  default_leaf w();\nendmodule\nmodule «top:top»;\n  shell «inst:u»(), v();\n  initial $display(u.«sub_inst:w».«changed:payload», v.w.«ordinary:payload»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "design",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "i_top",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "path",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "nested",
+        "definition": [
+          "sub"
+        ]
+      },
+      {
+        "at": "alt_design",
+        "definition": [
+          "provider"
+        ]
+      },
+      {
+        "at": "alt_path",
+        "definition": [
+          "provider"
+        ]
+      },
+      {
+        "at": "leaf_path",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "replace",
+        "definition": [
+          "new_leaf"
+        ]
+      },
+      {
+        "at": "sub_inst",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "changed",
+        "definition": [
+          "chosen_value"
+        ]
+      },
+      {
+        "at": "ordinary",
+        "definition": [
+          "original_value"
+        ]
+      },
+      {
+        "at": "changed",
+        "hover": [
+          "[7:0]"
+        ]
+      },
+      {
+        "at": "ordinary",
+        "hover": [
+          "[1:0]"
+        ]
+      }
+    ],
+    "flags": [
+      "--top",
+      "maincfg"
+    ],
+    "oracleMember": {
+      "instance": "top.u.w",
+      "member": "payload",
+      "at": "chosen_value",
+      "typeContains": "[7:0]"
+    },
+    "expectError": false
+  },
+  {
+    "id": "config-parameter-overrides-width_decl",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "config «configure:chosen»;\n  localparam «const:SEL» = 5;\n  design «design:top»;\n  instance «path:top».«segment:u» use #(.«width_param:WIDTH»(«local:SEL»));\n  instance top.v use #(.«relative_param:WIDTH»(top.«outer_use:OUTER»));\nendconfig\nmodule leaf #(parameter int «width_decl:WIDTH»=2);\n  wire [«width_read:WIDTH»-1:0] «data_decl:data» = '0;\nendmodule\nmodule «top:top»;\n  localparam int «outer_decl:OUTER» = 7;\n  leaf «inst:u»(), v();\n  defparam «dp_inst:u».«defparam:WIDTH» = 3;\n  initial $display(«data_inst:u».«u_data:data», v.«v_data:data», «width_inst:u».«u_width:WIDTH», v.«v_width:WIDTH»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "width_decl",
+        "newName": "BITS",
+        "edits": {
+          "width_decl": "BITS",
+          "width_param": "BITS",
+          "relative_param": "BITS",
+          "width_read": "BITS",
+          "defparam": "BITS",
+          "u_width": "BITS",
+          "v_width": "BITS"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u",
+          "member": "data",
+          "typeContains": "[4:0]"
+        },
+        "cliWarningsAfter": {
+          "UnusedConfigInstance": 0,
+          "UnusedConfigCell": 0
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "config-parameter-overrides-inst",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "config «configure:chosen»;\n  localparam «const:SEL» = 5;\n  design «design:top»;\n  instance «path:top».«segment:u» use #(.«width_param:WIDTH»(«local:SEL»));\n  instance top.v use #(.«relative_param:WIDTH»(top.«outer_use:OUTER»));\nendconfig\nmodule leaf #(parameter int «width_decl:WIDTH»=2);\n  wire [«width_read:WIDTH»-1:0] «data_decl:data» = '0;\nendmodule\nmodule «top:top»;\n  localparam int «outer_decl:OUTER» = 7;\n  leaf «inst:u»(), v();\n  defparam «dp_inst:u».«defparam:WIDTH» = 3;\n  initial $display(«data_inst:u».«u_data:data», v.«v_data:data», «width_inst:u».«u_width:WIDTH», v.«v_width:WIDTH»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "inst",
+        "newName": "unit",
+        "edits": {
+          "inst": "unit",
+          "segment": "unit",
+          "dp_inst": "unit",
+          "data_inst": "unit",
+          "width_inst": "unit"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.unit",
+          "member": "data",
+          "typeContains": "[4:0]"
+        },
+        "cliWarningsAfter": {
+          "UnusedConfigInstance": 0,
+          "UnusedConfigCell": 0
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "config-hierarchical-use-sub",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.4.1.6; 33.4.2",
+    "files": {
+      "top.sv": "config «main:maincfg»;\n  design «design:top»;\n  instance «i_top:top».«path:u» use «nested:subcfg»:config;\nendconfig\nconfig «sub:subcfg»;\n  design «alt_design:alternate»;\n  instance «alt_path:alternate».«leaf_path:w» use «replace:chosen_leaf»;\nendconfig\nmodule «old_leaf:default_leaf»;\n  wire [1:0] «original_value:payload» = 0;\nendmodule\nmodule «new_leaf:chosen_leaf»;\n  wire [7:0] «chosen_value:payload» = 0;\nendmodule\nmodule «provider:alternate»;\n  default_leaf «inner:w»();\nendmodule\nmodule shell;\n  default_leaf w();\nendmodule\nmodule «top:top»;\n  shell «inst:u»(), v();\n  initial $display(u.«sub_inst:w».«changed:payload», v.w.«ordinary:payload»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "maincfg"
+    ],
+    "queries": [
+      {
+        "at": "sub",
+        "newName": "child_config",
+        "edits": {
+          "sub": "child_config",
+          "nested": "child_config"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u.w",
+          "member": "payload",
+          "typeContains": "[7:0]"
+        },
+        "cliWarningsAfter": {
+          "UnusedConfigInstance": 0,
+          "UnusedConfigCell": 0
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "config-hierarchical-use-inner",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.4.1.6; 33.4.2",
+    "files": {
+      "top.sv": "config «main:maincfg»;\n  design «design:top»;\n  instance «i_top:top».«path:u» use «nested:subcfg»:config;\nendconfig\nconfig «sub:subcfg»;\n  design «alt_design:alternate»;\n  instance «alt_path:alternate».«leaf_path:w» use «replace:chosen_leaf»;\nendconfig\nmodule «old_leaf:default_leaf»;\n  wire [1:0] «original_value:payload» = 0;\nendmodule\nmodule «new_leaf:chosen_leaf»;\n  wire [7:0] «chosen_value:payload» = 0;\nendmodule\nmodule «provider:alternate»;\n  default_leaf «inner:w»();\nendmodule\nmodule shell;\n  default_leaf w();\nendmodule\nmodule «top:top»;\n  shell «inst:u»(), v();\n  initial $display(u.«sub_inst:w».«changed:payload», v.w.«ordinary:payload»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "maincfg"
+    ],
+    "queries": [
+      {
+        "at": "inner",
+        "newName": "child_leaf",
+        "edits": {
+          "inner": "child_leaf",
+          "sub_inst": "child_leaf",
+          "leaf_path": "child_leaf"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u.child_leaf",
+          "member": "payload",
+          "typeContains": "[7:0]"
+        },
+        "cliWarningsAfter": {
+          "UnusedConfigInstance": 0,
+          "UnusedConfigCell": 0
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "port-shorthand-shared-token",
+    "defects": [
+      "D005"
+    ],
+    "lrm": "23.3.2.2–23.3.2.3",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», input wire keep, output wire result);\n  assign result = «inner:signal» & keep;\nendmodule\nmodule top(input wire clk, output wire q);\n  wire «actual:signal» = clk;\n  wire keep = ~clk;\n  leaf first(.«same:signal», .keep(keep), .result(q));\n  leaf second(.«explicit:signal»(«use:signal»), .keep(keep), .result());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "same",
+        "definition": [
+          "actual",
+          "formal"
+        ]
+      },
+      {
+        "at": "explicit",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "inner",
+          "same",
+          "explicit"
+        ]
+      },
+      {
+        "at": "actual",
+        "references": [
+          "same",
+          "use"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "port-shorthand-shared-token-formal",
+    "defects": [
+      "D005"
+    ],
+    "lrm": "23.3.2.2–23.3.2.3",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», input wire keep, output wire result);\n  assign result = «inner:signal» & keep;\nendmodule\nmodule top(input wire clk, output wire q);\n  wire «actual:signal» = clk;\n  wire keep = ~clk;\n  leaf first(.«same:signal», .keep(keep), .result(q));\n  leaf second(.«explicit:signal»(«use:signal»), .keep(keep), .result());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "payload",
+        "edits": {
+          "formal": "payload",
+          "inner": "payload",
+          "same": "payload(signal)",
+          "explicit": "payload"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "port-shorthand-shared-token-actual",
+    "defects": [
+      "D005"
+    ],
+    "lrm": "23.3.2.2–23.3.2.3",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», input wire keep, output wire result);\n  assign result = «inner:signal» & keep;\nendmodule\nmodule top(input wire clk, output wire q);\n  wire «actual:signal» = clk;\n  wire keep = ~clk;\n  leaf first(.«same:signal», .keep(keep), .result(q));\n  leaf second(.«explicit:signal»(«use:signal»), .keep(keep), .result());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "actual",
+        "newName": "payload",
+        "edits": {
+          "actual": "payload",
+          "same": "signal(payload)",
+          "use": "payload"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "port-shorthand-formal-rename-local-collision-formal",
+    "defects": [
+      "D005"
+    ],
+    "lrm": "23.3.2.3",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», input wire keep, output wire result);\n  assign result = «inner:signal» & keep;\nendmodule\nmodule top(input wire clk, output wire q);\n  wire «actual:signal» = clk;\n  wire payload = 0;\n  wire keep = ~clk;\n  leaf first(.«same:signal», .keep(keep), .result(q));\n  leaf second(.«explicit:signal»(«use:signal»), .keep(keep), .result());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "payload",
+        "edits": {
+          "formal": "payload",
+          "inner": "payload",
+          "same": "payload(signal)",
+          "explicit": "payload"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "wildcard-module-port-rename",
+    "defects": [
+      "D006"
+    ],
+    "lrm": "23.3.2.4",
+    "files": {
+      "test.sv": "module leaf(input wire «decl:data», input wire keep, output wire y);\n assign y = «use:data» & keep;\nendmodule\nmodule top(input wire data, keep, output wire y);\n leaf impl(«wild:.*»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "src",
+        "edits": {
+          "decl": "src",
+          "use": "src",
+          "wild": ".src(data), .*"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "port-wildcard-actual-rename-actual",
+    "defects": [
+      "D006"
+    ],
+    "lrm": "23.3.2.4",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», input wire keep, output wire result);\n  assign result = «inner:signal» & keep;\nendmodule\nmodule top(input wire clk, output wire q);\n  wire «actual:signal» = clk;\n  wire keep = ~clk;\n  leaf first(«wildcard:.*», .result(q));\n  leaf second(.«explicit:signal»(«use:signal»), .keep(keep), .result());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "actual",
+        "newName": "payload",
+        "edits": {
+          "actual": "payload",
+          "wildcard": ".signal(payload), .*",
+          "use": "payload"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "port-wildcard-formal-rebind-formal",
+    "defects": [
+      "D006"
+    ],
+    "lrm": "23.3.2.4",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», output wire q);\n  assign q = «inner:signal»;\nendmodule\nmodule top(input wire ctrl, other, output wire report);\n  wire «actual:signal» = ctrl;\n  wire «alternate:payload» = other;\n  leaf «inst:u»(«wildcard:.*», .q(report));\n  initial $display(«used:signal»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "payload",
+        "edits": {
+          "formal": "payload",
+          "inner": "payload",
+          "wildcard": ".payload(signal), .*"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "extern-wildcard",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "expectError": false
+  },
+  {
+    "id": "extern-wildcard-shared-unit",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "expectError": false
+  },
+  {
+    "id": "header-extern-explicit-value-type",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5; A.1.2–A.1.3; A.4.1.1",
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pref",
+        "definition": [
+          "pt"
+        ]
+      },
+      {
+        "at": "pwidth",
+        "definition": [
+          "pn"
+        ]
+      },
+      {
+        "at": "iref",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "iwidth",
+        "definition": [
+          "n"
+        ]
+      },
+      {
+        "at": "ob",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "ib",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "end",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "unit",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "nv",
+        "definition": [
+          "n"
+        ]
+      },
+      {
+        "at": "tv",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "op",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "intern",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "pn",
+        "definition": [
+          "pn"
+        ],
+        "references": [
+          "pwidth",
+          "nv",
+          "iwidth"
+        ]
+      },
+      {
+        "at": "pt",
+        "definition": [
+          "pt"
+        ],
+        "references": [
+          "pref",
+          "tv",
+          "iref"
+        ]
+      },
+      {
+        "at": "pi",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "po",
+        "definition": [
+          "po"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "header-extern-wildcard-value-type",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5; A.1.2–A.1.3",
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» (.*);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pref",
+        "definition": [
+          "pt"
+        ]
+      },
+      {
+        "at": "pwidth",
+        "definition": [
+          "pn"
+        ]
+      },
+      {
+        "at": "ob",
+        "definition": [
+          "po"
+        ]
+      },
+      {
+        "at": "ib",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "unit",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "nv",
+        "definition": [
+          "pn"
+        ]
+      },
+      {
+        "at": "tv",
+        "definition": [
+          "pt"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "op",
+        "definition": [
+          "po"
+        ]
+      },
+      {
+        "at": "intern",
+        "definition": [
+          "po"
+        ]
+      },
+      {
+        "at": "pn",
+        "definition": [
+          "pn"
+        ],
+        "references": [
+          "pwidth",
+          "nv"
+        ]
+      },
+      {
+        "at": "pt",
+        "definition": [
+          "pt"
+        ],
+        "references": [
+          "pref",
+          "tv"
+        ]
+      },
+      {
+        "at": "pi",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "po",
+        "definition": [
+          "po"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "enum-generated-single-rename-a0",
+    "defects": [
+      "D019"
+    ],
+    "lrm": "6.19.2",
+    "files": {
+      "top.sv": "package state_pkg;\n  typedef enum logic [3:0] {\n    «family:A[2]», «down:B»[3:1] = 4, «up:C»[9:10], «plain:DONE»\n  } «enum_t:state_t»;\nendpackage\nmodule top;\n  state_pkg::«enum_use:state_t» x;\n  initial begin\n    x = state_pkg::«a0:A0»;\n    x = state_pkg::«a1:A1»;\n    x = state_pkg::«b3:B3»;\n    x = state_pkg::«b2:B2»;\n    x = state_pkg::«b1:B1»;\n    x = state_pkg::«c9:C9»;\n    x = state_pkg::«c10:C10»;\n    x = state_pkg::«done:DONE»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "a0",
+        "newName": "BEGIN_STATE",
+        "renameError": "Cannot rename a generated enum member or its range prefix"
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "enum-generated-members-family",
+    "defects": [
+      "D019"
+    ],
+    "lrm": "6.19.2",
+    "files": {
+      "top.sv": "package state_pkg;\n  typedef enum logic [3:0] {\n    «family:A»[2], «down:B»[3:1] = 4, «up:C»[9:10], «plain:DONE»\n  } «enum_t:state_t»;\nendpackage\nmodule top;\n  state_pkg::«enum_use:state_t» x;\n  initial begin\n    x = state_pkg::«a0:A0»;\n    x = state_pkg::«a1:A1»;\n    x = state_pkg::«b3:B3»;\n    x = state_pkg::«b2:B2»;\n    x = state_pkg::«b1:B1»;\n    x = state_pkg::«c9:C9»;\n    x = state_pkg::«c10:C10»;\n    x = state_pkg::«done:DONE»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "family",
+        "newName": "START",
+        "renameError": "Cannot rename a generated enum member or its range prefix"
+      },
+      {
+        "at": "done",
+        "newName": "FINISHED",
+        "edits": [
+          "plain",
+          "done"
+        ],
+        "compileRename": true
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "sparse-loop-decl",
+    "defects": [
+      "D025"
+    ],
+    "files": {
+      "top.sv": "module bank;\n  genvar «decl:i»;\n  for («init:i»=-2; «test:i»<=2; «step:i»+=2) begin : «block:lane»\n    logic [«width:i»+2:0] «signal:data»;\n    initial «inner:data» = '0;\n  end : «end_label:lane»\nendmodule\nmodule top;\n  bank «instance:u»();\n  initial $display(u.«neg:lane»[-2].«negdata:data», u.«pos:lane»[2].«posdata:data»,\n                   u.«mid:lane»[0].«external_index:i»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "index_value",
+        "edits": {
+          "decl": "index_value",
+          "init": "index_value",
+          "test": "index_value",
+          "step": "index_value",
+          "width": "index_value",
+          "external_index": "index_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "sparse-loop-width",
+    "defects": [
+      "D025"
+    ],
+    "files": {
+      "top.sv": "module bank;\n  genvar «decl:i»;\n  for («init:i»=-2; «test:i»<=2; «step:i»+=2) begin : «block:lane»\n    logic [«width:i»+2:0] «signal:data»;\n    initial «inner:data» = '0;\n  end : «end_label:lane»\nendmodule\nmodule top;\n  bank «instance:u»();\n  initial $display(u.«neg:lane»[-2].«negdata:data», u.«pos:lane»[2].«posdata:data»,\n                   u.«mid:lane»[0].«external_index:i»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "width",
+        "newName": "index_value",
+        "edits": {
+          "decl": "index_value",
+          "init": "index_value",
+          "test": "index_value",
+          "step": "index_value",
+          "width": "index_value",
+          "external_index": "index_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "sparse-loop-external_index",
+    "defects": [
+      "D025"
+    ],
+    "files": {
+      "top.sv": "module bank;\n  genvar «decl:i»;\n  for («init:i»=-2; «test:i»<=2; «step:i»+=2) begin : «block:lane»\n    logic [«width:i»+2:0] «signal:data»;\n    initial «inner:data» = '0;\n  end : «end_label:lane»\nendmodule\nmodule top;\n  bank «instance:u»();\n  initial $display(u.«neg:lane»[-2].«negdata:data», u.«pos:lane»[2].«posdata:data»,\n                   u.«mid:lane»[0].«external_index:i»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "external_index",
+        "newName": "index_value",
+        "edits": {
+          "decl": "index_value",
+          "init": "index_value",
+          "test": "index_value",
+          "step": "index_value",
+          "width": "index_value",
+          "external_index": "index_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "generate-loop-rename-shared-with-implicit-localparam",
+    "lrm": "27.4; A.2.3",
+    "files": {
+      "top.sv": "module top;\n  if (1) begin : west\n    genvar «decl:idx»;\n    for («init:idx»=0; «cond:idx»<2; «step:idx»++) begin : row\n      logic [«inside:idx»:0] data;\n    end\n  end\n  if (1) begin : east\n    for (genvar «other_decl:idx»=0; «other_cond:idx»<2; «other_step:idx»++) begin : row\n      logic [«other_inside:idx»:0] data;\n    end\n  end\n  initial $display(west.row[1].«outside:idx», east.row[1].«other_outside:idx»);\nendmodule\n"
+    },
+    "queries": [
+      {"at": "outside", "newName": "row_index", "compileRename": true,
+       "edits": {"decl": "row_index", "init": "row_index", "cond": "row_index",
+                 "step": "row_index", "inside": "row_index", "outside": "row_index"}},
+      {"at": "other_outside", "definition": ["other_decl"]}
+    ],
+    "defects": ["D025"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "a2-tail-genvar-declaration-list",
+    "defects": [
+      "D025"
+    ],
+    "lrm": "A.2.3 list_of_genvar_identifiers",
+    "files": {
+      "top.sv": "module top;\n  genvar «idx:i», «lane:j»;\n  for («i_init:i»=0; «i_cond:i»<2; «i_step:i»++) begin : rows\n    for («j_init:j»=0; «j_cond:j»<2; «j_step:j»++) begin : cols\n      logic [«width_i:i»+«width_j:j»:0] «d:payload»;\n      assign payload = '0;\n    end\n  end\n  initial $display(rows[1].cols[1].«outer:payload»);\nendmodule\n\n"
+    },
+    "queries": [
+      {
+        "at": "i_init",
+        "definition": [
+          "idx"
+        ]
+      },
+      {
+        "at": "i_cond",
+        "definition": [
+          "idx"
+        ]
+      },
+      {
+        "at": "i_step",
+        "definition": [
+          "idx"
+        ]
+      },
+      {
+        "at": "j_init",
+        "definition": [
+          "lane"
+        ]
+      },
+      {
+        "at": "j_cond",
+        "definition": [
+          "lane"
+        ]
+      },
+      {
+        "at": "j_step",
+        "definition": [
+          "lane"
+        ]
+      },
+      {
+        "at": "width_i",
+        "definition": [
+          "i_init"
+        ]
+      },
+      {
+        "at": "width_j",
+        "definition": [
+          "j_init"
+        ]
+      },
+      {
+        "at": "outer",
+        "definition": [
+          "d"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "a2-tail-genvar-declaration-list-idx",
+    "defects": [
+      "D025"
+    ],
+    "lrm": "A.2.3 list_of_genvar_identifiers",
+    "files": {
+      "top.sv": "module top;\n  genvar «idx:i», «lane:j»;\n  for («i_init:i»=0; «i_cond:i»<2; «i_step:i»++) begin : rows\n    for («j_init:j»=0; «j_cond:j»<2; «j_step:j»++) begin : cols\n      logic [«width_i:i»+«width_j:j»:0] «d:payload»;\n      assign payload = '0;\n    end\n  end\n  initial $display(rows[1].cols[1].«outer:payload»);\nendmodule\n\n"
+    },
+    "queries": [
+      {
+        "at": "idx",
+        "newName": "row_index",
+        "edits": {
+          "idx": "row_index",
+          "i_init": "row_index",
+          "i_cond": "row_index",
+          "i_step": "row_index",
+          "width_i": "row_index"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "decl-interface-typedef-two-distinct-members",
+    "defects": [
+      "D041"
+    ],
+    "lrm": "6.18; 6.20.3; 25.8",
+    "files": {
+      "top.sv": "\npackage p;\n  class «comp:Holder» #(type T=int);\n    typedef T «inside:element_t»;\n  endclass\n  class Alternate; typedef shortint «other_member:element_t»; endclass\nendpackage\ninterface lane_if #(type «direct:payload_t» = p::Holder#(byte));\n  typedef «selected:payload_t» «exported:exported_t»;\nendinterface\nmodule worker(lane_if «formal:bus»);\n  typedef «iface_port:bus».«iface_type:exported_t» «alias:Export»;\n  typedef «class_alias:Export»::«type_member:element_t» «element:Element»;\n  localparam type «localparam_t:Direct» = «localprefix:Export»::«localtype:element_t»;\n  «element_use:Element» «left:left»;\n  «direct_use:Direct» «right:right»;\nendmodule\nmodule top;\n  lane_if «small:small_bus»();\n  lane_if #(.payload_t(p::Alternate)) «large:large_bus»();\n  worker first(.bus(«first_small:small_bus»)), second(.bus(«second_large:large_bus»));\n  initial $display(first.«out_left:left», second.«out_right:right»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_member",
+        "definition": [
+          "inside",
+          "other_member"
+        ]
+      },
+      {
+        "at": "localtype",
+        "definition": [
+          "inside",
+          "other_member"
+        ]
+      },
+      {
+        "at": "out_left",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "out_right",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "out_left",
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "out_right",
+        "hover": [
+          "shortint"
+        ]
+      },
+      {
+        "at": "type_member",
+        "newName": "element_type",
+        "edits": []
+      },
+      {
+        "at": "localtype",
+        "newName": "element_type",
+        "edits": []
+      },
+      {
+        "at": "other_member",
+        "newName": "element_type",
+        "edits": []
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "decl-interface-typedef-two-distinct-members-no-build",
+    "defects": [
+      "D041"
+    ],
+    "lrm": "6.18; 6.20.3; 25.8",
+    "files": {
+      "top.sv": "\npackage p;\n  class «comp:Holder» #(type T=int);\n    typedef T «inside:element_t»;\n  endclass\n  class Alternate; typedef shortint «other_member:element_t»; endclass\nendpackage\ninterface lane_if #(type «direct:payload_t» = p::Holder#(byte));\n  typedef «selected:payload_t» «exported:exported_t»;\nendinterface\nmodule worker(lane_if «formal:bus»);\n  typedef «iface_port:bus».«iface_type:exported_t» «alias:Export»;\n  typedef «class_alias:Export»::«type_member:element_t» «element:Element»;\n  localparam type «localparam_t:Direct» = «localprefix:Export»::«localtype:element_t»;\n  «element_use:Element» «left:left»;\n  «direct_use:Direct» «right:right»;\nendmodule\nmodule top;\n  lane_if «small:small_bus»();\n  lane_if #(.payload_t(p::Alternate)) «large:large_bus»();\n  worker first(.bus(«first_small:small_bus»)), second(.bus(«second_large:large_bus»));\n  initial $display(first.«out_left:left», second.«out_right:right»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_member",
+        "definition": [
+          "inside",
+          "other_member"
+        ]
+      },
+      {
+        "at": "localtype",
+        "definition": [
+          "inside",
+          "other_member"
+        ]
+      },
+      {
+        "at": "out_left",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "out_right",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "out_left",
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "out_right",
+        "hover": [
+          "shortint"
+        ]
+      },
+      {
+        "at": "type_member",
+        "newName": "element_type",
+        "edits": []
+      },
+      {
+        "at": "localtype",
+        "newName": "element_type",
+        "edits": []
+      },
+      {
+        "at": "other_member",
+        "newName": "element_type",
+        "edits": []
+      }
+    ],
+    "expectError": false,
+    "configureBuild": false
+  },
+  {
+    "id": "decl-interface-typedef-two-distinct-members-split",
+    "defects": [
+      "D041"
+    ],
+    "lrm": "6.18; 6.20.3; 25.8",
+    "files": {
+      "types.sv": "\npackage p;\n  class «comp:Holder» #(type T=int);\n    typedef T «inside:element_t»;\n  endclass\n  class Alternate; typedef shortint «other_member:element_t»; endclass\nendpackage\n",
+      "interface.sv": "interface lane_if #(type «direct:payload_t» = p::Holder#(byte));\n  typedef «selected:payload_t» «exported:exported_t»;\nendinterface\n",
+      "worker.sv": "module worker(lane_if «formal:bus»);\n  typedef «iface_port:bus».«iface_type:exported_t» «alias:Export»;\n  typedef «class_alias:Export»::«type_member:element_t» «element:Element»;\n  localparam type «localparam_t:Direct» = «localprefix:Export»::«localtype:element_t»;\n  «element_use:Element» «left:left»;\n  «direct_use:Direct» «right:right»;\nendmodule\n",
+      "top.sv": "module top;\n  lane_if «small:small_bus»();\n  lane_if #(.payload_t(p::Alternate)) «large:large_bus»();\n  worker first(.bus(«first_small:small_bus»)), second(.bus(«second_large:large_bus»));\n  initial $display(first.«out_left:left», second.«out_right:right»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_member",
+        "definition": [
+          "inside",
+          "other_member"
+        ]
+      },
+      {
+        "at": "localtype",
+        "definition": [
+          "inside",
+          "other_member"
+        ]
+      },
+      {
+        "at": "out_left",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "out_right",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "out_left",
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "out_right",
+        "hover": [
+          "shortint"
+        ]
+      },
+      {
+        "at": "inside",
+        "newName": "element_type",
+        "edits": []
+      },
+      {
+        "at": "other_member",
+        "newName": "element_type",
+        "edits": []
+      },
+      {
+        "at": "localtype",
+        "newName": "element_type",
+        "edits": []
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "decl-interface-typedef-two-specializations-same-member",
+    "defects": [
+      "D041"
+    ],
+    "lrm": "6.18; 6.20.3; 25.8",
+    "files": {
+      "top.sv": "\npackage p;\n  class «comp:Holder» #(type T=int);\n    typedef T «inside:element_t»;\n  endclass\n  class Alternate; typedef shortint «other_member:element_t»; endclass\nendpackage\ninterface lane_if #(type «direct:payload_t» = p::Holder#(byte));\n  typedef «selected:payload_t» «exported:exported_t»;\nendinterface\nmodule worker(lane_if «formal:bus»);\n  typedef «iface_port:bus».«iface_type:exported_t» «alias:Export»;\n  typedef «class_alias:Export»::«type_member:element_t» «element:Element»;\n  localparam type «localparam_t:Direct» = «localprefix:Export»::«localtype:element_t»;\n  «element_use:Element» «left:left»;\n  «direct_use:Direct» «right:right»;\nendmodule\nmodule top;\n  lane_if «small:small_bus»();\n  lane_if #(.payload_t(p::Holder#(longint))) «large:large_bus»();\n  worker first(.bus(«first_small:small_bus»)), second(.bus(«second_large:large_bus»));\n  initial $display(first.«out_left:left», second.«out_right:right»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_member",
+        "definition": [
+          "inside"
+        ]
+      },
+      {
+        "at": "localtype",
+        "definition": [
+          "inside"
+        ]
+      },
+      {
+        "at": "out_left",
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "out_right",
+        "hover": [
+          "longint"
+        ]
+      },
+      {
+        "at": "type_member",
+        "newName": "element_type",
+        "edits": [
+          "inside",
+          "type_member",
+          "localtype"
+        ],
+        "compileRename": true
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "decl-interface-typedef-two-distinct-members-inside",
+    "defects": [
+      "D041"
+    ],
+    "lrm": "6.18; 6.20.3; 25.8",
+    "files": {
+      "top.sv": "\npackage p;\n  class «comp:Holder» #(type T=int);\n    typedef T «inside:element_t»;\n  endclass\n  class Alternate; typedef shortint «other_member:element_t»; endclass\nendpackage\ninterface lane_if #(type «direct:payload_t» = p::Holder#(byte));\n  typedef «selected:payload_t» «exported:exported_t»;\nendinterface\nmodule worker(lane_if «formal:bus»);\n  typedef «iface_port:bus».«iface_type:exported_t» «alias:Export»;\n  typedef «class_alias:Export»::«type_member:element_t» «element:Element»;\n  localparam type «localparam_t:Direct» = «localprefix:Export»::«localtype:element_t»;\n  «element_use:Element» «left:left»;\n  «direct_use:Direct» «right:right»;\nendmodule\nmodule top;\n  lane_if «small:small_bus»();\n  lane_if #(.payload_t(p::Alternate)) «large:large_bus»();\n  worker first(.bus(«first_small:small_bus»)), second(.bus(«second_large:large_bus»));\n  initial $display(first.«out_left:left», second.«out_right:right»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "inside",
+        "newName": "element_type",
+        "edits": {
+          "inside": "element_type",
+          "type_member": "element_type",
+          "localtype": "element_type",
+          "other_member": "element_t; typedef element_t element_type"
+        },
+        "compileRename": true,
+        "allowNoEdits": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "udp-nonansi-combinational",
+    "defects": [
+      "D029"
+    ],
+    "lrm": "29.3,29.4,29.8",
+    "files": {
+      "top.sv": "primitive «udp:truth_unit» («formal_y:z», «formal_d:a»);\n    output «out_decl:z»;\n    input «in_decl:a»;\n    table\n      0 : 1;\n      1 : 0;\n      x : x;\n    endtable\nendprimitive : «end_name:truth_unit»\n\nmodule host(input wire «net_input:stimulus», output wire «net_output:response»);\n    localparam int «delay:DLY»=3;\n    «type:truth_unit» #(«delay_use:DLY») «inst:instance_a» («term_output:response», «term_input:stimulus»);\nendmodule\n"
+    },
+    "expectError": false,
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "udp"
+        ]
+      },
+      {
+        "at": "delay_use",
+        "definition": [
+          "delay"
+        ]
+      },
+      {
+        "at": "term_output",
+        "definition": [
+          "net_output"
+        ]
+      },
+      {
+        "at": "term_input",
+        "definition": [
+          "net_input"
+        ]
+      },
+      {
+        "at": "formal_y",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "formal_d",
+        "definition": [
+          "in_decl"
+        ]
+      },
+      {
+        "at": "end_name",
+        "definition": [
+          "udp"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "udp",
+      "inst"
+    ]
+  },
+  {
+    "id": "udp-nonansi-combinational-no-build",
+    "defects": [
+      "D029"
+    ],
+    "lrm": "29.3,29.4,29.8",
+    "files": {
+      "top.sv": "primitive «udp:truth_unit» («formal_y:z», «formal_d:a»);\n    output «out_decl:z»;\n    input «in_decl:a»;\n    table\n      0 : 1;\n      1 : 0;\n      x : x;\n    endtable\nendprimitive : «end_name:truth_unit»\n\nmodule host(input wire «net_input:stimulus», output wire «net_output:response»);\n    localparam int «delay:DLY»=3;\n    «type:truth_unit» #(«delay_use:DLY») «inst:instance_a» («term_output:response», «term_input:stimulus»);\nendmodule\n"
+    },
+    "expectError": false,
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "udp"
+        ]
+      },
+      {
+        "at": "delay_use",
+        "definition": [
+          "delay"
+        ]
+      },
+      {
+        "at": "term_output",
+        "definition": [
+          "net_output"
+        ]
+      },
+      {
+        "at": "term_input",
+        "definition": [
+          "net_input"
+        ]
+      },
+      {
+        "at": "formal_y",
+        "definition": [
+          "out_decl"
+        ]
+      },
+      {
+        "at": "formal_d",
+        "definition": [
+          "in_decl"
+        ]
+      },
+      {
+        "at": "end_name",
+        "definition": [
+          "udp"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "udp",
+      "inst"
+    ],
+    "configureBuild": false
+  },
+  {
+    "id": "decl-implicit-net-origin",
+    "defects": [
+      "D043"
+    ],
+    "lrm": "6.10",
+    "files": {
+      "top.sv": "\nmodule leaf(input wire source);\nendmodule\nmodule top(input logic initial_value);\n  wire «declared:known» = initial_value;\n  assign «assign_anchor:assign_created» = «decl_read:known»;\n  leaf u(.source(«port_anchor:port_created»));\n  and prim(«primitive_anchor:primitive_created», «gate_assign:assign_created», «gate_port:port_created»);\n  wire copy = «read_assign:assign_created» ^ «read_port:port_created» ^ «read_gate:primitive_created»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl_read",
+        "definition": [
+          "declared"
+        ]
+      },
+      {
+        "at": "gate_assign",
+        "definition": [
+          "assign_anchor"
+        ]
+      },
+      {
+        "at": "gate_port",
+        "definition": [
+          "port_anchor"
+        ]
+      },
+      {
+        "at": "read_assign",
+        "definition": [
+          "assign_anchor"
+        ]
+      },
+      {
+        "at": "read_port",
+        "definition": [
+          "port_anchor"
+        ]
+      },
+      {
+        "at": "read_gate",
+        "definition": [
+          "primitive_anchor"
+        ]
+      },
+      {
+        "at": "read_assign",
+        "hover": [
+          "**Net**",
+          "logic",
+          "Net type: `wire`"
+        ]
+      },
+      {
+        "at": "read_port",
+        "hover": [
+          "**Net**",
+          "logic",
+          "Net type: `wire`"
+        ]
+      },
+      {
+        "at": "read_gate",
+        "hover": [
+          "**Net**",
+          "logic",
+          "Net type: `wire`"
+        ]
+      },
+      {
+        "at": "assign_anchor",
+        "references": [
+          "gate_assign",
+          "read_assign"
+        ]
+      },
+      {
+        "at": "port_anchor",
+        "references": [
+          "gate_port",
+          "read_port"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "decl-implicit-net-default-tri",
+    "defects": [
+      "D043"
+    ],
+    "lrm": "6.10; 22.8",
+    "files": {
+      "top.sv": "`default_nettype tri\n\nmodule leaf(input wire source);\nendmodule\nmodule top(input logic initial_value);\n  wire «declared:known» = initial_value;\n  assign «assign_anchor:assign_created» = «decl_read:known»;\n  leaf u(.source(«port_anchor:port_created»));\n  and prim(«primitive_anchor:primitive_created», «gate_assign:assign_created», «gate_port:port_created»);\n  wire copy = «read_assign:assign_created» ^ «read_port:port_created» ^ «read_gate:primitive_created»;\nendmodule\n`default_nettype wire\n"
+    },
+    "queries": [
+      {
+        "at": "gate_assign",
+        "definition": [
+          "assign_anchor"
+        ]
+      },
+      {
+        "at": "gate_port",
+        "definition": [
+          "port_anchor"
+        ]
+      },
+      {
+        "at": "read_gate",
+        "definition": [
+          "primitive_anchor"
+        ]
+      },
+      {
+        "at": "read_gate",
+        "hover": [
+          "**Net**",
+          "logic",
+          "Net type: `tri`"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "identifiers-tail-config-design-and-library",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.3; 33.4; A.9.3 config_identifier library_identifier cell_identifier topmodule_identifier",
+    "files": {
+      "library.map": "library «root_lib:soc» top.sv;\nlibrary «cell_lib:fabric» leaf.sv;\n",
+      "leaf.sv": "module «cell:unit»; endmodule\n",
+      "top.sv": "config «name:designX»;\n  design «design_lib:soc».«design_cell:top»;\n  default liblist «default_lib:fabric»;\n  instance «path_root:top».«path_child:leaf_i» use «use_lib:fabric».«use_cell:unit»;\nendconfig\nmodule «top:top»;\n  «leaf_type:unit» «instance:leaf_i»();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "design_lib",
+        "definition": [
+          "root_lib"
+        ]
+      },
+      {
+        "at": "design_cell",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "default_lib",
+        "definition": [
+          "cell_lib"
+        ]
+      },
+      {
+        "at": "path_root",
+        "definition": [
+          "top"
+        ]
+      },
+      {
+        "at": "path_child",
+        "definition": [
+          "instance"
+        ]
+      },
+      {
+        "at": "use_lib",
+        "definition": [
+          "cell_lib"
+        ]
+      },
+      {
+        "at": "use_cell",
+        "definition": [
+          "cell"
+        ]
+      },
+      {
+        "at": "leaf_type",
+        "definition": [
+          "cell"
+        ]
+      }
+    ],
+    "flags": [
+      "--libmap",
+      "library.map",
+      "--top",
+      "soc.designX"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "outlineDeclarations": [
+      "name"
+    ],
+    "expectError": false
+  },
+  {
+    "id": "port-shorthand-formal-rename-local-collision",
+    "defects": [
+      "D005"
+    ],
+    "lrm": "23.3.2.3",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», input wire keep, output wire result);\n  assign result = «inner:signal» & keep;\nendmodule\nmodule top(input wire clk, output wire q);\n  wire «actual:signal» = clk;\n  wire payload = 0;\n  wire keep = ~clk;\n  leaf first(.«same:signal», .keep(keep), .result(q));\n  leaf second(.«explicit:signal»(«use:signal»), .keep(keep), .result());\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": false
+  },
+  {
+    "id": "port-wildcard-actual-rename",
+    "defects": [
+      "D006"
+    ],
+    "lrm": "23.3.2.4",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», input wire keep, output wire result);\n  assign result = «inner:signal» & keep;\nendmodule\nmodule top(input wire clk, output wire q);\n  wire «actual:signal» = clk;\n  wire keep = ~clk;\n  leaf first(«wildcard:.*», .result(q));\n  leaf second(.«explicit:signal»(«use:signal»), .keep(keep), .result());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "explicit",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "port-wildcard-formal-rebind",
+    "defects": [
+      "D006"
+    ],
+    "lrm": "23.3.2.4",
+    "files": {
+      "top.sv": "module leaf(input wire «formal:signal», output wire q);\n  assign q = «inner:signal»;\nendmodule\nmodule top(input wire ctrl, other, output wire report);\n  wire «actual:signal» = ctrl;\n  wire «alternate:payload» = other;\n  leaf «inst:u»(«wildcard:.*», .q(report));\n  initial $display(«used:signal»);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": false
+  },
+  {
+    "id": "unique-global-module-name",
+    "defects": [
+      "D012"
+    ],
+    "lrm": "3.13",
+    "files": {
+      "pack.sv": "package «pkg:shared»; typedef int «alias:word_t»; endpackage\n",
+      "part.sv": "macromodule «design:provider»(input logic «port:enable»); endmodule\n",
+      "top.sv": "module top;\n  «pkg_use:shared»::«alias_use:word_t» value;\n  «type_use:provider» instance_name(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pkg_use",
+        "definition": [
+          "pkg"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "design"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "singleUnit": false,
+    "open": [
+      "top.sv"
+    ],
+    "expectError": false
+  },
+  {
+    "id": "root-without-shadow",
+    "defects": [
+      "D013"
+    ],
+    "lrm": "3.9; 23.3.1; 23.6",
+    "files": {
+      "top.sv": "module cells(input logic «port:enable»);\n  int «leaf:count»;\nendmodule\nmodule «root:provider»;\n  cells «inst:child»(1'b1);\nendmodule\nmodule consumer;\n  int «local:local_value»;\n  initial begin\n    «local_use:local_value» = $root.«root_ref:provider».«inst_ref:child».«leaf_ref:count»;\n    «local_ref:local_value» = $root.«other_root:provider».child.«port_ref:enable»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "local_use",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "local_ref",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "definition": [
+          "root"
+        ]
+      },
+      {
+        "at": "inst_ref",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "leaf_ref",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "port_ref",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "root",
+        "references": [
+          "root_ref",
+          "other_root"
+        ]
+      },
+      {
+        "at": "root_ref",
+        "newName": "renamed_provider",
+        "edits": [
+          "root",
+          "root_ref",
+          "other_root"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": false
+  },
+  {
+    "id": "nested-lexical-identity-no-build",
+    "defects": [
+      "D013"
+    ],
+    "lrm": "23.4",
+    "files": {
+      "top.sv": "module «global_mod:leaf»;\n  int «global_data:counter»;\nendmodule\nmodule left;\n  int «outer:enable»;\n  module «first:leaf»;\n    int «first_data:counter» = «capture:enable»;\n  endmodule : «first_end:leaf»\n  «first_type:leaf» «first_ins:u»();\n  int x = «first_ref:u».«first_member:counter»;\nendmodule\nmodule right;\n  module «second:leaf»;\n    int «second_data:counter»;\n  endmodule : «second_end:leaf»\n  «second_type:leaf» u();\n  int x = u.«second_member:counter»;\nendmodule\nmodule top;\n  «global_type:leaf» u();\n  int x = u.«global_member:counter»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "first_type",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "capture",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "definition": [
+          "first_ins"
+        ]
+      },
+      {
+        "at": "first_member",
+        "definition": [
+          "first_data"
+        ]
+      },
+      {
+        "at": "second_type",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "second_member",
+        "definition": [
+          "second_data"
+        ]
+      },
+      {
+        "at": "global_type",
+        "definition": [
+          "global_mod"
+        ]
+      },
+      {
+        "at": "global_member",
+        "definition": [
+          "global_data"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "first"
+        ],
+        "references": [
+          "first_type",
+          "first_end"
+        ]
+      },
+      {
+        "at": "first",
+        "newName": "first_leaf",
+        "edits": [
+          "first",
+          "first_type",
+          "first_end"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "second",
+        "definition": [
+          "second"
+        ],
+        "references": [
+          "second_type",
+          "second_end"
+        ]
+      },
+      {
+        "at": "second",
+        "newName": "second_leaf",
+        "edits": [
+          "second",
+          "second_type",
+          "second_end"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "global_mod",
+        "definition": [
+          "global_mod"
+        ],
+        "references": [
+          "global_type"
+        ]
+      },
+      {
+        "at": "global_mod",
+        "newName": "global_mod_leaf",
+        "edits": [
+          "global_mod",
+          "global_type"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "first_end",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "second_end",
+        "definition": [
+          "second"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "configureBuild": false,
+    "expectError": false
+  },
+  {
+    "id": "extern-wildcard-closed-prototype",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "open": [
+      "impl.sv",
+      "top.sv"
+    ],
+    "expectError": false
+  },
+  {
+    "id": "extern-wildcard-closed-implementation",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "singleUnit": false,
+    "open": [
+      "top.sv"
+    ],
+    "expectError": false
+  },
+  {
+    "id": "extern-wildcard-same-file",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module «proto:leaf»(input logic «formal:enable»);\nmodule «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\nmodule top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": false
+  },
+  {
+    "id": "extern-wildcard-same-file-no-build",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module «proto:leaf»(input logic «formal:enable»);\nmodule «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\nmodule top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "configureBuild": false,
+    "expectError": false
+  },
+  {
+    "id": "header-extern-explicit-value-type-no-build",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5; A.1.2–A.1.3; A.4.1.1",
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pref",
+        "definition": [
+          "pt"
+        ]
+      },
+      {
+        "at": "pwidth",
+        "definition": [
+          "pn"
+        ]
+      },
+      {
+        "at": "iref",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "iwidth",
+        "definition": [
+          "n"
+        ]
+      },
+      {
+        "at": "ob",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "ib",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "end",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "unit",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "nv",
+        "definition": [
+          "n"
+        ]
+      },
+      {
+        "at": "tv",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "op",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "intern",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "pn",
+        "definition": [
+          "pn"
+        ],
+        "references": [
+          "pwidth",
+          "nv",
+          "iwidth"
+        ]
+      },
+      {
+        "at": "pt",
+        "definition": [
+          "pt"
+        ],
+        "references": [
+          "pref",
+          "tv",
+          "iref"
+        ]
+      },
+      {
+        "at": "pi",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "po",
+        "definition": [
+          "po"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "expectError": false
+  },
+  {
+    "id": "header-extern-wildcard-value-type-no-build",
+    "defects": [
+      "D014"
+    ],
+    "lrm": "23.5; A.1.2–A.1.3",
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» (.*);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pref",
+        "definition": [
+          "pt"
+        ]
+      },
+      {
+        "at": "pwidth",
+        "definition": [
+          "pn"
+        ]
+      },
+      {
+        "at": "ob",
+        "definition": [
+          "po"
+        ]
+      },
+      {
+        "at": "ib",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "unit",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "nv",
+        "definition": [
+          "pn"
+        ]
+      },
+      {
+        "at": "tv",
+        "definition": [
+          "pt"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "op",
+        "definition": [
+          "po"
+        ]
+      },
+      {
+        "at": "intern",
+        "definition": [
+          "po"
+        ]
+      },
+      {
+        "at": "pn",
+        "definition": [
+          "pn"
+        ],
+        "references": [
+          "pwidth",
+          "nv"
+        ]
+      },
+      {
+        "at": "pt",
+        "definition": [
+          "pt"
+        ],
+        "references": [
+          "pref",
+          "tv"
+        ]
+      },
+      {
+        "at": "pi",
+        "definition": [
+          "pi"
+        ]
+      },
+      {
+        "at": "po",
+        "definition": [
+          "po"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "expectError": false
+  },
+  {
+    "id": "header-extern-explicit-value-type-impl",
+    "defects": [
+      "D014"
+    ],
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "impl",
+        "newName": "component",
+        "edits": {
+          "impl": "component",
+          "proto": "component",
+          "end": "component",
+          "unit": "component"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-extern-explicit-value-type-n",
+    "defects": [
+      "D014"
+    ],
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "n",
+        "newName": "BITS",
+        "edits": {
+          "n": "BITS",
+          "pn": "BITS",
+          "pwidth": "BITS",
+          "iwidth": "BITS",
+          "nv": "BITS"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-extern-explicit-value-type-pwidth",
+    "defects": [
+      "D014"
+    ],
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pwidth",
+        "newName": "BITS",
+        "edits": {
+          "n": "BITS",
+          "pn": "BITS",
+          "pwidth": "BITS",
+          "iwidth": "BITS",
+          "nv": "BITS"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-extern-explicit-value-type-pt",
+    "defects": [
+      "D014"
+    ],
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pt",
+        "newName": "Element",
+        "edits": {
+          "pt": "Element",
+          "pref": "Element",
+          "t": "Element",
+          "iref": "Element",
+          "tv": "Element"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-extern-explicit-value-type-port",
+    "defects": [
+      "D014"
+    ],
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port",
+        "newName": "data_in",
+        "edits": {
+          "pi": "data_in",
+          "i": "data_in",
+          "port": "data_in",
+          "ib": "data_in"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-extern-wildcard-value-type-pn",
+    "defects": [
+      "D014"
+    ],
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» (.*);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pn",
+        "newName": "BITS",
+        "edits": {
+          "pn": "BITS",
+          "pwidth": "BITS",
+          "nv": "BITS"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "header-extern-wildcard-value-type-pi",
+    "defects": [
+      "D014"
+    ],
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» (.*);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pi",
+        "newName": "data_in",
+        "edits": {
+          "pi": "data_in",
+          "ib": "data_in",
+          "port": "data_in"
+        },
+        "compileRename": true
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "sparse-loop",
+    "defects": [
+      "D025"
+    ],
+    "lrm": "27.4",
+    "files": {
+      "top.sv": "module bank;\n  genvar «decl:i»;\n  for («init:i»=-2; «test:i»<=2; «step:i»+=2) begin : «block:lane»\n    logic [«width:i»+2:0] «signal:data»;\n    initial «inner:data» = '0;\n  end : «end_label:lane»\nendmodule\nmodule top;\n  bank «instance:u»();\n  initial $display(u.«neg:lane»[-2].«negdata:data», u.«pos:lane»[2].«posdata:data»,\n                   u.«mid:lane»[0].«external_index:i»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "init",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "test",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "step",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "width",
+        "definition": [
+          "init"
+        ]
+      },
+      {
+        "at": "end_label",
+        "definition": [
+          "block"
+        ]
+      },
+      {
+        "at": "inner",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "neg",
+        "definition": [
+          "block"
+        ]
+      },
+      {
+        "at": "pos",
+        "definition": [
+          "block"
+        ]
+      },
+      {
+        "at": "negdata",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "posdata",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "external_index",
+        "definition": [
+          "init"
+        ]
+      },
+      {
+        "at": "posdata",
+        "hover": [
+          "[4:0]"
+        ]
+      },
+      {
+        "at": "negdata",
+        "hover": [
+          "[0:0]"
+        ]
+      },
+      {
+        "at": "external_index",
+        "completion": {
+          "i": true,
+          "data": true
+        }
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "sparse-loop-no-build",
+    "defects": [
+      "D025"
+    ],
+    "lrm": "27.4",
+    "files": {
+      "top.sv": "module bank;\n  genvar «decl:i»;\n  for («init:i»=-2; «test:i»<=2; «step:i»+=2) begin : «block:lane»\n    logic [«width:i»+2:0] «signal:data»;\n    initial «inner:data» = '0;\n  end : «end_label:lane»\nendmodule\nmodule top;\n  bank «instance:u»();\n  initial $display(u.«neg:lane»[-2].«negdata:data», u.«pos:lane»[2].«posdata:data»,\n                   u.«mid:lane»[0].«external_index:i»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "init",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "test",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "step",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "width",
+        "definition": [
+          "init"
+        ]
+      },
+      {
+        "at": "end_label",
+        "definition": [
+          "block"
+        ]
+      },
+      {
+        "at": "inner",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "neg",
+        "definition": [
+          "block"
+        ]
+      },
+      {
+        "at": "pos",
+        "definition": [
+          "block"
+        ]
+      },
+      {
+        "at": "negdata",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "posdata",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "external_index",
+        "definition": [
+          "init"
+        ]
+      },
+      {
+        "at": "posdata",
+        "hover": [
+          "[4:0]"
+        ]
+      },
+      {
+        "at": "negdata",
+        "hover": [
+          "[0:0]"
+        ]
+      },
+      {
+        "at": "external_index",
+        "completion": {
+          "i": true,
+          "data": true
+        }
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "expectError": false
+  },
+  {
+    "id": "upward-module-name",
+    "defects": [
+      "D026"
+    ],
+    "lrm": "23.6; 23.8",
+    "files": {
+      "top.sv": "module observer;\n  initial $display(«remote:hub».«target:state»);\nendmodule\nmodule hub;\n  logic «state:state» = 1'b0;\n  observer u();\nendmodule\nmodule top;\n  hub «first:first»();\n  hub second();\n  initial $display($root.«root:top».«first_ref:first».«read:state»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "state"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "upward-multiple-receivers",
+    "defects": [
+      "D026"
+    ],
+    "lrm": "23.8",
+    "files": {
+      "top.sv": "module observer;\n  initial $display(anchor.«shared:state»);\nendmodule\nmodule host_a;\n  if (1) begin : anchor\n    logic «a:state» = 1'b0;\n  end\n  observer monitor();\nendmodule\nmodule host_b;\n  if (1) begin : anchor\n    int «b:state» = 1;\n  end\n  observer monitor();\nendmodule\nmodule top;\n  host_a u();\n  host_b v();\n  initial $display(u.anchor.«a_read:state», v.anchor.«b_read:state»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "shared",
+        "definition": [
+          "a",
+          "b"
+        ]
+      },
+      {
+        "at": "a_read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "b_read",
+        "definition": [
+          "b"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "udp-sequence-ansi-level",
+    "defects": [
+      "D030"
+    ],
+    "lrm": "29.3,29.5,29.7,29.8",
+    "files": {
+      "top.sv": "primitive «udp:truth_unit» (output reg «out_decl:z» = 1'bx, input a);\n    table\n      0 : ? : 0;\n      1 : ? : -;\n    endtable\nendprimitive\n\nmodule host(input wire «net_input:stimulus», output wire «net_output:response»);\n    localparam int «delay:DLY»=3;\n    «type:truth_unit» #(«delay_use:DLY») «inst:instance_a» («term_output:response», «term_input:stimulus»);\nendmodule\n"
+    },
+    "expectError": false,
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "udp"
+        ]
+      },
+      {
+        "at": "delay_use",
+        "definition": [
+          "delay"
+        ]
+      },
+      {
+        "at": "term_output",
+        "definition": [
+          "net_output"
+        ]
+      },
+      {
+        "at": "term_input",
+        "definition": [
+          "net_input"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "udp",
+      "inst"
+    ]
+  },
+  {
+    "id": "negative-udp-output-initializer",
+    "defects": [
+      "D030"
+    ],
+    "lrm": "29.7",
+    "files": {
+      "top.sv": "primitive truth_unit (output reg z=1'bz, input a); table 0:?:0; endtable endprimitive\nmodule host;\n    int «safe:normal_value»=7;\n    initial $display(«safe_use:normal_value»);\nendmodule\n"
+    },
+    "expectError": true,
+    "queries": [
+      {
+        "at": "safe_use",
+        "definition": [
+          "safe"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": [
+        "initial value for a primitive output"
+      ]
+    },
+    "cliErrors": [
+      "PrimitiveInitVal"
+    ]
+  },
+  {
+    "id": "pulse-encoded-path-no-build",
+    "defects": [
+      "D035"
+    ],
+    "lrm": "30.4–30.7; A.7.3–A.7.4",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, 2);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "in_id",
+        "definition": [
+          "inp"
+        ]
+      },
+      {
+        "at": "out_id",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "style",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "show",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "pathin",
+        "definition": [
+          "inp"
+        ]
+      },
+      {
+        "at": "pathout",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "pathdelay",
+        "definition": [
+          "delay"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "header-bind-target-scope-import-no-build",
+    "defects": [
+      "D045"
+    ],
+    "lrm": "23.11; 26.3",
+    "files": {
+      "top.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\nmodule core;\n  import plan::«imported:WIDTH»;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\nmodule top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p",
+        "definition": [
+          "parameter"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "target"
+        ]
+      },
+      {
+        "at": "width",
+        "definition": [
+          "pv"
+        ]
+      },
+      {
+        "at": "probe",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "probe",
+        "hover": [
+          "[6:0]"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "expectError": false
+  },
+  {
+    "id": "header-bind-no-wildcard-import",
+    "defects": [
+      "D045"
+    ],
+    "lrm": "23.11; 26.3",
+    "files": {
+      "top.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\nmodule core;\n  import plan::*;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\nmodule top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "use of undeclared identifier"
+      ]
+    },
+    "cliErrors": [
+      "UndeclaredIdentifier"
+    ]
+  },
+  {
+    "id": "header-bind-invalid-array-index",
+    "defects": [
+      "D046"
+    ],
+    "lrm": "23.11",
+    "files": {
+      "top.sv": "module «core:core» #(parameter int «w:WIDTH»=2);\n  logic [«w_signal:WIDTH»-1:0] «signal:d» = '0;\nendmodule\nmodule «mon:monitor» #(parameter int «size:SIZE»=1)(input logic [«size_port:SIZE»-1:0] «formal:value»);\n  wire [«size_wire:SIZE»-1:0] «mirror:observed» = value;\nendmodule\nmodule top;\n  core #(2) «arr:pipes»[1:0]();\n  core #(5) «extra:spare»();\n  initial $display(«first_array:pipes»[0].«use_first:watcher».«first:observed», spare.«use_extra:watcher».«second:observed»);\nendmodule\nbind «bcore:core» : top.«target:pipes»[3], top.«other:spare»\n    «bm:monitor» #(.«bsize:SIZE»(«bw:WIDTH»)) «name:watcher»(.«bf:value»(«bs:d»));\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "cliErrors": [
+      "CouldNotResolveHierarchicalPath",
+      "ScopeIndexOutOfRange"
+    ],
+    "errors": {
+      "top.sv": [
+        "could not resolve hierarchical path name 'watcher'",
+        "hierarchical index 3 is out of scope's declared range"
+      ]
+    }
+  },
+  {
+    "id": "header-bind-invalid-array-index-no-build",
+    "defects": [
+      "D046"
+    ],
+    "lrm": "23.11",
+    "files": {
+      "top.sv": "module «core:core» #(parameter int «w:WIDTH»=2);\n  logic [«w_signal:WIDTH»-1:0] «signal:d» = '0;\nendmodule\nmodule «mon:monitor» #(parameter int «size:SIZE»=1)(input logic [«size_port:SIZE»-1:0] «formal:value»);\n  wire [«size_wire:SIZE»-1:0] «mirror:observed» = value;\nendmodule\nmodule top;\n  core #(2) «arr:pipes»[1:0]();\n  core #(5) «extra:spare»();\n  initial $display(«first_array:pipes»[0].«use_first:watcher».«first:observed», spare.«use_extra:watcher».«second:observed»);\nendmodule\nbind «bcore:core» : top.«target:pipes»[3], top.«other:spare»\n    «bm:monitor» #(.«bsize:SIZE»(«bw:WIDTH»)) «name:watcher»(.«bf:value»(«bs:d»));\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "cliErrors": [
+      "CouldNotResolveHierarchicalPath",
+      "ScopeIndexOutOfRange"
+    ],
+    "errors": {
+      "top.sv": [
+        "could not resolve hierarchical path name 'watcher'",
+        "hierarchical index 3 is out of scope's declared range"
+      ]
+    },
+    "configureBuild": false,
+    "settleDiagnostics": true
+  },
+  {
+    "id": "header-bind-interface-target-disallows-module",
+    "defects": [
+      "D046"
+    ],
+    "lrm": "23.11",
+    "files": {
+      "top.sv": "interface «decl:target_bus»;\n  logic «signal:d»=0;\nendinterface\nmodule «tap:instrument»(input wire «port:trigger»);\n  wire active = trigger;\nendmodule\nmodule top;\n  target_bus u();\n  initial $display(u.«check:i».active);\nendmodule\nbind «target:target_bus» «instrument:instrument» «name:i»(.«formal:trigger»(«actual:d»));\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "cliErrors": [
+      "InvalidInstanceForParent"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot instantiate"
+      ]
+    }
+  },
+  {
+    "id": "header-bind-interface-target-disallows-module-no-build",
+    "defects": [
+      "D046"
+    ],
+    "lrm": "23.11",
+    "files": {
+      "top.sv": "interface «decl:target_bus»;\n  logic «signal:d»=0;\nendinterface\nmodule «tap:instrument»(input wire «port:trigger»);\n  wire active = trigger;\nendmodule\nmodule top;\n  target_bus u();\n  initial $display(u.«check:i».active);\nendmodule\nbind «target:target_bus» «instrument:instrument» «name:i»(.«formal:trigger»(«actual:d»));\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "cliErrors": [
+      "InvalidInstanceForParent"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot instantiate"
+      ]
+    },
+    "configureBuild": false,
+    "settleDiagnostics": true
+  },
+  {
+    "id": "config-parameter-overrides-width-decl-cross-file",
+    "defects": [
+      "D002"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "rules.sv": "config «configure:chosen»;\n  localparam «const:SEL» = 5;\n  design «design:top»;\n  instance «path:top».«segment:u» use #(.«width_param:WIDTH»(«local:SEL»));\n  instance top.v use #(.«relative_param:WIDTH»(top.«outer_use:OUTER»));\nendconfig\n",
+      "leaf.sv": "module leaf #(parameter int «width_decl:WIDTH»=2);\n  wire [«width_read:WIDTH»-1:0] «data_decl:data» = '0;\nendmodule\n",
+      "top.sv": "module «top:top»;\n  localparam int «outer_decl:OUTER» = 7;\n  leaf «inst:u»(), v();\n  defparam «dp_inst:u».«defparam:WIDTH» = 3;\n  initial $display(«data_inst:u».«u_data:data», v.«v_data:data», «width_inst:u».«u_width:WIDTH», v.«v_width:WIDTH»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "width_param",
+        "newName": "BITS",
+        "edits": {
+          "width_decl": "BITS",
+          "width_param": "BITS",
+          "relative_param": "BITS",
+          "width_read": "BITS",
+          "defparam": "BITS",
+          "u_width": "BITS",
+          "v_width": "BITS"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u",
+          "member": "data",
+          "typeContains": "[4:0]"
+        },
+        "cliWarningsAfter": {
+          "UnusedConfigInstance": 0,
+          "UnusedConfigCell": 0
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023"
+  },
+  {
+    "id": "implicit-port-two-leaves",
+    "lrm": "23.3.2.3",
+    "files": {
+      "test.sv": "module child(input logic «target:sig», output wire y);\n assign y=«body:sig»;\nendmodule\nmodule second(input logic «sibling:sig», output wire y);\n assign y=«secondbody:sig»;\nendmodule\nmodule top(input logic «parent:sig», output wire [1:0] y);\n child a(.«firstuse:sig», .y(y[0]));\n second b(.«seconduse:sig», .y(y[1]));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "newName": "leaf_sig",
+        "edits": {
+          "target": "leaf_sig",
+          "body": "leaf_sig",
+          "firstuse": "leaf_sig(sig)"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "parent",
+        "newName": "top_sig",
+        "edits": {
+          "parent": "top_sig",
+          "firstuse": "sig(top_sig)",
+          "seconduse": "sig(top_sig)"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "D005"
+    ]
+  },
+  {
+    "id": "ansi-port-control",
+    "lrm": "23.2.2,23.3.2",
+    "files": {
+      "leaf.sv": "module leaf(input wire «external:iface_in», output wire out);\n assign out=«body:iface_in»;\nendmodule\n",
+      "top.sv": "module top(input wire ext_sig, output wire result);\n leaf u(.«actual_label:iface_in»(ext_sig), .out(result));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "external",
+        "newName": "data_in",
+        "edits": {
+          "external": "data_in",
+          "body": "data_in",
+          "actual_label": "data_in"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "D005"
+    ]
+  },
+  {
+    "id": "wildcard-multiple-instances-formal",
+    "lrm": "23.3.2.4",
+    "files": {
+      "top.sv": "module leaf(input wire «form:signal», output wire q);\n assign q = «read:signal»;\nendmodule\nmodule top(input wire a, output wire q, r);\n wire «actual:signal» = a;\n leaf u(«first:.*»);\n leaf v(«second:.*», .q(r));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "form",
+        "newName": "payload",
+        "edits": {
+          "form": "payload",
+          "read": "payload",
+          "first": ".payload(signal), .*",
+          "second": ".payload(signal), .*"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "D006"
+    ]
+  },
+  {
+    "id": "wildcard-default-formal-unsafe",
+    "lrm": "23.3.2.4",
+    "files": {
+      "top.sv": "module leaf(input wire «form:signal» = 1'b0, output wire q);\n assign q = «read:signal»;\nendmodule\nmodule top(input wire a, output wire q);\n wire «other:payload» = a;\n leaf u(«wild:.*»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "form",
+        "newName": "payload",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "D006"
+    ]
+  },
+  {
+    "id": "wildcard-actual-introduces-other-connection",
+    "lrm": "23.3.2.4",
+    "files": {
+      "top.sv": "module leaf(input wire signal, input wire payload = 1'b0, output wire q);\n assign q = signal ^ payload;\nendmodule\nmodule top(input wire a, output wire q);\n wire «act:signal» = a;\n leaf u(«wild:.*»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "act",
+        "newName": "payload",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "D006"
+    ]
+  },
+  {
+    "id": "nonansi-explicit-external-with-shorthand",
+    "lrm": "23.2.2.1; 23.3.2.3",
+    "files": {
+      "top.sv": "module leaf(.«formal:ext»(«named_internal:intern»), .y(y));\n  input wire «decl_internal:intern»;\n  output wire y;\n  assign y = «body:intern»;\nendmodule\nmodule top(input wire «actual:ext», output wire q);\n  leaf u(.«shared:ext», .y(q));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "payload",
+        "edits": {
+          "formal": "payload",
+          "shared": "payload(ext)"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "actual",
+        "newName": "incoming",
+        "edits": {
+          "actual": "incoming",
+          "shared": "ext(incoming)"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "decl_internal",
+        "newName": "value",
+        "edits": {
+          "decl_internal": "value",
+          "named_internal": "value",
+          "body": "value"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "shared",
+        "newName": "payload",
+        "edits": {
+          "formal": "payload",
+          "shared": "payload(ext)"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "D004",
+      "D005"
+    ]
+  },
+  {
+    "id": "separate-global-namespaces-explore-near-package",
+    "defects": [
+      "D012"
+    ],
+    "lrm": "3.12.1; 3.13; 26.3",
+    "files": {
+      "pack.sv": "package «pkg:shared»; typedef int «alias:word_t»; endpackage\n",
+      "support/part.sv": "macromodule «design:shared»(input logic «port:enable»); endmodule\n",
+      "top.sv": "module top;\n  «pkg_use:shared»::«alias_use:word_t» value;\n  «type_use:shared» instance_name(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pkg_use",
+        "definition": [
+          "pkg"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "design"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "singleUnit": false,
+    "open": [
+      "top.sv"
+    ],
+    "expectError": false,
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "separate-global-namespaces-explore-near-design",
+    "defects": [
+      "D012"
+    ],
+    "lrm": "3.12.1; 3.13; 26.3",
+    "files": {
+      "part.sv": "macromodule «design:shared»(input logic «port:enable»); endmodule\n",
+      "support/pack.sv": "package «pkg:shared»; typedef int «alias:word_t»; endpackage\n",
+      "top.sv": "module top;\n  «pkg_use:shared»::«alias_use:word_t» value;\n  «type_use:shared» instance_name(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pkg_use",
+        "definition": [
+          "pkg"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "design"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "singleUnit": false,
+    "open": [
+      "top.sv"
+    ],
+    "expectError": false,
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "interface-extern-modport-named-call",
+    "defects": [
+      "D009"
+    ],
+    "lrm": "25.7",
+    "files": {
+      "top.sv": "\ninterface bus;\n extern function int «proto:plus_one»(int «formal:amount»);\n modport caller(import plus_one);\nendinterface\nmodule consumer(bus.caller p);\n initial $display(p.«imported:plus_one»(.«imported_named:amount»(«imported_arg:3»)));\nendmodule\nmodule top;\n bus ifc();\n consumer client(ifc);\n function int ifc.«impl:plus_one»(int «impl_formal:amount»);\n  return amount+1;\n endfunction\n initial $display(ifc.«use:plus_one»(.«named:amount»(«arg:2»)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "impl",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function int plus_one(input int amount)"
+      },
+      {
+        "at": "imported",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "imported_named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "imported_arg",
+        "signature": "function int plus_one(input int amount)"
+      }
+    ],
+    "expectError": false,
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "interface-extern-modport-named-call-no-build",
+    "defects": [
+      "D009"
+    ],
+    "lrm": "25.7",
+    "files": {
+      "top.sv": "\ninterface bus;\n extern function int «proto:plus_one»(int «formal:amount»);\n modport caller(import plus_one);\nendinterface\nmodule consumer(bus.caller p);\n initial $display(p.«imported:plus_one»(.«imported_named:amount»(«imported_arg:3»)));\nendmodule\nmodule top;\n bus ifc();\n consumer client(ifc);\n function int ifc.«impl:plus_one»(int «impl_formal:amount»);\n  return amount+1;\n endfunction\n initial $display(ifc.«use:plus_one»(.«named:amount»(«arg:2»)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "impl",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function int plus_one(input int amount)"
+      },
+      {
+        "at": "imported",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "imported_named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "imported_arg",
+        "signature": "function int plus_one(input int amount)"
+      }
+    ],
+    "expectError": false,
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "decl-implicit-net-default-uwire",
+    "defects": [
+      "D043"
+    ],
+    "lrm": "6.10; 22.8",
+    "files": {
+      "top.sv": "`default_nettype uwire\n\nmodule leaf(input wire source);\nendmodule\nmodule top(input logic initial_value);\n  wire «declared:known» = initial_value;\n  assign «assign_anchor:assign_created» = «decl_read:known»;\n  leaf u(.source(«port_anchor:port_created»));\n  and prim(«primitive_anchor:primitive_created», «gate_assign:assign_created», «gate_port:port_created»);\n  wire copy = «read_assign:assign_created» ^ «read_port:port_created» ^ «read_gate:primitive_created»;\nendmodule\n`default_nettype wire\n"
+    },
+    "queries": [
+      {
+        "at": "gate_assign",
+        "definition": [
+          "assign_anchor"
+        ]
+      },
+      {
+        "at": "gate_port",
+        "definition": [
+          "port_anchor"
+        ]
+      },
+      {
+        "at": "read_gate",
+        "definition": [
+          "primitive_anchor"
+        ]
+      },
+      {
+        "at": "read_gate",
+        "hover": [
+          "**Net**",
+          "logic",
+          "Net type: `uwire`"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "decl-implicit-net-origin-assign_anchor",
+    "lrm": "6.10",
+    "files": {
+      "top.sv": "\nmodule leaf(input wire source);\nendmodule\nmodule top(input logic initial_value);\n  wire «declared:known» = initial_value;\n  assign «assign_anchor:assign_created» = «decl_read:known»;\n  leaf u(.source(«port_anchor:port_created»));\n  and prim(«primitive_anchor:primitive_created», «gate_assign:assign_created», «gate_port:port_created»);\n  wire copy = «read_assign:assign_created» ^ «read_port:port_created» ^ «read_gate:primitive_created»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "assign_anchor",
+        "newName": "assigned",
+        "edits": {
+          "assign_anchor": "assigned",
+          "gate_assign": "assigned",
+          "read_assign": "assigned"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "D043"
+    ]
+  },
+  {
+    "id": "decl-implicit-net-origin-port_anchor",
+    "lrm": "6.10",
+    "files": {
+      "top.sv": "\nmodule leaf(input wire source);\nendmodule\nmodule top(input logic initial_value);\n  wire «declared:known» = initial_value;\n  assign «assign_anchor:assign_created» = «decl_read:known»;\n  leaf u(.source(«port_anchor:port_created»));\n  and prim(«primitive_anchor:primitive_created», «gate_assign:assign_created», «gate_port:port_created»);\n  wire copy = «read_assign:assign_created» ^ «read_port:port_created» ^ «read_gate:primitive_created»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port_anchor",
+        "newName": "input_connection",
+        "edits": {
+          "port_anchor": "input_connection",
+          "gate_port": "input_connection",
+          "read_port": "input_connection"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "D043"
+    ]
+  },
+  {
+    "id": "decl-implicit-net-origin-primitive_anchor",
+    "lrm": "6.10",
+    "files": {
+      "top.sv": "\nmodule leaf(input wire source);\nendmodule\nmodule top(input logic initial_value);\n  wire «declared:known» = initial_value;\n  assign «assign_anchor:assign_created» = «decl_read:known»;\n  leaf u(.source(«port_anchor:port_created»));\n  and prim(«primitive_anchor:primitive_created», «gate_assign:assign_created», «gate_port:port_created»);\n  wire copy = «read_assign:assign_created» ^ «read_port:port_created» ^ «read_gate:primitive_created»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "primitive_anchor",
+        "newName": "generated",
+        "edits": {
+          "primitive_anchor": "generated",
+          "read_gate": "generated"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "D043"
+    ]
+  },
+  {
+    "id": "header-bind-target-scope-import-closed-providers",
+    "defects": [
+      "D045"
+    ],
+    "lrm": "23.11; 26.3",
+    "files": {
+      "plan.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\n",
+      "core.sv": "module core;\n  import plan::«imported:WIDTH»;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\n",
+      "top.sv": "module top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p",
+        "definition": [
+          "parameter"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "target"
+        ]
+      },
+      {
+        "at": "width",
+        "definition": [
+          "pv"
+        ]
+      },
+      {
+        "at": "probe",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "probe",
+        "hover": [
+          "[6:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "open": [
+      "top.sv"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "header-bind-target-scope-import-pv-closed-providers",
+    "defects": [
+      "D045"
+    ],
+    "files": {
+      "plan.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\n",
+      "core.sv": "module core;\n  import plan::«imported:WIDTH»;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\n",
+      "top.sv": "module top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pv",
+        "newName": "COUNT",
+        "edits": {
+          "pv": "COUNT",
+          "imported": "COUNT",
+          "width": "COUNT"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u.o",
+          "member": "captured",
+          "typeContains": "[6:0]"
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023",
+    "open": [
+      "top.sv"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "header-bind-target-scope-import-wrong-closed-providers",
+    "defects": [
+      "D045"
+    ],
+    "files": {
+      "plan.sv": "package plan;\n  localparam int «pv:WIDTH» = 7;\nendpackage\n",
+      "core.sv": "module core;\n  import plan::«imported:WIDTH»;\n  logic «target:d» = 1;\nendmodule\nmodule observer #(parameter int «parameter:SIZE»=1)(input bit «formal:d»);\n  logic [SIZE-1:0] «signal:captured»;\nendmodule\n",
+      "top.sv": "module top;\n  localparam int «wrong:WIDTH» = 2;\n  bit «wrong_data:d»=0;\n  core u();\n  bind core observer #(.«p:SIZE»(«width:WIDTH»)) o(.«port:d»(«actual:d»));\n  initial $display(u.o.«probe:captured»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "wrong",
+        "newName": "OTHER_WIDTH",
+        "edits": {
+          "wrong": "OTHER_WIDTH"
+        },
+        "compileRename": true,
+        "oracleMemberAfter": {
+          "instance": "top.u.o",
+          "member": "captured",
+          "typeContains": "[6:0]"
+        }
+      }
+    ],
+    "expectError": false,
+    "standard": "1800-2023",
+    "open": [
+      "top.sv"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "parameterized-numbered-enum-rejects-rename",
+    "defects": [
+      "D019"
+    ],
+    "lrm": "6.19.2",
+    "files": {
+      "top.sv": "module bank #(parameter int N=2);\n  typedef enum int {«family:STATE»[N], «plain:DONE»} state_t;\n  state_t state;\n  initial begin\n    state = «member:STATE0»;\n    state = «plain_use:DONE»;\n  end\nendmodule\nmodule top;\n  bank #(2) short_lane();\n  bank #(4) wide_lane();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "family",
+        "newName": "STAGE",
+        "renameError": "Cannot rename a generated enum member or its range prefix"
+      },
+      {
+        "at": "member",
+        "newName": "START",
+        "renameError": "Cannot rename a generated enum member or its range prefix"
+      },
+      {
+        "at": "plain_use",
+        "newName": "FINISHED",
+        "edits": [
+          "plain",
+          "plain_use"
+        ],
+        "compileRename": true
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "udp-ansi-initial-output-identity",
+    "defects": [
+      "D029",
+      "D030"
+    ],
+    "lrm": "29.3,29.7",
+    "files": {
+      "top.sv": "primitive state_unit(output reg «out:q», input «in:d»);\n    initial «initial:q» = 1'b0;\n    table\n      0 : ? : 0;\n      1 : ? : 1;\n    endtable\nendprimitive\nmodule top(input wire d, output wire q);\n    state_unit truth(q, d);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "initial",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "out",
+        "references": [
+          "initial"
+        ]
+      },
+      {
+        "at": "initial",
+        "newName": "result",
+        "edits": [
+          "out",
+          "initial"
+        ],
+        "compileRename": true
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "udp-initial-does-not-bind-input",
+    "defects": [
+      "D030"
+    ],
+    "lrm": "29.7",
+    "files": {
+      "top.sv": "primitive state_unit(q, d);\n    output q;\n    reg q;\n    input d;\n    initial «initial:d» = 1'b0;\n    table\n      0 : ? : 0;\n      1 : ? : 1;\n    endtable\nendprimitive\nmodule top(input wire d, output wire q);\n    state_unit truth(q, d);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "initial",
+        "definition": []
+      }
+    ],
+    "errors": {
+      "top.sv": [
+        "'d' is not this primitive's output port"
+      ]
+    },
+    "cliErrors": [
+      "PrimitiveWrongInitial"
+    ]
+  }
+]

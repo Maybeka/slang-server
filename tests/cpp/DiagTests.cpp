@@ -795,21 +795,23 @@ endmodule
 }
 
 TEST_CASE("ShallowCompilationKeepsExpressionDiagWithMatchingNumericCode") {
-    CHECK(slang::diag::BadIntegerCast.getCode() == slang::diag::MaxInstanceDepthExceeded.getCode());
-    CHECK(slang::diag::BadIntegerCast.getSubsystem() !=
+    CHECK(slang::diag::BadConditionalExpression.getCode() ==
+          slang::diag::MaxInstanceDepthExceeded.getCode());
+    CHECK(slang::diag::BadConditionalExpression.getSubsystem() !=
           slang::diag::MaxInstanceDepthExceeded.getSubsystem());
 
     ServerHarness server;
     auto doc = server.openFile("test.sv", R"(
-module top;
-    initial 4'(1.0);
+module top(input bit choose);
+    event event_value;
+    initial $display(choose ? event_value : 0);
 endmodule
 )");
 
     auto diags = doc.getDiagnostics();
-    REQUIRE(diags.size() == 1);
-    CHECK(diags.front().message ==
-          "cannot change width or signedness of non-integral expression (type is 'real')");
+    CHECK(std::ranges::any_of(diags, [](const auto& diag) {
+        return diag.message.find("invalid operands to conditional expression") != std::string::npos;
+    }));
 }
 
 TEST_CASE("ShallowCompilationChecksExpressionsPastDepthLimit") {

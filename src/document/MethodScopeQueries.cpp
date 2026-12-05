@@ -204,8 +204,9 @@ std::optional<std::vector<lsp::CompletionItem>> MethodScopeOverlay::completeImpl
     if (!where) {
         return {};
     }
-    auto edit = completions::MemberCompletionQuery::createLexical(range(where->begin, where->end),
-                                                                  false, false);
+    const auto tokenStart = SourceLocation(driver->getDocument(uri)->getBuffer(), where->begin);
+    auto edit = completions::MemberCompletionQuery::createLexical(
+        range(where->begin, where->end), tokenStart, false, false);
     std::vector<lsp::CompletionItem> out;
     for (size_t i = 0; i < lexical[where->context].size(); ++i) {
         const auto& dto = completion(where->context, i);

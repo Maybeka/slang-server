@@ -1045,24 +1045,33 @@ std::vector<fs::path> Indexer::getFilesReferencingSymbol(std::string_view name) 
     return result;
 }
 
-std::optional<Indexer::GlobalSymbolLoc> Indexer::getNearestSymbolLoc(std::string_view name,
-                                                                     const fs::path& source) const {
-    auto nearest = getNearestSymbolLocs(name, source);
+std::optional<Indexer::GlobalSymbolLoc> Indexer::getNearestSymbolLoc(
+    std::string_view name, const fs::path& source, SymbolNamespace symbolNamespace) const {
+    auto nearest = getNearestSymbolLocs(name, source, symbolNamespace);
     return nearest.empty() ? std::nullopt : std::optional(nearest.front());
 }
 
-std::vector<Indexer::GlobalSymbolLoc> Indexer::getNearestSymbolLocs(std::string_view name,
-                                                                    const fs::path& source) const {
+std::vector<Indexer::GlobalSymbolLoc> Indexer::getNearestSymbolLocs(
+    std::string_view name, const fs::path& source, SymbolNamespace symbolNamespace) const {
     IndexReadGuard guard(*this);
 
     auto it = symbolToFiles_.find(std::string(name));
     if (it == symbolToFiles_.end() || it->second.empty()) {
         return {};
     }
-    if (it->second.size() == 1)
-        return {it->second[0]};
-    auto nearest = nearestFiles<GlobalSymbolLoc>(source, it->second,
-                                                 [](const auto& entry) { return entry.uri; });
+    auto haveNamespace = [symbolNamespace](const GlobalSymbolLoc& entry) {
+        const bool package = entry.kind == slang::syntax::SyntaxKind::PackageDeclaration;
+        return symbolNamespace == SymbolNamespace::Any ||
+               package == (symbolNamespace == SymbolNamespace::Package);
+    };
+    if (it->second.size() == 1) {
+        if (haveNamespace(it->second.front()))
+            return {it->second.front()};
+        return {};
+    }
+    auto nearest = nearestFiles<GlobalSymbolLoc>(source, it->second, [&](const auto& entry) {
+        return haveNamespace(entry) ? entry.uri : nullptr;
+    });
     std::vector<GlobalSymbolLoc> result;
     for (auto* candidate : nearest)
         result.push_back(*candidate);

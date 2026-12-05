@@ -9,6 +9,7 @@
 #pragma once
 #include "JsonRpc.h"
 #include "LspTypes.h"
+#include "PositionEncoding.h"
 #include "RequestContext.h"
 #include "util/Log.h"
 #include "util/BorrowedGenericReader.h"
@@ -138,6 +139,7 @@ protected:
     }
 
     // Called only by the state-owning worker, never under the queue mutex.
+    virtual bool usesUtf8Positions() const { return true; }
     virtual void onForegroundComplete() {}
     virtual void onBeforeMessage(const RequestContext&) {}
     virtual void onProtocolStopped() {}
@@ -416,6 +418,7 @@ protected:
 
     void handleMessage(RpcRequest request, RequestContext ctx, bool logStart = true) {
         std::lock_guard<std::mutex> lock(serverStateMutex);
+        PositionEncodingScope encoding(usesUtf8Positions());
         auto result = processMessage(request, ctx, logStart);
         unregisterContext(request, ctx);
         std::visit(
@@ -571,11 +574,13 @@ public:
                 if (message) {
                     handleMessage(std::move(message->request), std::move(message->ctx), false);
                     std::lock_guard stateLock(serverStateMutex);
+                    PositionEncodingScope encoding(usesUtf8Positions());
                     onForegroundComplete();
                     pending = hasBackgroundWork();
                 }
                 else {
                     std::lock_guard stateLock(serverStateMutex);
+                    PositionEncodingScope encoding(usesUtf8Positions());
                     try {
                         background.startInfo("Started background diagnostics");
                         background.throwIfCancelled("before background work");

@@ -842,9 +842,8 @@ SmallVector<char> applyDocumentChanges(
                 endLine = cursor;
         }
         auto colToOffset = [&](size_t lineStart, lsp::uint character) -> size_t {
-            if (utf8Cols)
-                return lineStart + character;
-            return lineStart + utf16ColumnToByte(textView.substr(lineStart), character);
+            return lineStart + protocolColumnToByte(textView.substr(lineStart), character,
+                                                    utf8Cols);
         };
         auto startOffset = colToOffset(startLine, start.character);
         auto endOffset = startLine == endLine && start.character == end.character

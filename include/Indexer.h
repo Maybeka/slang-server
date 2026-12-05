@@ -138,14 +138,18 @@ struct Indexer {
         const std::filesystem::path* uri;
         slang::syntax::SyntaxKind kind;
     };
+    enum class SymbolNamespace { Any, Package, DesignUnit };
+
     /// Find the nearest indexed declaration by directory distance, breaking ties by canonical path.
-    std::optional<GlobalSymbolLoc> getNearestSymbolLoc(std::string_view name,
-                                                       const std::filesystem::path& source) const;
+    std::optional<GlobalSymbolLoc> getNearestSymbolLoc(
+        std::string_view name, const std::filesystem::path& source,
+        SymbolNamespace symbolNamespace = SymbolNamespace::Any) const;
 
     /// Find all indexed declarations tied at the minimum directory distance, in canonical path
     /// order. Multiple spellings of the same file produce one result.
-    std::vector<GlobalSymbolLoc> getNearestSymbolLocs(std::string_view name,
-                                                      const std::filesystem::path& source) const;
+    std::vector<GlobalSymbolLoc> getNearestSymbolLocs(
+        std::string_view name, const std::filesystem::path& source,
+        SymbolNamespace symbolNamespace = SymbolNamespace::Any) const;
 
     // Get all macro names (for macro completions)
     std::vector<std::string> getAllMacroNames() const;

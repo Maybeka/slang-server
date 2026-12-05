@@ -7,6 +7,7 @@
 //------------------------------------------------------------------------------
 #include "util/Converters.h"
 
+#include "lsp/PositionEncoding.h"
 #include "util/Formatting.h"
 #include <algorithm>
 #include <cstdint>
@@ -96,14 +97,37 @@ std::string bodyQueryLexicalPath(const ast::Symbol& symbol, const SourceManager&
 }
 
 namespace {
+size_t utf16Length(std::string_view text) {
+    size_t units = 0;
+    for (size_t offset = 0; offset < text.size();) {
+        const char c = text[offset];
+        if (isNewline(c) || c == '\0')
+            break;
+        auto length = isASCII(c) ? size_t(1)
+                                 : std::max(size_t(1), validUtf8SequenceLength(text.substr(offset)));
+        units += length == 4 ? 2 : 1;
+        offset += length;
+    }
+    return units;
+}
+
+lsp::Position positionFromPhysicalLocation(SourceLocation location,
+                                            const SourceManager& sourceManager) {
+    const auto line = sourceManager.getRawLineNumber(location);
+    const auto byteColumn = sourceManager.getColumnNumber(location);
+    size_t character = byteColumn ? byteColumn - 1 : 0;
+    if (character && !lsp::PositionEncodingScope::usesUtf8()) {
+        const auto text = sourceManager.getSourceText(location.buffer());
+        character = utf16Length(text.substr(location.offset() - character, character));
+    }
+    return {static_cast<lsp::uint>(line ? line - 1 : 0), static_cast<lsp::uint>(character)};
+}
+
 lsp::Position positionFromExpandedLocation(SourceLocation actualLoc,
                                            const SourceManager& sourceManager) {
     if (bodyProjection)
         actualLoc = bodyProjection->project(actualLoc, sourceManager);
-    auto character = sourceManager.getColumnNumber(actualLoc);
-    return lsp::Position{.line = static_cast<lsp::uint>(sourceManager.getRawLineNumber(actualLoc) -
-                                                        1),
-                         .character = static_cast<lsp::uint>(character > 0 ? character - 1 : 0)};
+    return positionFromPhysicalLocation(actualLoc, sourceManager);
 }
 } // namespace
 
@@ -113,7 +137,19 @@ lsp::Position toPosition(const SourceLocation& loc, const SourceManager& sourceM
 
 std::optional<SourceLocation> toSourceLocation(BufferID buffer, const lsp::Position& position,
                                                const SourceManager& sourceManager) {
-    return sourceManager.getSourceLocation(buffer, position.line + 1, position.character + 1);
+    const auto line = size_t(position.line) + 1;
+    const bool utf8 = lsp::PositionEncodingScope::usesUtf8();
+    if (utf8) {
+        auto location = sourceManager.getSourceLocation(buffer, line,
+                                                         size_t(position.character) + 1);
+        if (location)
+            return location;
+    }
+    const auto lineStart = sourceManager.getSourceLocation(buffer, line, 1);
+    if (!lineStart)
+        return std::nullopt;
+    const auto text = sourceManager.getSourceText(buffer).substr(lineStart->offset());
+    return *lineStart + protocolColumnToByte(text, position.character, utf8);
 }
 
 size_t utf16ColumnToByte(std::string_view line, uint32_t character) {
@@ -135,6 +171,15 @@ size_t utf16ColumnToByte(std::string_view line, uint32_t character) {
         byteOffset += byteLength;
     }
     return byteOffset;
+}
+
+size_t protocolColumnToByte(std::string_view line, uint32_t character, bool utf8) {
+    if (!utf8)
+        return utf16ColumnToByte(line, character);
+
+    const auto prefix = line.substr(0, character);
+    const auto end = prefix.find_first_of(std::string_view("\r\n\0", 3));
+    return end == std::string_view::npos ? prefix.size() : end;
 }
 
 namespace {
@@ -165,10 +210,19 @@ lsp::Location toOriginalLocation(const SourceRange& range, const SourceManager& 
 
 lsp::Range toRange(const SourceLocation& loc, const SourceManager& sourceManager,
                    const size_t length) {
-
-    auto start = toPosition(loc, sourceManager);
+    auto physical = sourceManager.getFullyExpandedLoc(loc);
+    if (bodyProjection)
+        physical = bodyProjection->project(physical, sourceManager);
+    auto start = positionFromPhysicalLocation(physical, sourceManager);
     lsp::Position end{start};
-    end.character += length;
+    if (lsp::PositionEncodingScope::usesUtf8()) {
+        end.character += length;
+    }
+    else if (physical && sourceManager.isFileLoc(physical)) {
+        auto text = sourceManager.getSourceText(physical.buffer());
+        if (physical.offset() < text.size())
+            end.character += utf16Length(text.substr(physical.offset(), length));
+    }
     return lsp::Range{.start = start, .end = end};
 }
 

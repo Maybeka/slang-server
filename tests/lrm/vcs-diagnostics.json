@@ -1,0 +1,246 @@
+[
+  {
+    "id": "sdf-invalid-constant-options",
+    "defects": [
+      "D039"
+    ],
+    "lrm": "32.9",
+    "files": {
+      "top.sv": "module child;\nendmodule\nmodule top;\n  child u();\n  localparam string BAD_SCALE = \"one:two\";\n  initial $sdf_annotate(\"timing.sdf\", u, , , «mtm:\"MEDIAN\"», «scale:BAD_SCALE», «source:\"FROM_MEDIAN\"»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "warnings": {
+      "top.sv": [
+        "invalid $sdf_annotate mtm_spec 'MEDIAN'",
+        "invalid $sdf_annotate scale_factors",
+        "invalid $sdf_annotate scale_type 'FROM_MEDIAN'"
+      ]
+    },
+    "diagnosticAnchors": {
+      "mtm": {
+        "message": "invalid $sdf_annotate mtm_spec 'MEDIAN'",
+        "severity": 2
+      },
+      "scale": {
+        "message": "invalid $sdf_annotate scale_factors",
+        "severity": 2
+      },
+      "source": {
+        "message": "invalid $sdf_annotate scale_type 'FROM_MEDIAN'",
+        "severity": 2
+      }
+    },
+    "cliWarnings": {
+      "SdfInvalidArgument": 3
+    }
+  },
+  {
+    "id": "sdf-valid-dynamic-and-omitted-options",
+    "defects": [
+      "D039"
+    ],
+    "lrm": "32.9",
+    "files": {
+      "top.sv": "module child;\nendmodule\nmodule top(input string dynamic_option);\n  child u();\n  initial begin\n    $sdf_annotate(\"timing.sdf\", u, , , \"TOOL_CONTROL\", \" 1 : 1.25 : 1e-1 \", \"FROM_MTM\");\n    $sdf_annotate(\"timing.sdf\", u, , , \"TYPICAL\", \"1.2:1.0:0.9\", \"FROM_MINIMUM\");\n    $sdf_annotate(\"timing.sdf\", u, , , , \"1:1:1\");\n    $sdf_annotate(\"timing.sdf\", u, , , dynamic_option, dynamic_option, dynamic_option);\n  end\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "cliWarnings": {
+      "SdfInvalidArgument": 0
+    },
+    "diagnosticAbsent": [
+      "invalid $sdf_annotate"
+    ]
+  },
+  {
+    "id": "sdf-scale-fields-must-be-finite-numbers",
+    "defects": [
+      "D039"
+    ],
+    "lrm": "32.9",
+    "files": {
+      "top.sv": "module top;\n  initial begin\n    $sdf_annotate(\"timing.sdf\", , , , , «too_many:\"1:1:1:1\"»);\n    $sdf_annotate(\"timing.sdf\", , , , , «trailing:\"1:1:2ns\"»);\n    $sdf_annotate(\"timing.sdf\", , , , , «nonfinite:\"nan:1:1\"»);\n    $sdf_annotate(\"timing.sdf\", , , , , «missing:\"1::1\"»);\n  end\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "warnings": {
+      "top.sv": [
+        "invalid $sdf_annotate scale_factors",
+        "invalid $sdf_annotate scale_factors",
+        "invalid $sdf_annotate scale_factors",
+        "invalid $sdf_annotate scale_factors"
+      ]
+    },
+    "diagnosticAnchors": {
+      "too_many": {
+        "message": "invalid $sdf_annotate scale_factors",
+        "severity": 2
+      },
+      "trailing": {
+        "message": "invalid $sdf_annotate scale_factors",
+        "severity": 2
+      },
+      "nonfinite": {
+        "message": "invalid $sdf_annotate scale_factors",
+        "severity": 2
+      },
+      "missing": {
+        "message": "invalid $sdf_annotate scale_factors",
+        "severity": 2
+      }
+    },
+    "cliWarnings": {
+      "SdfInvalidArgument": 4
+    }
+  },
+  {
+    "id": "randsequence-statically-invalid-values",
+    "defects": [
+      "S067"
+    ],
+    "lrm": "18.17.1; 18.17.5",
+    "files": {
+      "top.sv": "module top;\n  localparam int WEIGHT = -2;\n  localparam real BIAS = 1.4;\n  initial randsequence(ROOT)\n    ROOT: SELECT INTERLEAVE;\n    SELECT: A := «weight:WEIGHT» | B := 1;\n    INTERLEAVE: rand join («bias:BIAS») A B;\n    A: { $display(\"a\"); };\n    B: { $display(\"b\"); };\n  endsequence\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "randsequence weight must be non-negative",
+        "rand join bias must be between 0.0 and 1.0"
+      ]
+    },
+    "cliErrors": [
+      "RandSeqNegativeWeight",
+      "RandJoinBiasOutOfRange"
+    ],
+    "diagnosticAnchors": {
+      "weight": {
+        "message": "randsequence weight must be non-negative",
+        "severity": 1
+      },
+      "bias": {
+        "message": "rand join bias must be between 0.0 and 1.0",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "randsequence-dynamic-values-and-endpoints",
+    "defects": [
+      "S067"
+    ],
+    "lrm": "18.17.1; 18.17.4–18.17.5",
+    "files": {
+      "top.sv": "module top(input int weight, input real bias);\n  initial randsequence(ROOT)\n    ROOT: SELECT LOW HIGH DYNAMIC REPEAT_ZERO;\n    SELECT: A := (weight) | B := 0;\n    LOW: rand join (0.0) A B;\n    HIGH: rand join (1.0) A B;\n    DYNAMIC: rand join (bias) A B;\n    REPEAT_ZERO: repeat (0) B;\n    A: { $display(\"a\"); };\n    B: { $display(\"b\"); };\n  endsequence\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "diagnosticAbsent": [
+      "randsequence weight must be non-negative",
+      "rand join bias must be between 0.0 and 1.0"
+    ]
+  },
+  {
+    "id": "coverage-transition-repetition-bounds",
+    "defects": [
+      "S073"
+    ],
+    "lrm": "19.5.2",
+    "files": {
+      "top.sv": "module top;\n  localparam int NEGATIVE = -1;\n  bit [1:0] state;\n  covergroup cg;\n    cp: coverpoint state {\n      bins consecutive = (0 => 1[*«negative:NEGATIVE»]);\n      bins nonconsecutive = (0 => 2[=1:«upper:NEGATIVE»]);\n      bins zero_count = (0 => 3[*«zero:0»]);\n    }\n  endgroup\n  cg cov = new;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "coverage transition repetition count must be non-negative",
+        "coverage transition repetition count must be non-negative"
+      ]
+    },
+    "cliErrors": [
+      "CoverageNegativeTransitionRepeat",
+      "CoverageNegativeTransitionRepeat"
+    ],
+    "diagnosticAnchors": {
+      "negative": {
+        "message": "coverage transition repetition count must be non-negative",
+        "severity": 1
+      },
+      "upper": {
+        "message": "coverage transition repetition count must be non-negative",
+        "severity": 1
+      },
+      "zero": {
+        "message": "zero coverage transition repetition count is not portable",
+        "severity": 2
+      }
+    },
+    "cliWarnings": {
+      "CoverageZeroTransitionRepeat": 1
+    }
+  },
+  {
+    "id": "coverage-transition-positive-and-constructor-counts",
+    "defects": [
+      "S073"
+    ],
+    "lrm": "19.5.2",
+    "files": {
+      "top.sv": "module top(input int repeat_count);\n  bit [1:0] state;\n  covergroup cg(int n);\n    cp: coverpoint state {\n      bins bounded = (0 => 1[*1:2]);\n      bins goto_bin = (0 => 2[->2]);\n      bins constructor_count = (0 => 3[*n]);\n    }\n  endgroup\n  cg cov = new(repeat_count);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "cliWarnings": {
+      "CoverageZeroTransitionRepeat": 0
+    },
+    "diagnosticAbsent": [
+      "coverage transition repetition count must be non-negative",
+      "zero coverage transition repetition count is not portable"
+    ]
+  },
+  {
+    "id": "member-of-cast-portability",
+    "defects": [
+      "S022"
+    ],
+    "lrm": "A.8.2; A.8.4",
+    "files": {
+      "top.sv": "module top(input logic [9:0] raw);\n  typedef struct packed { logic [7:0] «field:data»; } packet_t;\n  packet_t converted;\n  logic [7:0] result;\n  always_comb begin\n    converted = packet_t'(raw);\n    result = converted.«regular:data»;\n    result |= ((packet_t'(raw)))«dot:.»«cast_field:data»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "regular",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "cast_field",
+        "definition": [
+          "field"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "dot": {
+        "message": "direct field access on a cast is not portable across simulators",
+        "severity": 2
+      }
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "cliWarnings": {
+      "CastFieldPortability": 1
+    }
+  }
+]

@@ -1,0 +1,3025 @@
+[
+  {
+    "id": "randomize-local-qualifier",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "\nmodule top;\n class Item;\n  rand int «property:value»;\n endclass\n Item item=new;\n int «variable:value»=8;\n initial void'(item.randomize() with { «member:value» == local::«outer:value»; });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "member",
+        "definition": [
+          "property"
+        ]
+      },
+      {
+        "at": "outer",
+        "definition": [
+          "variable"
+        ]
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "randomize-qualified-shadow",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "\nmodule top;\n class Item;\n  rand int «item_prop:data»;\n endclass\n class Owner;\n  Item item=new;\n  int «owner_prop:data»=8;\n  function bit run(int «arg:data»);\n   return item.randomize() with { «member:data» == local::«outer:data»; };\n  endfunction\n endclass\n Owner owner=new;\n initial void'(owner.run(5));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "member",
+        "definition": [
+          "item_prop"
+        ]
+      },
+      {
+        "at": "outer",
+        "definition": [
+          "arg"
+        ]
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "randomize-qualified-shadow-no-build",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "\nmodule top;\n class Item;\n  rand int «item_prop:data»;\n endclass\n class Owner;\n  Item item=new;\n  int «owner_prop:data»=8;\n  function bit run(int «arg:data»);\n   return item.randomize() with { «member:data» == local::«outer:data»; };\n  endfunction\n endclass\n Owner owner=new;\n initial void'(owner.run(5));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "member",
+        "definition": [
+          "item_prop"
+        ]
+      },
+      {
+        "at": "outer",
+        "definition": [
+          "arg"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-object-shadows-caller",
+    "lrm": "18.7; 18.11",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with {\n      «implicit:x» > local::«explicit:x»;\n      «inherited:y» == 1;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "obj"
+        ]
+      },
+      {
+        "at": "arg",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "base_y"
+        ]
+      },
+      {
+        "at": "implicit",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "explicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "inherited",
+        "definition": [
+          "base_y"
+        ]
+      },
+      {
+        "at": "body_z",
+        "definition": [
+          "member_z"
+        ]
+      },
+      {
+        "at": "qualified_z",
+        "definition": [
+          "local_z"
+        ]
+      },
+      {
+        "at": "member",
+        "references": [
+          "arg",
+          "implicit"
+        ]
+      },
+      {
+        "at": "local",
+        "references": [
+          "explicit"
+        ]
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-object-shadows-caller-no-build",
+    "lrm": "18.7; 18.11",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with {\n      «implicit:x» > local::«explicit:x»;\n      «inherited:y» == 1;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "obj"
+        ]
+      },
+      {
+        "at": "arg",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "base_y"
+        ]
+      },
+      {
+        "at": "implicit",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "explicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "inherited",
+        "definition": [
+          "base_y"
+        ]
+      },
+      {
+        "at": "body_z",
+        "definition": [
+          "member_z"
+        ]
+      },
+      {
+        "at": "qualified_z",
+        "definition": [
+          "local_z"
+        ]
+      },
+      {
+        "at": "member",
+        "references": [
+          "arg",
+          "implicit"
+        ]
+      },
+      {
+        "at": "local",
+        "references": [
+          "explicit"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-member-allowlist",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with («listed:x») {\n      «implicit:x» > local::«explicit:x»;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "base_y"
+        ]
+      },
+      {
+        "at": "listed",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "implicit",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "explicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "body_z",
+        "definition": [
+          "local_z"
+        ]
+      },
+      {
+        "at": "qualified_z",
+        "definition": [
+          "local_z"
+        ]
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-member-allowlist-no-build",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with («listed:x») {\n      «implicit:x» > local::«explicit:x»;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "base_y"
+        ]
+      },
+      {
+        "at": "listed",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "implicit",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "explicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "body_z",
+        "definition": [
+          "local_z"
+        ]
+      },
+      {
+        "at": "qualified_z",
+        "definition": [
+          "local_z"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-scope-randomize-variables",
+    "lrm": "18.12",
+    "files": {
+      "top.sv": "module top;\n  int «first:x», «second:y»;\n  initial void'(std::«callee:randomize»(«arg1:x», «arg2:y») with {\n    «inside1:x» > 0;\n    «inside2:y» < «scope_rhs:x»;\n  });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "inside1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "inside2",
+        "definition": [
+          "second"
+        ]
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-scope-randomize-variables-no-build",
+    "lrm": "18.12",
+    "files": {
+      "top.sv": "module top;\n  int «first:x», «second:y»;\n  initial void'(std::«callee:randomize»(«arg1:x», «arg2:y») with {\n    «inside1:x» > 0;\n    «inside2:y» < «scope_rhs:x»;\n  });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "inside1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "inside2",
+        "definition": [
+          "second"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-object-shadows-caller-member",
+    "lrm": "18.7; 18.11",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with {\n      «implicit:x» > local::«explicit:x»;\n      «inherited:y» == 1;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "member",
+        "newName": "payload",
+        "edits": {
+          "member": "payload",
+          "arg": "payload",
+          "implicit": "payload"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-object-shadows-caller-local",
+    "lrm": "18.7; 18.11",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with {\n      «implicit:x» > local::«explicit:x»;\n      «inherited:y» == 1;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "local",
+        "newName": "threshold",
+        "edits": {
+          "local": "threshold",
+          "explicit": "threshold"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-object-shadows-caller-base_y",
+    "lrm": "18.7; 18.11",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with {\n      «implicit:x» > local::«explicit:x»;\n      «inherited:y» == 1;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "base_y",
+        "newName": "sequence_id",
+        "edits": {
+          "base_y": "sequence_id",
+          "arg2": "sequence_id",
+          "inherited": "sequence_id"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-member-allowlist-member",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with («listed:x») {\n      «implicit:x» > local::«explicit:x»;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "member",
+        "newName": "payload",
+        "edits": {
+          "member": "payload",
+          "arg": "payload",
+          "listed": "payload",
+          "implicit": "payload"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S055"
+    ]
+  },
+  {
+    "id": "constraint-inline-empty-allowlist",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with () {\n      «implicit:x» > local::«explicit:x»;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "implicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "explicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "body_z",
+        "definition": [
+          "local_z"
+        ]
+      },
+      {
+        "at": "qualified_z",
+        "definition": [
+          "local_z"
+        ]
+      }
+    ],
+    "defects": [
+      "S056"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "constraint-inline-empty-allowlist-no-build",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with () {\n      «implicit:x» > local::«explicit:x»;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "implicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "explicit",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "body_z",
+        "definition": [
+          "local_z"
+        ]
+      },
+      {
+        "at": "qualified_z",
+        "definition": [
+          "local_z"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S056"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "constraint-inline-empty-list-only-object-name",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with () {\n      «implicit:x» > local::«explicit:x»;\n      «inherited:y» == 1;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S056"
+    ],
+    "errors": {
+      "top.sv": [
+        "undeclared identifier 'y'"
+      ]
+    },
+    "cliErrors": [
+      "UndeclaredIdentifier"
+    ]
+  },
+  {
+    "id": "constraint-inline-restricted-unlisted-object-name",
+    "lrm": "18.7",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    rand int «base_y:y»;\n  endclass\n  class «packet:Packet» extends Base;\n    rand int «member:x»;\n    rand int «member_z:z»;\n  endclass\nendpackage\nmodule top;\n  int «local:x», «local_z:z»;\n  p::Packet «obj:h» = new;\n  initial begin\n    void'(«use:h».randomize(«arg:x», «arg2:y») with (x) {\n      «implicit:x» > local::«explicit:x»;\n      «inherited:y» == 1;\n      «body_z:z» == local::«qualified_z:z»;\n    });\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S056"
+    ],
+    "errors": {
+      "top.sv": [
+        "undeclared identifier 'y'"
+      ]
+    },
+    "cliErrors": [
+      "UndeclaredIdentifier"
+    ]
+  },
+  {
+    "id": "constraint-foreach-and-reduction",
+    "lrm": "18.5.7",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2][2];\n    rand int «count:total»;\n    int «outer:idx»;\n    constraint ordinary {\n      foreach («array:values»[«i:idx», «j:jdx»]) {\n        values[«iuse:idx»][«juse:jdx»] inside {[0:(«rhs:idx» + «jrhs:jdx» + 3)]};\n      }\n      «outside:idx» == 1;\n      «count_use:total» == values[0].sum() with (int'(«iterator:item»));\n    }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "array",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "iuse",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "juse",
+        "definition": [
+          "j"
+        ]
+      },
+      {
+        "at": "rhs",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "count_use",
+        "definition": [
+          "count"
+        ]
+      },
+      {
+        "at": "i",
+        "references": [
+          "iuse",
+          "rhs"
+        ]
+      },
+      {
+        "at": "j",
+        "references": [
+          "juse",
+          "jrhs"
+        ]
+      },
+      {
+        "at": "iterator",
+        "hover": [
+          "item",
+          "int"
+        ]
+      }
+    ],
+    "defects": [
+      "S057"
+    ]
+  },
+  {
+    "id": "constraint-foreach-and-reduction-no-build",
+    "lrm": "18.5.7",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2][2];\n    rand int «count:total»;\n    int «outer:idx»;\n    constraint ordinary {\n      foreach («array:values»[«i:idx», «j:jdx»]) {\n        values[«iuse:idx»][«juse:jdx»] inside {[0:(«rhs:idx» + «jrhs:jdx» + 3)]};\n      }\n      «outside:idx» == 1;\n      «count_use:total» == values[0].sum() with (int'(«iterator:item»));\n    }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "array",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "iuse",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "juse",
+        "definition": [
+          "j"
+        ]
+      },
+      {
+        "at": "rhs",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "count_use",
+        "definition": [
+          "count"
+        ]
+      },
+      {
+        "at": "i",
+        "references": [
+          "iuse",
+          "rhs"
+        ]
+      },
+      {
+        "at": "j",
+        "references": [
+          "juse",
+          "jrhs"
+        ]
+      },
+      {
+        "at": "iterator",
+        "hover": [
+          "item",
+          "int"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S057"
+    ]
+  },
+  {
+    "id": "constraint-foreach-and-reduction-i",
+    "lrm": "18.5.7",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2][2];\n    rand int «count:total»;\n    int «outer:idx»;\n    constraint ordinary {\n      foreach («array:values»[«i:idx», «j:jdx»]) {\n        values[«iuse:idx»][«juse:jdx»] inside {[0:(«rhs:idx» + «jrhs:jdx» + 3)]};\n      }\n      «outside:idx» == 1;\n      «count_use:total» == values[0].sum() with (int'(«iterator:item»));\n    }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "i",
+        "newName": "row",
+        "edits": {
+          "i": "row",
+          "iuse": "row",
+          "rhs": "row"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S057"
+    ]
+  },
+  {
+    "id": "constraint-foreach-and-reduction-j",
+    "lrm": "18.5.7",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2][2];\n    rand int «count:total»;\n    int «outer:idx»;\n    constraint ordinary {\n      foreach («array:values»[«i:idx», «j:jdx»]) {\n        values[«iuse:idx»][«juse:jdx»] inside {[0:(«rhs:idx» + «jrhs:jdx» + 3)]};\n      }\n      «outside:idx» == 1;\n      «count_use:total» == values[0].sum() with (int'(«iterator:item»));\n    }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "j",
+        "newName": "column_value",
+        "edits": {
+          "j": "column_value",
+          "juse": "column_value",
+          "jrhs": "column_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S057"
+    ]
+  },
+  {
+    "id": "constraint-extern-declaration-definition",
+    "lrm": "18.5.1; 18.9",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Base»;\n    rand int «data:value»;\n    extern constraint «proto:limits»;\n  endclass\n  constraint «scope:Base»::«impl:limits» { «body:value» > 0; }\nendpackage\nmodule top;\n  p::Base h = new;\n  initial h.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "scope",
+        "definition": [
+          "cls"
+        ]
+      },
+      {
+        "at": "body",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "mode",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "impl",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "proto",
+        "references": [
+          "impl",
+          "mode"
+        ]
+      }
+    ],
+    "defects": [
+      "S058"
+    ]
+  },
+  {
+    "id": "constraint-extern-declaration-definition-no-build",
+    "lrm": "18.5.1; 18.9",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Base»;\n    rand int «data:value»;\n    extern constraint «proto:limits»;\n  endclass\n  constraint «scope:Base»::«impl:limits» { «body:value» > 0; }\nendpackage\nmodule top;\n  p::Base h = new;\n  initial h.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "scope",
+        "definition": [
+          "cls"
+        ]
+      },
+      {
+        "at": "body",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "mode",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "impl",
+        "definition": [
+          "proto"
+        ]
+      },
+      {
+        "at": "proto",
+        "references": [
+          "impl",
+          "mode"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S058"
+    ]
+  },
+  {
+    "id": "constraint-extern-declaration-definition-proto",
+    "lrm": "18.5.1; 18.9",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Base»;\n    rand int «data:value»;\n    extern constraint «proto:limits»;\n  endclass\n  constraint «scope:Base»::«impl:limits» { «body:value» > 0; }\nendpackage\nmodule top;\n  p::Base h = new;\n  initial h.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "proto",
+        "newName": "policy",
+        "edits": {
+          "proto": "policy",
+          "impl": "policy",
+          "mode": "policy"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "impl",
+        "newName": "policy",
+        "edits": {
+          "proto": "policy",
+          "impl": "policy",
+          "mode": "policy"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S058"
+    ]
+  },
+  {
+    "id": "constraint-2023-inherited-override",
+    "lrm": "8.14; 18.5.2; 18.10",
+    "files": {
+      "top.sv": "package p;\n  virtual class «base:Base»;\n    rand int «data:value»;\n    constraint :initial «base_rule:limits» { «read:value» > 0; }\n    pure constraint «pure:required»;\n  endclass\n  class «child:Derived» extends «base_ref:Base»;\n    constraint :extends :final «override:limits» { «local:value» < 8; }\n    constraint :extends «impl:required» { value != 3; }\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  initial d.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "base_ref",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "local",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "mode",
+        "definition": [
+          "override"
+        ]
+      }
+    ],
+    "defects": [
+      "S059"
+    ]
+  },
+  {
+    "id": "constraint-2023-inherited-override-no-build",
+    "lrm": "8.14; 18.5.2; 18.10",
+    "files": {
+      "top.sv": "package p;\n  virtual class «base:Base»;\n    rand int «data:value»;\n    constraint :initial «base_rule:limits» { «read:value» > 0; }\n    pure constraint «pure:required»;\n  endclass\n  class «child:Derived» extends «base_ref:Base»;\n    constraint :extends :final «override:limits» { «local:value» < 8; }\n    constraint :extends «impl:required» { value != 3; }\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  initial d.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "base_ref",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "local",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "mode",
+        "definition": [
+          "override"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S059"
+    ]
+  },
+  {
+    "id": "constraint-override-final",
+    "lrm": "8.14; 18.5.2",
+    "files": {
+      "top.sv": "package p;\n  virtual class «base:Base»;\n    rand int «data:value»;\n    constraint :final «base_rule:limits» { «read:value» > 0; }\n    pure constraint «pure:required»;\n  endclass\n  class «child:Derived» extends «base_ref:Base»;\n    constraint :extends :final «override:limits» { «local:value» < 8; }\n    constraint :extends «impl:required» { value != 3; }\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  initial d.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S059"
+    ],
+    "errors": {
+      "top.sv": [
+        "'limits' overrides a base class member that is marked 'final'"
+      ]
+    }
+  },
+  {
+    "id": "constraint-extends-without-base-member",
+    "lrm": "8.14; 18.5.2",
+    "files": {
+      "top.sv": "package p;\n  virtual class «base:Base»;\n    rand int «data:value»;\n    constraint :initial «base_rule:limits» { «read:value» > 0; }\n    pure constraint «pure:required»;\n  endclass\n  class «child:Derived» extends «base_ref:Base»;\n    constraint :extends :final «override:different» { «local:value» < 8; }\n    constraint :extends «impl:required» { value != 3; }\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  initial d.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S059"
+    ],
+    "errors": {
+      "top.sv": [
+        "'different' is marked 'extends' but doesn't override a base class virtual member"
+      ]
+    }
+  },
+  {
+    "id": "constraint-initial-with-base-member",
+    "lrm": "8.14; 18.5.2",
+    "files": {
+      "top.sv": "package p;\n  virtual class «base:Base»;\n    rand int «data:value»;\n    constraint :initial «base_rule:limits» { «read:value» > 0; }\n    pure constraint «pure:required»;\n  endclass\n  class «child:Derived» extends «base_ref:Base»;\n    constraint :initial «override:limits» { «local:value» < 8; }\n    constraint :extends «impl:required» { value != 3; }\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  initial d.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S059"
+    ],
+    "errors": {
+      "top.sv": [
+        "'limits' is marked 'initial' but overrides a base class member"
+      ]
+    }
+  },
+  {
+    "id": "constraint-2023-inherited-override-base_rule",
+    "lrm": "8.14; 18.5.2; 18.10",
+    "files": {
+      "top.sv": "package p;\n  virtual class «base:Base»;\n    rand int «data:value»;\n    constraint :initial «base_rule:limits» { «read:value» > 0; }\n    pure constraint «pure:required»;\n  endclass\n  class «child:Derived» extends «base_ref:Base»;\n    constraint :extends :final «override:limits» { «local:value» < 8; }\n    constraint :extends «impl:required» { value != 3; }\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  initial d.«mode:limits».constraint_mode(0);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "base_rule",
+        "newName": "policy",
+        "edits": {
+          "base_rule": "policy",
+          "override": "policy",
+          "mode": "policy"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S059"
+    ]
+  },
+  {
+    "id": "constraint-mode-subobjects",
+    "lrm": "18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2];\n    rand struct { int «field:value»; int other; } «struct:payload»;\n    int «state:fixed»;\n    constraint «rule:limit» { values[0] > 0; }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\n  int result;\n  initial begin\n    h.«one:values»[0].«setter:rand_mode»(1);\n    result = h.«read:values»[1].«getter:rand_mode»();\n    h.«member_obj:payload».«member:value».«member_setter:rand_mode»(0);\n    h.«constraint:limit».«constraint_setter:constraint_mode»(0);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "one",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "member_obj",
+        "definition": [
+          "struct"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "constraint",
+        "definition": [
+          "rule"
+        ]
+      },
+      {
+        "at": "setter",
+        "hover": [
+          "rand_mode"
+        ]
+      },
+      {
+        "at": "getter",
+        "hover": [
+          "rand_mode"
+        ]
+      },
+      {
+        "at": "member_setter",
+        "hover": [
+          "rand_mode"
+        ]
+      }
+    ],
+    "defects": [
+      "S060"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "constraint-mode-subobjects-no-build",
+    "lrm": "18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2];\n    rand struct { int «field:value»; int other; } «struct:payload»;\n    int «state:fixed»;\n    constraint «rule:limit» { values[0] > 0; }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\n  int result;\n  initial begin\n    h.«one:values»[0].«setter:rand_mode»(1);\n    result = h.«read:values»[1].«getter:rand_mode»();\n    h.«member_obj:payload».«member:value».«member_setter:rand_mode»(0);\n    h.«constraint:limit».«constraint_setter:constraint_mode»(0);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "one",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "member_obj",
+        "definition": [
+          "struct"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "constraint",
+        "definition": [
+          "rule"
+        ]
+      },
+      {
+        "at": "setter",
+        "hover": [
+          "rand_mode"
+        ]
+      },
+      {
+        "at": "getter",
+        "hover": [
+          "rand_mode"
+        ]
+      },
+      {
+        "at": "member_setter",
+        "hover": [
+          "rand_mode"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S060"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "constraint-mode-whole-structure",
+    "lrm": "18.8–18.9",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2];\n    rand struct { int «field:value»; int other; } «struct:payload»;\n    int «state:fixed»;\n    constraint «rule:limit» { values[0] > 0; }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\n  int result;\n  initial begin\n    h.«one:values»[0].«setter:rand_mode»(1);\n    result = h.«read:values»[1].«getter:rand_mode»();\n    h.«member_obj:payload».«member_setter:rand_mode»(0);\n    h.«constraint:limit».«constraint_setter:constraint_mode»(0);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "member_obj",
+        "definition": [
+          "struct"
+        ]
+      },
+      {
+        "at": "one",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "arr"
+        ]
+      },
+      {
+        "at": "member_setter",
+        "hover": [
+          "rand_mode"
+        ]
+      }
+    ],
+    "defects": [
+      "S060"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "constraint-mode-nonrandom-subobject",
+    "lrm": "18.8",
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int «arr:values»[2];\n    rand struct { int «field:value»; int other; } «struct:payload»;\n    int «state:fixed»;\n    constraint «rule:limit» { values[0] > 0; }\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\n  int result;\n  initial begin\n    h.«one:fixed».«setter:rand_mode»(1);\n    result = h.«read:values»[1].«getter:rand_mode»();\n    h.«member_obj:payload».«member:value».«member_setter:rand_mode»(0);\n    h.«constraint:limit».«constraint_setter:constraint_mode»(0);\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S060"
+    ],
+    "errors": {
+      "top.sv": [
+        "invalid member access"
+      ]
+    }
+  },
+  {
+    "id": "std-randomize-variadic-constraint",
+    "lrm": "18.12,G.5",
+    "files": {
+      "top.sv": "module host;\nint «x_decl:lhs»=0, «y_decl:rhs»=3, «z_decl:third»=4;\n    initial begin\n      void'(std::«func:randomize»(«x:lhs», «y:rhs», «z:third»)\n           with { «limit:lhs» < «other:rhs» && third inside {[1:5]}; });\n      void'(std::«nullary:randomize»() with { lhs==0; });\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "func",
+        "definition": [],
+        "hover": [
+          "randomize",
+          "caller's scope"
+        ]
+      },
+      {
+        "at": "x",
+        "definition": [
+          "x_decl"
+        ]
+      },
+      {
+        "at": "y",
+        "definition": [
+          "y_decl"
+        ]
+      },
+      {
+        "at": "z",
+        "definition": [
+          "z_decl"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "x_decl"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "y_decl"
+        ]
+      },
+      {
+        "at": "x",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      },
+      {
+        "at": "y",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      },
+      {
+        "at": "z",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      },
+      {
+        "at": "nullary",
+        "definition": [],
+        "hover": [
+          "randomize",
+          "caller's scope"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S063"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-randomize-variadic-constraint-no-build",
+    "lrm": "18.12,G.5",
+    "files": {
+      "top.sv": "module host;\nint «x_decl:lhs»=0, «y_decl:rhs»=3, «z_decl:third»=4;\n    initial begin\n      void'(std::«func:randomize»(«x:lhs», «y:rhs», «z:third»)\n           with { «limit:lhs» < «other:rhs» && third inside {[1:5]}; });\n      void'(std::«nullary:randomize»() with { lhs==0; });\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "func",
+        "definition": [],
+        "hover": [
+          "randomize",
+          "caller's scope"
+        ]
+      },
+      {
+        "at": "x",
+        "definition": [
+          "x_decl"
+        ]
+      },
+      {
+        "at": "y",
+        "definition": [
+          "y_decl"
+        ]
+      },
+      {
+        "at": "z",
+        "definition": [
+          "z_decl"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "x_decl"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "y_decl"
+        ]
+      },
+      {
+        "at": "x",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      },
+      {
+        "at": "y",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      },
+      {
+        "at": "z",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      },
+      {
+        "at": "nullary",
+        "definition": [],
+        "hover": [
+          "randomize",
+          "caller's scope"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": false,
+    "defects": [
+      "S063"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-randomize-vs-class-method",
+    "lrm": "18.6,18.12,G.5",
+    "files": {
+      "top.sv": "class Item;\n    rand int «r:member»;\n    function bit check_value(int candidate);\n      return std::«std_call:randomize»(«arg:candidate») with { candidate>0; };\n    endfunction\nendclass\nmodule host;\n    Item item=new;\n    initial void'(item.«obj_call:randomize»() with { «item_use:member»>0; });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "std_call",
+        "definition": [],
+        "hover": [
+          "randomize",
+          "caller's scope"
+        ],
+        "hoverAbsent": [
+          "without randomizing any properties"
+        ]
+      },
+      {
+        "at": "obj_call",
+        "definition": [],
+        "hover": [
+          "randomize",
+          "without randomizing any properties"
+        ],
+        "hoverAbsent": [
+          "caller's scope"
+        ]
+      },
+      {
+        "at": "item_use",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S063"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "randomize-documented-by-binding",
+    "lrm": "18.6; 18.11.1; 18.12; G.5",
+    "files": {
+      "top.sv": "package helpers;\n function automatic int «custom:randomize»(string label, int count); return count; endfunction\nendpackage\nclass Item;\n rand int value;\n function int check_constraints();\n  return «object_implicit:randomize»(«object_null:null»);\n endfunction\nendclass\nmodule explicit_import;\n import std::randomize;\n int a, b;\n initial void'(«std_imported:randomize»(a, «std_second:b») with { a < b; });\nendmodule\nmodule implicit_import;\n int c;\n initial void'(«std_implicit:randomize»(«std_first:c»));\nendmodule\nmodule custom_import;\n import helpers::randomize;\n initial begin\n  void'(«user_imported:randomize»(\"custom\", «user_second:2»));\n  void'(helpers::«user_qualified:randomize»(\"qualified\", 3));\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "object_implicit",
+        "definition": [],
+        "hover": [
+          "function int randomize([null | variable_list])",
+          "without randomizing any properties"
+        ],
+        "hoverAbsent": [
+          "caller's scope"
+        ]
+      },
+      {
+        "at": "object_null",
+        "signature": "function int randomize([null | variable_list])",
+        "expectedParameters": [
+          "null | variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "against the current values"
+        ]
+      },
+      {
+        "at": "std_imported",
+        "definition": [],
+        "hover": [
+          "function int std::randomize([variable_list])",
+          "caller's scope"
+        ],
+        "hoverAbsent": [
+          "without randomizing any properties"
+        ]
+      },
+      {
+        "at": "std_second",
+        "signature": "function int std::randomize([variable_list])",
+        "expectedParameters": [
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "only checks the inline constraints"
+        ]
+      },
+      {
+        "at": "std_implicit",
+        "definition": [],
+        "hover": [
+          "caller's scope"
+        ]
+      },
+      {
+        "at": "std_first",
+        "signature": "function int std::randomize([variable_list])",
+        "expectedParameters": [
+          "variable_list"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "user_imported",
+        "definition": [
+          "custom"
+        ],
+        "hover": [
+          "string label",
+          "int count"
+        ],
+        "hoverAbsent": [
+          "caller's scope",
+          "without randomizing any properties"
+        ]
+      },
+      {
+        "at": "user_qualified",
+        "definition": [
+          "custom"
+        ],
+        "hoverAbsent": [
+          "caller's scope",
+          "without randomizing any properties"
+        ]
+      },
+      {
+        "at": "user_second",
+        "signatureContains": [
+          "randomize",
+          "string label",
+          "int count"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "defects": [
+      "S063"
+    ]
+  },
+  {
+    "id": "negative-scope-randomize-null",
+    "lrm": "18.11.1; 18.12",
+    "files": {
+      "top.sv": "module host;\n initial void'(std::«scope:randomize»(«nullarg:null»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "scope",
+        "hover": [
+          "caller's scope"
+        ],
+        "hoverAbsent": [
+          "without randomizing any properties"
+        ]
+      },
+      {
+        "at": "nullarg",
+        "signature": "function int std::randomize([variable_list])",
+        "expectedParameters": [
+          "variable_list"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "errors": {
+      "top.sv": [
+        "expression is not assignable"
+      ]
+    },
+    "defects": [
+      "S063"
+    ]
+  },
+  {
+    "id": "std-scope-rand-imported-variable",
+    "lrm": "18.12,G.5",
+    "files": {
+      "top.sv": "package pkg; int «decl:var_a»; endpackage\nmodule host;\n    import pkg::var_a;\n    initial void'(std::randomize(«arg:var_a») with { «in_constraint:var_a» > 0; });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "in_constraint",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "randomize",
+          "variable_list"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "scope"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S063",
+      "S065"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "constraint-randomize-null-and-callbacks",
+    "lrm": "18.6.2–18.6.3; 18.11.1; 18.13.3",
+    "files": {
+      "top.sv": "package p;\n  class Base;\n    rand int «value:value»;\n    function void «pre:pre_randomize»(); value = 1; endfunction\n    function void «post:post_randomize»(); value++; endfunction\n  endclass\n  class Child extends Base;\n    function void pre_randomize(); super.«pre_use:pre_randomize»(); endfunction\n    function void post_randomize(); super.«post_use:post_randomize»(); endfunction\n  endclass\nendpackage\nmodule top;\n  p::Child h = new;\n  int «seed:seed»;\n  initial begin\n    h.«srandom:srandom»(«seed_use:seed»);\n    void'(h.«randomize:randomize»(«null_arg:null») with { «member:value» > 0; });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pre_use",
+        "definition": [
+          "pre"
+        ]
+      },
+      {
+        "at": "post_use",
+        "definition": [
+          "post"
+        ]
+      },
+      {
+        "at": "seed_use",
+        "definition": [
+          "seed"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "srandom",
+        "hover": [
+          "srandom",
+          "seed"
+        ]
+      },
+      {
+        "at": "seed_use",
+        "signatureContains": [
+          "srandom",
+          "seed"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "randomize",
+        "hover": [
+          "randomize",
+          "without randomizing any properties"
+        ],
+        "hoverAbsent": [
+          "caller's scope"
+        ]
+      },
+      {
+        "at": "null_arg",
+        "signatureContains": [
+          "randomize",
+          "null"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "without randomizing any properties"
+        ],
+        "expectedParameters": [
+          "null | variable_list"
+        ]
+      }
+    ],
+    "defects": [
+      "S063"
+    ]
+  },
+  {
+    "id": "constraint-randomize-null-and-callbacks-no-build",
+    "lrm": "18.6.2–18.6.3; 18.11.1; 18.13.3",
+    "files": {
+      "top.sv": "package p;\n  class Base;\n    rand int «value:value»;\n    function void «pre:pre_randomize»(); value = 1; endfunction\n    function void «post:post_randomize»(); value++; endfunction\n  endclass\n  class Child extends Base;\n    function void pre_randomize(); super.«pre_use:pre_randomize»(); endfunction\n    function void post_randomize(); super.«post_use:post_randomize»(); endfunction\n  endclass\nendpackage\nmodule top;\n  p::Child h = new;\n  int «seed:seed»;\n  initial begin\n    h.«srandom:srandom»(«seed_use:seed»);\n    void'(h.«randomize:randomize»(«null_arg:null») with { «member:value» > 0; });\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "pre_use",
+        "definition": [
+          "pre"
+        ]
+      },
+      {
+        "at": "post_use",
+        "definition": [
+          "post"
+        ]
+      },
+      {
+        "at": "seed_use",
+        "definition": [
+          "seed"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "srandom",
+        "hover": [
+          "srandom",
+          "seed"
+        ]
+      },
+      {
+        "at": "seed_use",
+        "signatureContains": [
+          "srandom",
+          "seed"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "randomize",
+        "hover": [
+          "randomize",
+          "without randomizing any properties"
+        ],
+        "hoverAbsent": [
+          "caller's scope"
+        ]
+      },
+      {
+        "at": "null_arg",
+        "signatureContains": [
+          "randomize",
+          "null"
+        ],
+        "activeParameter": 0,
+        "signatureDocContains": [
+          "without randomizing any properties"
+        ],
+        "expectedParameters": [
+          "null | variable_list"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S063"
+    ]
+  },
+  {
+    "id": "constraint-rng-optional-seed",
+    "lrm": "18.13; 18.15",
+    "files": {
+      "top.sv": "module top;\n  int «seed:seed»;\n  int «low:low», «hi:high»;\n  int number;\n  initial begin\n    number = «function:$urandom»(«seed_use:seed»);\n    number = «bounded:$urandom_range»(«upper:high», «lower:low»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "seed_use",
+        "definition": [
+          "seed"
+        ]
+      },
+      {
+        "at": "upper",
+        "definition": [
+          "hi"
+        ]
+      },
+      {
+        "at": "lower",
+        "definition": [
+          "low"
+        ]
+      },
+      {
+        "at": "seed_use",
+        "signatureContains": [
+          "$urandom",
+          "seed"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "int seed"
+        ]
+      },
+      {
+        "at": "lower",
+        "signatureContains": [
+          "$urandom_range",
+          "maxval",
+          "minval"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "defects": [
+      "S064"
+    ]
+  },
+  {
+    "id": "negative-std-scope-rand-arg-qualified",
+    "lrm": "18.12,G.5",
+    "files": {
+      "top.sv": "package p; int value; endpackage\nmodule host;\ninitial void'(std::randomize(«bad:p::value»));\nendmodule\nmodule audit_recovery; int «decl:sentinel»; initial $display(«use:sentinel»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S065"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected variable name"
+      ]
+    },
+    "diagnosticAnchors": {
+      "bad": "expected variable name"
+    },
+    "cliErrors": [
+      "ExpectedVariableName"
+    ]
+  },
+  {
+    "id": "negative-std-scope-rand-hierarchical",
+    "lrm": "18.12,G.5",
+    "files": {
+      "top.sv": "module unit_a; int field; endmodule\nmodule host;\nunit_a u(); initial void'(std::randomize(u.field));\nendmodule\nmodule audit_recovery; int «decl:sentinel»; initial $display(«use:sentinel»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S065"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected variable name"
+      ]
+    }
+  },
+  {
+    "id": "compat-std-scope-rand-element",
+    "lrm": "18.12,G.5",
+    "files": {
+      "top.sv": "module host;\nint value[4]; initial void'(std::randomize(value[0]));\nendmodule\nmodule audit_recovery; int «decl:sentinel»; initial $display(«use:sentinel»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S065"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "randsequence-local-productions",
+    "lrm": "12,18.17",
+    "files": {
+      "top.sv": "module top(input bit flag, input int count);\n initial begin\n  randsequence(«entry:main»)\n   «decl:main»: if (flag) «conditional:atom»(3) else «alternative:atom»(4)\n         { $display(«result:atom»[1]); };\n   int «prod:atom»(int «formal:value»): { return «used:value»; };\n  endsequence\n  randsequence(again)\n   again: repeat(count) «repeated:atom»(5);\n   int «second_prod:atom»(int value): { return value + 1; };\n  endsequence\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "entry",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "conditional",
+        "definition": [
+          "prod"
+        ]
+      },
+      {
+        "at": "alternative",
+        "definition": [
+          "prod"
+        ]
+      },
+      {
+        "at": "result",
+        "definition": [
+          "prod"
+        ]
+      },
+      {
+        "at": "used",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "repeated",
+        "definition": [
+          "second_prod"
+        ]
+      },
+      {
+        "at": "prod",
+        "references": [
+          "conditional",
+          "alternative",
+          "result"
+        ]
+      },
+      {
+        "at": "result",
+        "newName": "next_atom",
+        "edits": [
+          "prod",
+          "conditional",
+          "alternative",
+          "result"
+        ],
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S066"
+    ],
+    "outlineDeclarations": [
+      "decl",
+      "prod",
+      "second_prod"
+    ],
+    "outlineParents": {
+      "decl": "randsequence",
+      "prod": "randsequence",
+      "second_prod": "randsequence"
+    }
+  },
+  {
+    "id": "randsequence-case-return-and-weight",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "root",
+      "pick",
+      "emit",
+      "coll"
+    ],
+    "queries": [
+      {
+        "at": "start",
+        "definition": [
+          "root"
+        ]
+      },
+      {
+        "at": "use_pick",
+        "definition": [
+          "pick"
+        ]
+      },
+      {
+        "at": "use_emit",
+        "definition": [
+          "emit"
+        ]
+      },
+      {
+        "at": "sel_use",
+        "definition": [
+          "sel"
+        ]
+      },
+      {
+        "at": "choice_use",
+        "definition": [
+          "choice"
+        ]
+      },
+      {
+        "at": "case_item",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "fallback",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "record",
+        "definition": [
+          "result"
+        ]
+      },
+      {
+        "at": "return_case",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "hits_use",
+        "definition": [
+          "hits"
+        ]
+      },
+      {
+        "at": "repeat_item",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "return_repeat",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "formal_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "wt",
+        "definition": [
+          "weight"
+        ]
+      },
+      {
+        "at": "wt_after",
+        "definition": [
+          "weight"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "collect",
+          "count"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "case_item",
+        "hover": [
+          "collect",
+          "int"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "outside"
+        ]
+      }
+    ],
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "randsequence-case-return-and-weight-no-build",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "root",
+      "pick",
+      "emit",
+      "coll"
+    ],
+    "queries": [
+      {
+        "at": "start",
+        "definition": [
+          "root"
+        ]
+      },
+      {
+        "at": "use_pick",
+        "definition": [
+          "pick"
+        ]
+      },
+      {
+        "at": "use_emit",
+        "definition": [
+          "emit"
+        ]
+      },
+      {
+        "at": "sel_use",
+        "definition": [
+          "sel"
+        ]
+      },
+      {
+        "at": "choice_use",
+        "definition": [
+          "choice"
+        ]
+      },
+      {
+        "at": "case_item",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "fallback",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "record",
+        "definition": [
+          "result"
+        ]
+      },
+      {
+        "at": "return_case",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "hits_use",
+        "definition": [
+          "hits"
+        ]
+      },
+      {
+        "at": "repeat_item",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "return_repeat",
+        "definition": [
+          "coll"
+        ]
+      },
+      {
+        "at": "formal_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "wt",
+        "definition": [
+          "weight"
+        ]
+      },
+      {
+        "at": "wt_after",
+        "definition": [
+          "weight"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "collect",
+          "count"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "case_item",
+        "hover": [
+          "collect",
+          "int"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "outside"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "rand-join-and-aborting-production",
+    "lrm": "18.17.5; 18.17.6",
+    "files": {
+      "top.sv": "module top;\n  localparam real «bias:BIAS» = 0.4;\n  int «data:data»;\n  initial randsequence()\n    «start:TOP» : rand join («use:BIAS») «a:LEFT» «b:RIGHT»;\n    «left:LEFT» : { «writer:data» = 1; if (data != 0) break; };\n    «right:RIGHT» : { if («reader:data» > 0) return; data = 2; };\n  endsequence\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "bias"
+        ]
+      },
+      {
+        "at": "a",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "b",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "writer",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "reader",
+        "definition": [
+          "data"
+        ]
+      }
+    ],
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "rand-join-and-aborting-production-no-build",
+    "lrm": "18.17.5; 18.17.6",
+    "files": {
+      "top.sv": "module top;\n  localparam real «bias:BIAS» = 0.4;\n  int «data:data»;\n  initial randsequence()\n    «start:TOP» : rand join («use:BIAS») «a:LEFT» «b:RIGHT»;\n    «left:LEFT» : { «writer:data» = 1; if (data != 0) break; };\n    «right:RIGHT» : { if («reader:data» > 0) return; data = 2; };\n  endsequence\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "bias"
+        ]
+      },
+      {
+        "at": "a",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "b",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "writer",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "reader",
+        "definition": [
+          "data"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "randsequence-case-return-and-weight-coll",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "coll",
+        "newName": "capture",
+        "edits": {
+          "coll": "capture",
+          "case_item": "capture",
+          "fallback": "capture",
+          "repeat_item": "capture",
+          "return_case": "capture",
+          "return_repeat": "capture"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "randsequence-case-return-and-weight-formal",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "copies",
+        "edits": {
+          "formal": "copies",
+          "formal_use": "copies",
+          "named": "copies"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "randsequence-case-return-and-weight-outer",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "outer",
+        "newName": "unrelated",
+        "edits": {
+          "outer": "unrelated",
+          "outside": "unrelated"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "randsequence-case-return-and-weight-weight",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "weight",
+        "newName": "chance",
+        "edits": {
+          "weight": "chance",
+          "wt": "chance",
+          "wt_after": "chance"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "rand-join-and-aborting-production-left",
+    "lrm": "18.17.5; 18.17.6",
+    "files": {
+      "top.sv": "module top;\n  localparam real «bias:BIAS» = 0.4;\n  int «data:data»;\n  initial randsequence()\n    «start:TOP» : rand join («use:BIAS») «a:LEFT» «b:RIGHT»;\n    «left:LEFT» : { «writer:data» = 1; if (data != 0) break; };\n    «right:RIGHT» : { if («reader:data» > 0) return; data = 2; };\n  endsequence\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "left",
+        "newName": "FIRST",
+        "edits": {
+          "a": "FIRST",
+          "left": "FIRST"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S066"
+    ]
+  },
+  {
+    "id": "randomize-completion-indexed-receiver",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(objects[0].randomize(«arg:x») with { «body:x» > local::«local:x»; });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg",
+        "definition": [
+          "property"
+        ]
+      },
+      {
+        "at": "body",
+        "definition": [
+          "property"
+        ]
+      },
+      {
+        "at": "local",
+        "definition": [
+          "caller"
+        ]
+      }
+    ],
+    "cliErrors": []
+  },
+  {
+    "id": "randomize-completion-no-constraint",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize(«arg:x»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg",
+        "definition": [
+          "property"
+        ]
+      }
+    ],
+    "cliErrors": []
+  },
+  {
+    "id": "randomize-completion-incomplete-argument",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize(«arg:x», «space: ») with { x > local::x; });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg",
+        "definition": [
+          "property"
+        ]
+      },
+      {
+        "at": "space",
+        "completion": {
+          "x": 10,
+          "y": 10,
+          "values": 10,
+          "obj": null
+        }
+      }
+    ],
+    "cliErrors": [
+      "EmptyArgNotAllowed"
+    ]
+  },
+  {
+    "id": "randomize-completion-incomplete-local-qualifier",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize() with { «body:x» > local::«space: »; });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "body",
+        "definition": [
+          "property"
+        ]
+      },
+      {
+        "at": "space",
+        "completion": {
+          "x": 6,
+          "y": null,
+          "values": null,
+          "obj": 6,
+          "i": 6
+        }
+      }
+    ],
+    "cliErrors": [
+      "ExpectedIdentifier"
+    ]
+  },
+  {
+    "id": "randomize-completion-blank-arguments",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize(«space: ») with {});\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "space",
+        "completion": {
+          "x": 10,
+          "y": 10,
+          "values": 10,
+          "obj": null
+        }
+      }
+    ],
+    "cliErrors": []
+  },
+  {
+    "id": "randomize-completion-blank-name-list",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize() with («space: ») { x > 0; });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "space",
+        "completion": {
+          "x": 10,
+          "y": 10,
+          "values": 10,
+          "obj": null
+        }
+      }
+    ],
+    "cliErrors": []
+  },
+  {
+    "id": "randomize-completion-blank-body",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize() with { «space: » });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "space",
+        "completion": {
+          "x": 10,
+          "y": 10,
+          "values": 10,
+          "obj": 6,
+          "i": 6
+        }
+      }
+    ],
+    "cliErrors": []
+  },
+  {
+    "id": "randomize-completion-blank-restricted-body",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize() with (x) { «space: » });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "space",
+        "completion": {
+          "x": 10,
+          "y": null,
+          "values": null,
+          "obj": 6,
+          "i": 6
+        }
+      }
+    ],
+    "cliErrors": []
+  },
+  {
+    "id": "randomize-completion-foreach-local-shadow",
+    "lrm": "18.7",
+    "defects": [
+      "S055"
+    ],
+    "files": {
+      "top.sv": "class Base;\n  rand int y;\nendclass\nclass C extends Base;\n  rand int «property:x»;\n  rand int values[2];\nendclass\nmodule main;\n  C obj = new;\n  C objects[2];\n  int «caller:x»;\n  int «outer:i»;\n  initial void'(obj.randomize() with { foreach (values[«index:i»]) { values[«use:i»] > local::«local:i»; } });\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "local",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "use",
+        "completion": {
+          "x": 10,
+          "y": 10,
+          "values": 10,
+          "obj": 6,
+          "i": 10
+        }
+      },
+      {
+        "at": "local",
+        "completion": {
+          "x": 6,
+          "y": null,
+          "values": null,
+          "obj": 6,
+          "i": 6
+        }
+      }
+    ],
+    "cliErrors": []
+  },
+  {
+    "id": "compat-std-scope-rand-element-with-qualified-index",
+    "defects": [
+      "S065",
+      "S063"
+    ],
+    "lrm": "18.12,G.5",
+    "flags": [
+      "-Wnonstandard-randomize"
+    ],
+    "files": {
+      "top.sv": "package p; localparam int «decl:idx» = 0; endpackage\nmodule host;\n  int values[4]; initial void'(std::«scope:randomize»(«selection:values[p::idx]»));\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "diagnosticAnchors": {
+      "selection": {
+        "message": "non-standard",
+        "severity": 2
+      }
+    },
+    "queries": [
+      {
+        "at": "scope",
+        "hover": [
+          "caller's scope"
+        ],
+        "hoverAbsent": [
+          "without randomizing any properties"
+        ]
+      },
+      {
+        "at": "selection",
+        "signature": "function int std::randomize([variable_list])",
+        "expectedParameters": [
+          "variable_list"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "cliErrors": [],
+    "cliWarnings": {
+      "NonstandardScopeRandomize": 1
+    }
+  },
+  {
+    "id": "constraint-extern-nested-foreach-identities",
+    "lrm": "18.5.7.1",
+    "defects": [
+      "S057"
+    ],
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int rows[2];\n    rand int columns[2];\n    int «field:idx»;\n    extern constraint policy;\n  endclass\n  constraint Packet::policy {\n    foreach (rows[«row:idx»]) {\n      rows[«before:idx»] > 0;\n      foreach (columns[«column:idx»]) { columns[«within:idx»] >= 0; }\n      rows[«after:idx»] < 10;\n    }\n    «unshadowed:idx» == 0;\n  }\nendpackage\nmodule top;\n  p::Packet h = new;\nendmodule\n"
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "before",
+        "definition": [
+          "row"
+        ]
+      },
+      {
+        "at": "within",
+        "definition": [
+          "column"
+        ]
+      },
+      {
+        "at": "after",
+        "definition": [
+          "row"
+        ]
+      },
+      {
+        "at": "unshadowed",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "row",
+        "references": [
+          "before",
+          "after"
+        ]
+      },
+      {
+        "at": "column",
+        "references": [
+          "within"
+        ]
+      },
+      {
+        "at": "row",
+        "newName": "row_idx",
+        "edits": [
+          "row",
+          "before",
+          "after"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "within",
+        "newName": "column_idx",
+        "edits": [
+          "column",
+          "within"
+        ],
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "constraint-extern-nested-foreach-identities-no-build",
+    "lrm": "18.5.7.1",
+    "defects": [
+      "S057"
+    ],
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    rand int rows[2];\n    rand int columns[2];\n    int «field:idx»;\n    extern constraint policy;\n  endclass\n  constraint Packet::policy {\n    foreach (rows[«row:idx»]) {\n      rows[«before:idx»] > 0;\n      foreach (columns[«column:idx»]) { columns[«within:idx»] >= 0; }\n      rows[«after:idx»] < 10;\n    }\n    «unshadowed:idx» == 0;\n  }\nendpackage\nmodule top;\n  p::Packet h = new;\nendmodule\n"
+    },
+    "configureBuild": false,
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "before",
+        "definition": [
+          "row"
+        ]
+      },
+      {
+        "at": "within",
+        "definition": [
+          "column"
+        ]
+      },
+      {
+        "at": "after",
+        "definition": [
+          "row"
+        ]
+      },
+      {
+        "at": "unshadowed",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "row",
+        "references": [
+          "before",
+          "after"
+        ]
+      },
+      {
+        "at": "column",
+        "references": [
+          "within"
+        ]
+      },
+      {
+        "at": "row",
+        "newName": "row_idx",
+        "edits": [
+          "row",
+          "before",
+          "after"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "within",
+        "newName": "column_idx",
+        "edits": [
+          "column",
+          "within"
+        ],
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "constraint-override-family-in-closed-files",
+    "lrm": "18.5.2",
+    "defects": [
+      "S059"
+    ],
+    "files": {
+      "base.sv": "package foundation;\n  virtual class Base;\n    rand int sample_value;\n    pure constraint «base:limits»;\n  endclass\nendpackage\n",
+      "derived.sv": "package verify;\n  import foundation::*;\n  class Middle extends Base;\n    constraint :extends «middle:limits» { sample_value > 0; }\n  endclass\n  class Leaf extends Middle;\n    constraint :extends :final «leaf:limits» { sample_value < 30; }\n  endclass\n  class Side extends Middle;\n    constraint «sibling:limits» { sample_value > 1; }\n  endclass\n  class Other;\n    rand int value;\n    constraint «unrelated:limits» { value > 1; }\n  endclass\nendpackage\n",
+      "top.sv": "module top;\n  verify::Leaf leaf = new;\n  verify::Side side = new;\n  verify::Other unrelated = new;\n  initial begin\n    leaf.«use_leaf:limits».constraint_mode(0);\n    side.«use_sibling:limits».constraint_mode(0);\n    unrelated.«use_unrelated:limits».constraint_mode(0);\n  end\nendmodule\n"
+    },
+    "open": [
+      "base.sv"
+    ],
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "base",
+        "newName": "policy",
+        "edits": [
+          "base",
+          "middle",
+          "leaf",
+          "sibling",
+          "use_leaf",
+          "use_sibling"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "base",
+        "newName": "sample_value",
+        "edits": []
+      }
+    ]
+  }
+]

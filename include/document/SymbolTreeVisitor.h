@@ -57,15 +57,41 @@ public:
     void handle(const slang::syntax::HierarchicalInstanceSyntax& node);
 
     void handle(const slang::syntax::ProceduralBlockSyntax& node);
+    void handle(const slang::syntax::StatementSyntax& node);
+    void handle(const slang::syntax::BlockStatementSyntax& node);
     void handle(const slang::syntax::ConditionalStatementSyntax& node);
     void handle(const slang::syntax::ElseClauseSyntax& node);
     void handle(const slang::syntax::ForLoopStatementSyntax& node);
     void handle(const slang::syntax::CaseStatementSyntax& node);
+    void handle(const slang::syntax::RandSequenceStatementSyntax& node);
 
     // FunctionDeclarationSyntax captures:
     //   - function
     //   - task
     void handle(const slang::syntax::FunctionDeclarationSyntax& node);
+    void handle(const slang::syntax::DPIImportSyntax& node);
+    void handle(const slang::syntax::DPIExportSyntax& node);
+
+    void handle(const slang::syntax::CheckerDeclarationSyntax& node);
+    void handle(const slang::syntax::ClockingDeclarationSyntax& node);
+    void handle(const slang::syntax::ClockingItemSyntax& node);
+    void handle(const slang::syntax::PropertyDeclarationSyntax& node);
+    void handle(const slang::syntax::SequenceDeclarationSyntax& node);
+    void handle(const slang::syntax::LetDeclarationSyntax& node);
+    void handle(const slang::syntax::ImmediateAssertionStatementSyntax& node);
+    void handle(const slang::syntax::ConcurrentAssertionStatementSyntax& node);
+    void handle(const slang::syntax::CovergroupDeclarationSyntax& node);
+    void handle(const slang::syntax::CoverpointSyntax& node);
+    void handle(const slang::syntax::CoverageBinsSyntax& node);
+    void handle(const slang::syntax::BinsSelectionSyntax& node);
+    void handle(const slang::syntax::ConstraintDeclarationSyntax& node);
+    void handle(const slang::syntax::ConstraintPrototypeSyntax& node);
+    void handle(const slang::syntax::ProductionSyntax& node);
+    void handle(const slang::syntax::UdpDeclarationSyntax& node);
+    void handle(const slang::syntax::ExternUdpDeclSyntax& node);
+    void handle(const slang::syntax::ModportDeclarationSyntax& node);
+    void handle(const slang::syntax::SpecparamDeclarationSyntax& node);
+    void handle(const slang::syntax::ConfigDeclarationSyntax& node);
 
     void handle(const slang::syntax::NetDeclarationSyntax& node);
     void handle(const slang::syntax::LocalVariableDeclarationSyntax& node);
@@ -89,8 +115,15 @@ private:
     void handleModule(const auto& node);
     void handleTypedef(const auto& node, lsp::SymbolKind kind);
     void handleDeclList(const auto& node, lsp::SymbolKind kind);
-    void handleStatement(const slang::syntax::SyntaxNode& node,
+    void handleStatement(const slang::syntax::StatementSyntax& node,
                          const slang::parsing::Token& keyword);
+    void handleNamed(const slang::syntax::SyntaxNode& node, const slang::parsing::Token& name,
+                     lsp::SymbolKind kind, std::optional<std::string> detail = std::nullopt);
+    void handleNamedItems(const slang::syntax::SyntaxNode& declaration, const auto& items,
+                          lsp::SymbolKind kind);
+    void handleSubroutine(const slang::syntax::SyntaxNode& node,
+                           const slang::syntax::FunctionPrototypeSyntax& prototype,
+                           std::optional<std::string> detail = std::nullopt);
     void handleRecursive(const slang::syntax::SyntaxNode& node, lsp::DocumentSymbol& symbol);
 
     const slang::SourceManager& m_sourceManager;

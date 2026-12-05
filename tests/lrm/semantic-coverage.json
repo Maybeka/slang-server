@@ -1,0 +1,1940 @@
+[
+  {
+    "id": "coverage-group-methods-and-formals-rename-from-bound",
+    "lrm": "19.3,19.8",
+    "files": {
+      "top.sv": "module top;\n covergroup «group:counter_group»(int «bound:limit»)\n   with function sample(int «formal:amount», bit «enabled:active»);\n  cp: coverpoint «use_amount:amount» iff («use_active:active») {\n   bins low[]={[0:«use_limit:limit»]};\n  }\n  second: coverpoint active;\n  x: cross cp, second;\n endgroup\n int covered,total;\n real r;\n counter_group h = «new:new»(.«named_limit:limit»(«ctor_arg:3»));\n initial begin\n  h.«sample:sample»(.«amount:amount»(«amount_value:2»), .«sample_active:active»(1'b1));\n  h.«name:set_inst_name»(«name_arg:\"example\"»);\n  h.«start:start»();\n  h.«stop:stop»();\n  r=h.«per:get_inst_coverage»(«covered_arg:covered»,total);\n  r=counter_group::«scope_cov:get_coverage»(«static_arg:covered»,total);\n  r=h.«member_cov:get_coverage»();\n  $display(r);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "bound",
+        "newName": "max_limit",
+        "edits": {
+          "bound": "max_limit",
+          "use_limit": "max_limit",
+          "named_limit": "max_limit"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S068"
+    ]
+  },
+  {
+    "id": "coverage-group-methods-and-formals-rename-from-named_limit",
+    "lrm": "19.3,19.8",
+    "files": {
+      "top.sv": "module top;\n covergroup «group:counter_group»(int «bound:limit»)\n   with function sample(int «formal:amount», bit «enabled:active»);\n  cp: coverpoint «use_amount:amount» iff («use_active:active») {\n   bins low[]={[0:«use_limit:limit»]};\n  }\n  second: coverpoint active;\n  x: cross cp, second;\n endgroup\n int covered,total;\n real r;\n counter_group h = «new:new»(.«named_limit:limit»(«ctor_arg:3»));\n initial begin\n  h.«sample:sample»(.«amount:amount»(«amount_value:2»), .«sample_active:active»(1'b1));\n  h.«name:set_inst_name»(«name_arg:\"example\"»);\n  h.«start:start»();\n  h.«stop:stop»();\n  r=h.«per:get_inst_coverage»(«covered_arg:covered»,total);\n  r=counter_group::«scope_cov:get_coverage»(«static_arg:covered»,total);\n  r=h.«member_cov:get_coverage»();\n  $display(r);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "named_limit",
+        "newName": "max_limit",
+        "edits": {
+          "bound": "max_limit",
+          "use_limit": "max_limit",
+          "named_limit": "max_limit"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S068"
+    ]
+  },
+  {
+    "id": "coverage-group-methods-and-formals-rename-from-formal",
+    "lrm": "19.3,19.8",
+    "files": {
+      "top.sv": "module top;\n covergroup «group:counter_group»(int «bound:limit»)\n   with function sample(int «formal:amount», bit «enabled:active»);\n  cp: coverpoint «use_amount:amount» iff («use_active:active») {\n   bins low[]={[0:«use_limit:limit»]};\n  }\n  second: coverpoint active;\n  x: cross cp, second;\n endgroup\n int covered,total;\n real r;\n counter_group h = «new:new»(.«named_limit:limit»(«ctor_arg:3»));\n initial begin\n  h.«sample:sample»(.«amount:amount»(«amount_value:2»), .«sample_active:active»(1'b1));\n  h.«name:set_inst_name»(«name_arg:\"example\"»);\n  h.«start:start»();\n  h.«stop:stop»();\n  r=h.«per:get_inst_coverage»(«covered_arg:covered»,total);\n  r=counter_group::«scope_cov:get_coverage»(«static_arg:covered»,total);\n  r=h.«member_cov:get_coverage»();\n  $display(r);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "sample_amount",
+        "edits": {
+          "formal": "sample_amount",
+          "use_amount": "sample_amount",
+          "amount": "sample_amount"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S068"
+    ]
+  },
+  {
+    "id": "coverage-group-methods-and-formals-rename-from-amount",
+    "lrm": "19.3,19.8",
+    "files": {
+      "top.sv": "module top;\n covergroup «group:counter_group»(int «bound:limit»)\n   with function sample(int «formal:amount», bit «enabled:active»);\n  cp: coverpoint «use_amount:amount» iff («use_active:active») {\n   bins low[]={[0:«use_limit:limit»]};\n  }\n  second: coverpoint active;\n  x: cross cp, second;\n endgroup\n int covered,total;\n real r;\n counter_group h = «new:new»(.«named_limit:limit»(«ctor_arg:3»));\n initial begin\n  h.«sample:sample»(.«amount:amount»(«amount_value:2»), .«sample_active:active»(1'b1));\n  h.«name:set_inst_name»(«name_arg:\"example\"»);\n  h.«start:start»();\n  h.«stop:stop»();\n  r=h.«per:get_inst_coverage»(«covered_arg:covered»,total);\n  r=counter_group::«scope_cov:get_coverage»(«static_arg:covered»,total);\n  r=h.«member_cov:get_coverage»();\n  $display(r);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "amount",
+        "newName": "sample_amount",
+        "edits": {
+          "formal": "sample_amount",
+          "use_amount": "sample_amount",
+          "amount": "sample_amount"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S068"
+    ]
+  },
+  {
+    "id": "coverage-derived-name-and-sample",
+    "lrm": "19.4",
+    "files": {
+      "top.sv": "class «base:base_class»;\n  bit «state:state»;\n  covergroup «cg:tracker» with function sample(bit «sample_arg:read_value»);\n    «base_cp:sampled_cp»: coverpoint «read:read_value»;\n    «base_state_cp:state_cp»: coverpoint state;\n  endgroup\n  function new(); «new:tracker» = new; endfunction\nendclass\nclass «derived:child_class» extends «extends:base_class»;\n  bit «control:control»;\n  covergroup extends «base_cg:tracker»;\n    «newcp:ctrl_cp»: coverpoint «read_ctrl:control»;\n    «cross:both»: cross «inherited:sampled_cp», «local:ctrl_cp»;\n  endgroup : «end_cg:tracker»\n  function new(); «new_inherited:tracker» = new; endfunction\nendclass\nmodule top;\n  child_class «obj:h» = new;\n  initial «use:h».«group_access:tracker».sample(.«label:read_value»(1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "sample_arg"
+        ]
+      },
+      {
+        "at": "new",
+        "definition": [
+          "cg"
+        ]
+      },
+      {
+        "at": "extends",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "base_cg",
+        "definition": [
+          "cg"
+        ]
+      },
+      {
+        "at": "read_ctrl",
+        "definition": [
+          "control"
+        ]
+      },
+      {
+        "at": "inherited",
+        "definition": [
+          "base_cp"
+        ]
+      },
+      {
+        "at": "local",
+        "definition": [
+          "newcp"
+        ]
+      },
+      {
+        "at": "end_cg",
+        "definition": [
+          "base_cg"
+        ]
+      },
+      {
+        "at": "new_inherited",
+        "definition": [
+          "base_cg"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "obj"
+        ]
+      },
+      {
+        "at": "group_access",
+        "definition": [
+          "base_cg"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "sample_arg"
+        ]
+      }
+    ],
+    "defects": [
+      "S069"
+    ]
+  },
+  {
+    "id": "coverage-derived-name-and-sample-no-build",
+    "lrm": "19.4",
+    "files": {
+      "top.sv": "class «base:base_class»;\n  bit «state:state»;\n  covergroup «cg:tracker» with function sample(bit «sample_arg:read_value»);\n    «base_cp:sampled_cp»: coverpoint «read:read_value»;\n    «base_state_cp:state_cp»: coverpoint state;\n  endgroup\n  function new(); «new:tracker» = new; endfunction\nendclass\nclass «derived:child_class» extends «extends:base_class»;\n  bit «control:control»;\n  covergroup extends «base_cg:tracker»;\n    «newcp:ctrl_cp»: coverpoint «read_ctrl:control»;\n    «cross:both»: cross «inherited:sampled_cp», «local:ctrl_cp»;\n  endgroup : «end_cg:tracker»\n  function new(); «new_inherited:tracker» = new; endfunction\nendclass\nmodule top;\n  child_class «obj:h» = new;\n  initial «use:h».«group_access:tracker».sample(.«label:read_value»(1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "sample_arg"
+        ]
+      },
+      {
+        "at": "new",
+        "definition": [
+          "cg"
+        ]
+      },
+      {
+        "at": "extends",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "base_cg",
+        "definition": [
+          "cg"
+        ]
+      },
+      {
+        "at": "read_ctrl",
+        "definition": [
+          "control"
+        ]
+      },
+      {
+        "at": "inherited",
+        "definition": [
+          "base_cp"
+        ]
+      },
+      {
+        "at": "local",
+        "definition": [
+          "newcp"
+        ]
+      },
+      {
+        "at": "end_cg",
+        "definition": [
+          "base_cg"
+        ]
+      },
+      {
+        "at": "new_inherited",
+        "definition": [
+          "base_cg"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "obj"
+        ]
+      },
+      {
+        "at": "group_access",
+        "definition": [
+          "base_cg"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "sample_arg"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S069"
+    ]
+  },
+  {
+    "id": "coverage-derived-name-and-sample-2017",
+    "lrm": "19.4",
+    "files": {
+      "top.sv": "class «base:base_class»;\n  bit «state:state»;\n  covergroup «cg:tracker» with function sample(bit «sample_arg:read_value»);\n    «base_cp:sampled_cp»: coverpoint «read:read_value»;\n    «base_state_cp:state_cp»: coverpoint state;\n  endgroup\n  function new(); «new:tracker» = new; endfunction\nendclass\nclass «derived:child_class» extends «extends:base_class»;\n  bit «control:control»;\n  covergroup extends «base_cg:tracker»;\n    «newcp:ctrl_cp»: coverpoint «read_ctrl:control»;\n    «cross:both»: cross «inherited:sampled_cp», «local:ctrl_cp»;\n  endgroup : «end_cg:tracker»\n  function new(); «new_inherited:tracker» = new; endfunction\nendclass\nmodule top;\n  child_class «obj:h» = new;\n  initial «use:h».«group_access:tracker».sample(.«label:read_value»(1));\nendmodule\n"
+    },
+    "queries": [],
+    "standard": "1800-2017",
+    "defects": [
+      "S069"
+    ],
+    "errors": {
+      "top.sv": [
+        "language feature is not supported in version 1800-2017; use the --std option to select a supported language version"
+      ]
+    }
+  },
+  {
+    "id": "coverage-derived-missing-base",
+    "lrm": "19.4",
+    "files": {
+      "top.sv": "class Base; endclass\nclass Child extends Base; covergroup extends missing; endgroup endclass\nmodule top; endmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S069"
+    ],
+    "errors": {
+      "top.sv": [
+        "'missing' is not a covergroup in 'Base'"
+      ]
+    }
+  },
+  {
+    "id": "coverage-derived-name-and-sample-sample_arg",
+    "lrm": "19.4",
+    "files": {
+      "top.sv": "class «base:base_class»;\n  bit «state:state»;\n  covergroup «cg:tracker» with function sample(bit «sample_arg:read_value»);\n    «base_cp:sampled_cp»: coverpoint «read:read_value»;\n    «base_state_cp:state_cp»: coverpoint state;\n  endgroup\n  function new(); «new:tracker» = new; endfunction\nendclass\nclass «derived:child_class» extends «extends:base_class»;\n  bit «control:control»;\n  covergroup extends «base_cg:tracker»;\n    «newcp:ctrl_cp»: coverpoint «read_ctrl:control»;\n    «cross:both»: cross «inherited:sampled_cp», «local:ctrl_cp»;\n  endgroup : «end_cg:tracker»\n  function new(); «new_inherited:tracker» = new; endfunction\nendclass\nmodule top;\n  child_class «obj:h» = new;\n  initial «use:h».«group_access:tracker».sample(.«label:read_value»(1));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "sample_arg",
+        "newName": "sampled_data",
+        "edits": {
+          "sample_arg": "sampled_data",
+          "read": "sampled_data",
+          "label": "sampled_data"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S069"
+    ]
+  },
+  {
+    "id": "coverage-derived-name-and-sample-group_access",
+    "lrm": "19.4",
+    "files": {
+      "top.sv": "class «base:base_class»;\n  bit «state:state»;\n  covergroup «cg:tracker» with function sample(bit «sample_arg:read_value»);\n    «base_cp:sampled_cp»: coverpoint «read:read_value»;\n    «base_state_cp:state_cp»: coverpoint state;\n  endgroup\n  function new(); «new:tracker» = new; endfunction\nendclass\nclass «derived:child_class» extends «extends:base_class»;\n  bit «control:control»;\n  covergroup extends «base_cg:tracker»;\n    «newcp:ctrl_cp»: coverpoint «read_ctrl:control»;\n    «cross:both»: cross «inherited:sampled_cp», «local:ctrl_cp»;\n  endgroup : «end_cg:tracker»\n  function new(); «new_inherited:tracker» = new; endfunction\nendclass\nmodule top;\n  child_class «obj:h» = new;\n  initial «use:h».«group_access:tracker».sample(.«label:read_value»(1));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "group_access",
+        "newName": "coverage_group",
+        "edits": {
+          "cg": "coverage_group",
+          "new": "coverage_group",
+          "base_cg": "coverage_group",
+          "end_cg": "coverage_group",
+          "new_inherited": "coverage_group",
+          "group_access": "coverage_group"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S069"
+    ]
+  },
+  {
+    "id": "coverage-derived-name-and-sample-cg",
+    "lrm": "19.4",
+    "files": {
+      "top.sv": "class «base:base_class»;\n  bit «state:state»;\n  covergroup «cg:tracker» with function sample(bit «sample_arg:read_value»);\n    «base_cp:sampled_cp»: coverpoint «read:read_value»;\n    «base_state_cp:state_cp»: coverpoint state;\n  endgroup\n  function new(); «new:tracker» = new; endfunction\nendclass\nclass «derived:child_class» extends «extends:base_class»;\n  bit «control:control»;\n  covergroup extends «base_cg:tracker»;\n    «newcp:ctrl_cp»: coverpoint «read_ctrl:control»;\n    «cross:both»: cross «inherited:sampled_cp», «local:ctrl_cp»;\n  endgroup : «end_cg:tracker»\n  function new(); «new_inherited:tracker» = new; endfunction\nendclass\nmodule top;\n  child_class «obj:h» = new;\n  initial «use:h».«group_access:tracker».sample(.«label:read_value»(1));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "cg",
+        "newName": "coverage_group",
+        "edits": {
+          "cg": "coverage_group",
+          "new": "coverage_group",
+          "base_cg": "coverage_group",
+          "end_cg": "coverage_group",
+          "new_inherited": "coverage_group",
+          "group_access": "coverage_group"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S069"
+    ]
+  },
+  {
+    "id": "coverage-implicit-cross-identities",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit [3:0] «left:a», «right:b»;\n  covergroup cg;\n    «mix:pair_mix»: cross «cross1:a», «cross2:b» {\n      bins one = binsof(«picked:a») intersect {[2:3]};\n      bins two = «cross_self:pair_mix» with («filter_a:a» == «filter_b:b»);\n    }\n  endgroup\n  cg h = new;\n  initial «outside:a» = b;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cross1",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "cross2",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "picked",
+        "definition": [
+          "cross1"
+        ]
+      },
+      {
+        "at": "cross_self",
+        "definition": [
+          "mix"
+        ]
+      },
+      {
+        "at": "filter_a",
+        "definition": [
+          "cross1"
+        ]
+      },
+      {
+        "at": "filter_b",
+        "definition": [
+          "cross2"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "left",
+        "references": [
+          "cross1",
+          "picked",
+          "filter_a",
+          "outside"
+        ]
+      }
+    ],
+    "defects": [
+      "S070"
+    ]
+  },
+  {
+    "id": "coverage-implicit-cross-identities-no-build",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit [3:0] «left:a», «right:b»;\n  covergroup cg;\n    «mix:pair_mix»: cross «cross1:a», «cross2:b» {\n      bins one = binsof(«picked:a») intersect {[2:3]};\n      bins two = «cross_self:pair_mix» with («filter_a:a» == «filter_b:b»);\n    }\n  endgroup\n  cg h = new;\n  initial «outside:a» = b;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cross1",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "cross2",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "picked",
+        "definition": [
+          "cross1"
+        ]
+      },
+      {
+        "at": "cross_self",
+        "definition": [
+          "mix"
+        ]
+      },
+      {
+        "at": "filter_a",
+        "definition": [
+          "cross1"
+        ]
+      },
+      {
+        "at": "filter_b",
+        "definition": [
+          "cross2"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "left",
+        "references": [
+          "cross1",
+          "picked",
+          "filter_a",
+          "outside"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S070"
+    ]
+  },
+  {
+    "id": "coverage-implicit-cross-rename-preserves-qualified-control",
+    "lrm": "19.5; 19.6",
+    "files": {
+      "top.sv": "package limits;\n  localparam int «limit:observed» = 4;\nendpackage\nmodule top(input bit clk);\n  bit [3:0] «signal:observed», other;\n  covergroup sampling @(posedge clk);\n    both: cross «operand:observed», other {\n      bins narrow = binsof(«selected:observed») with («filter:observed» < limits::«qualified:observed»);\n    }\n  endgroup\n  sampling sg = new;\n  initial $display(«outside:observed»);\nendmodule\n"
+    },
+    "queries": [
+      {"at": "selected", "definition": ["operand"]},
+      {"at": "qualified", "definition": ["limit"]},
+      {"at": "filter", "references": ["operand", "selected", "filter", "outside"]},
+      {"at": "selected", "newName": "sampled", "compileRename": true,
+       "edits": {"signal": "sampled", "operand": "sampled", "selected": "sampled",
+                 "filter": "sampled", "outside": "sampled"}}
+    ],
+    "defects": ["S070"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "coverage-explicit-cross-identities",
+    "lrm": "19.5; 19.6",
+    "files": {
+      "top.sv": "module top(input bit clk, enable);\n  bit [3:0] «data1:left», «data2:right»;\n  localparam int «limit:LIMIT» = 14;\n  covergroup «group:sampling» @(posedge clk);\n    «p1:left_cp»: coverpoint «read1:left»;\n    «p2:right_cp»: coverpoint «read2:right» {\n      bins «low:lower» = {[0:7]};\n      bins «hi:upper» = {[8:15]};\n    }\n    «cross:both»: cross «cross1:left_cp», «cross2:right_cp» iff (enable) {\n      bins «bin1:chosen» = binsof(«select:right_cp».«bin_use:lower») with («filter:left_cp» < «cmp:LIMIT»);\n      bins «bin2:rest» = «self:both» with («filter2:right_cp» > «cmp2:LIMIT»);\n    }\n  endgroup : «end:sampling»\n  sampling «handle:sg» = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read1",
+        "definition": [
+          "data1"
+        ]
+      },
+      {
+        "at": "read2",
+        "definition": [
+          "data2"
+        ]
+      },
+      {
+        "at": "cross1",
+        "definition": [
+          "p1"
+        ]
+      },
+      {
+        "at": "cross2",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "select",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "bin_use",
+        "definition": [
+          "low"
+        ]
+      },
+      {
+        "at": "filter",
+        "definition": [
+          "p1"
+        ]
+      },
+      {
+        "at": "cmp",
+        "definition": [
+          "limit"
+        ]
+      },
+      {
+        "at": "self",
+        "definition": [
+          "cross"
+        ]
+      },
+      {
+        "at": "filter2",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "cmp2",
+        "definition": [
+          "limit"
+        ]
+      },
+      {
+        "at": "end",
+        "definition": [
+          "group"
+        ]
+      },
+      {
+        "at": "p1",
+        "references": [
+          "cross1",
+          "filter"
+        ]
+      },
+      {
+        "at": "p2",
+        "references": [
+          "cross2",
+          "select",
+          "filter2"
+        ]
+      },
+      {
+        "at": "cross",
+        "references": [
+          "self"
+        ]
+      }
+    ],
+    "defects": [
+      "S070"
+    ]
+  },
+  {
+    "id": "coverage-explicit-cross-identities-no-build",
+    "lrm": "19.5; 19.6",
+    "files": {
+      "top.sv": "module top(input bit clk, enable);\n  bit [3:0] «data1:left», «data2:right»;\n  localparam int «limit:LIMIT» = 14;\n  covergroup «group:sampling» @(posedge clk);\n    «p1:left_cp»: coverpoint «read1:left»;\n    «p2:right_cp»: coverpoint «read2:right» {\n      bins «low:lower» = {[0:7]};\n      bins «hi:upper» = {[8:15]};\n    }\n    «cross:both»: cross «cross1:left_cp», «cross2:right_cp» iff (enable) {\n      bins «bin1:chosen» = binsof(«select:right_cp».«bin_use:lower») with («filter:left_cp» < «cmp:LIMIT»);\n      bins «bin2:rest» = «self:both» with («filter2:right_cp» > «cmp2:LIMIT»);\n    }\n  endgroup : «end:sampling»\n  sampling «handle:sg» = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read1",
+        "definition": [
+          "data1"
+        ]
+      },
+      {
+        "at": "read2",
+        "definition": [
+          "data2"
+        ]
+      },
+      {
+        "at": "cross1",
+        "definition": [
+          "p1"
+        ]
+      },
+      {
+        "at": "cross2",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "select",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "bin_use",
+        "definition": [
+          "low"
+        ]
+      },
+      {
+        "at": "filter",
+        "definition": [
+          "p1"
+        ]
+      },
+      {
+        "at": "cmp",
+        "definition": [
+          "limit"
+        ]
+      },
+      {
+        "at": "self",
+        "definition": [
+          "cross"
+        ]
+      },
+      {
+        "at": "filter2",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "cmp2",
+        "definition": [
+          "limit"
+        ]
+      },
+      {
+        "at": "end",
+        "definition": [
+          "group"
+        ]
+      },
+      {
+        "at": "p1",
+        "references": [
+          "cross1",
+          "filter"
+        ]
+      },
+      {
+        "at": "p2",
+        "references": [
+          "cross2",
+          "select",
+          "filter2"
+        ]
+      },
+      {
+        "at": "cross",
+        "references": [
+          "self"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S070"
+    ]
+  },
+  {
+    "id": "coverage-implicit-cross-identities-left",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit [3:0] «left:a», «right:b»;\n  covergroup cg;\n    «mix:pair_mix»: cross «cross1:a», «cross2:b» {\n      bins one = binsof(«picked:a») intersect {[2:3]};\n      bins two = «cross_self:pair_mix» with («filter_a:a» == «filter_b:b»);\n    }\n  endgroup\n  cg h = new;\n  initial «outside:a» = b;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "left",
+        "newName": "lhs",
+        "edits": {
+          "left": "lhs",
+          "cross1": "lhs",
+          "picked": "lhs",
+          "filter_a": "lhs",
+          "outside": "lhs"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S070"
+    ]
+  },
+  {
+    "id": "coverage-explicit-cross-identities-p1",
+    "lrm": "19.5; 19.6",
+    "files": {
+      "top.sv": "module top(input bit clk, enable);\n  bit [3:0] «data1:left», «data2:right»;\n  localparam int «limit:LIMIT» = 14;\n  covergroup «group:sampling» @(posedge clk);\n    «p1:left_cp»: coverpoint «read1:left»;\n    «p2:right_cp»: coverpoint «read2:right» {\n      bins «low:lower» = {[0:7]};\n      bins «hi:upper» = {[8:15]};\n    }\n    «cross:both»: cross «cross1:left_cp», «cross2:right_cp» iff (enable) {\n      bins «bin1:chosen» = binsof(«select:right_cp».«bin_use:lower») with («filter:left_cp» < «cmp:LIMIT»);\n      bins «bin2:rest» = «self:both» with («filter2:right_cp» > «cmp2:LIMIT»);\n    }\n  endgroup : «end:sampling»\n  sampling «handle:sg» = new;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "p1",
+        "newName": "lhs_cp",
+        "edits": {
+          "p1": "lhs_cp",
+          "cross1": "lhs_cp",
+          "filter": "lhs_cp"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S070"
+    ]
+  },
+  {
+    "id": "coverage-cross-of-crosses",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit a,b,c;\n  covergroup cg;\n    ap: coverpoint a;\n    «inner:inner_cross»: cross ap,b;\n    outer_cross: cross c, «wrong:inner_cross»;\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "wrong",
+        "definition": []
+      }
+    ],
+    "defects": [
+      "S071"
+    ],
+    "errors": {
+      "top.sv": [
+        "cross target 'inner_cross' is already a cross; expected a variable or coverpoint"
+      ]
+    },
+    "diagnosticAnchors": {
+      "wrong": "cross target 'inner_cross' is already a cross; expected a variable or coverpoint"
+    },
+    "cliErrors": [
+      "CrossInCoverCross"
+    ]
+  },
+  {
+    "id": "coverage-cross-of-points-control",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit a,b,c;\n  covergroup cg;\n    ap: coverpoint a;\n    «inner:inner_cross»: cross ap,b;\n    outer_cross: cross c, «wrong:ap»;\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S071"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-cross-illegal-bin-target",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top(input bit clk, enable);\n  bit [3:0] «data1:left», «data2:right»;\n  localparam int «limit:LIMIT» = 14;\n  covergroup «group:sampling» @(posedge clk);\n    «p1:left_cp»: coverpoint «read1:left»;\n    «p2:right_cp»: coverpoint «read2:right» {\n      bins «low:lower» = {[0:7]};\n      bins «hi:upper» = {[8:15]};\n    }\n    «cross:both»: cross «cross1:left_cp», «cross2:right_cp» iff (enable) {\n      bins «bin1:chosen» = binsof(«select:both») with («filter:left_cp» < «cmp:LIMIT»);\n      bins «bin2:rest» = «self:both» with («filter2:right_cp» > «cmp2:LIMIT»);\n    }\n  endgroup : «end:sampling»\n  sampling «handle:sg» = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S071"
+    ],
+    "errors": {
+      "top.sv": [
+        "binsof target 'both' is a cross coverpoint; only regular coverpoints and coverpoint bins are valid"
+      ]
+    }
+  },
+  {
+    "id": "coverage-transition-nonconst-repeat",
+    "lrm": "19.5",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  localparam int «begin_state:START» = 0;\n  localparam int «end_state:DONE» = 3;\n  int «count:TICKS» = 2;\n  bit [1:0] «state:status»;\n  bit «enabled:enabled»;\n  covergroup «type:cg» @(posedge clk);\n    «point:cp»: coverpoint «source:status» iff («guard:enabled») {\n      bins «stable:stable»[] = («first:START» => «last:DONE»[*«repeats:TICKS»]);\n      bins hold = (START[*1:2] => DONE);\n      wildcard bins wildcard_values[] = {2'b?1};\n      ignore_bins ignored = {2};\n      illegal_bins illegal_value = {3'b001};\n      bins others = default sequence;\n    }\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S072"
+    ],
+    "errors": {
+      "top.sv": [
+        "reference to 'TICKS' in a coverage transition repeat must be constant or a non-ref covergroup argument"
+      ]
+    },
+    "diagnosticAnchors": {
+      "repeats": "reference to 'TICKS' in a coverage transition repeat must be constant or a non-ref covergroup argument"
+    },
+    "cliErrors": [
+      "CoverageNonConstantReference"
+    ]
+  },
+  {
+    "id": "coverage-transition-reference-repeat",
+    "lrm": "19.5",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  localparam int «begin_state:START» = 0;\n  localparam int «end_state:DONE» = 3;\n  int tick_count = 2;\n  bit [1:0] «state:status»;\n  bit «enabled:enabled»;\n  covergroup «type:cg»(ref int «count:TICKS») @(posedge clk);\n    «point:cp»: coverpoint «source:status» iff («guard:enabled») {\n      bins «stable:stable»[] = («first:START» => «last:DONE»[*«repeats:TICKS»]);\n      bins hold = (START[*1:2] => DONE);\n      wildcard bins wildcard_values[] = {2'b?1};\n      ignore_bins ignored = {2};\n      illegal_bins illegal_value = {3'b001};\n      bins others = default sequence;\n    }\n  endgroup\n  cg h = new(tick_count);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S072"
+    ],
+    "errors": {
+      "top.sv": [
+        "reference to 'TICKS' in a coverage transition repeat must be constant or a non-ref covergroup argument"
+      ]
+    },
+    "diagnosticAnchors": {
+      "repeats": "reference to 'TICKS' in a coverage transition repeat must be constant or a non-ref covergroup argument"
+    },
+    "cliErrors": [
+      "CoverageNonConstantReference"
+    ]
+  },
+  {
+    "id": "coverage-transition-nonintegral-repeat",
+    "lrm": "19.5",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  localparam int «begin_state:START» = 0;\n  localparam int «end_state:DONE» = 3;\n  localparam real «count:TICKS» = 2.5;\n  bit [1:0] «state:status»;\n  bit «enabled:enabled»;\n  covergroup «type:cg» @(posedge clk);\n    «point:cp»: coverpoint «source:status» iff («guard:enabled») {\n      bins «stable:stable»[] = («first:START» => «last:DONE»[*«repeats:TICKS»]);\n      bins hold = (START[*1:2] => DONE);\n      wildcard bins wildcard_values[] = {2'b?1};\n      ignore_bins ignored = {2};\n      illegal_bins illegal_value = {3'b001};\n      bins others = default sequence;\n    }\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S072"
+    ],
+    "errors": {
+      "top.sv": [
+        "expression type 'real' is not integral"
+      ]
+    }
+  },
+  {
+    "id": "coverage-transition-limits",
+    "lrm": "19.5",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  localparam int «begin_state:START» = 0;\n  localparam int «end_state:DONE» = 3;\n  localparam int «count:TICKS» = 2;\n  bit [1:0] «state:status»;\n  bit «enabled:enabled»;\n  covergroup «type:cg» @(posedge clk);\n    «point:cp»: coverpoint «source:status» iff («guard:enabled») {\n      bins «stable:stable»[] = («first:START» => «last:DONE»[*«repeats:TICKS»]);\n      bins hold = (START[*1:2] => DONE);\n      wildcard bins wildcard_values[] = {2'b?1};\n      ignore_bins ignored = {2};\n      illegal_bins illegal_value = {3'b001};\n      bins others = default sequence;\n    }\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "source",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "enabled"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "begin_state"
+        ]
+      },
+      {
+        "at": "last",
+        "definition": [
+          "end_state"
+        ]
+      },
+      {
+        "at": "repeats",
+        "definition": [
+          "count"
+        ]
+      }
+    ],
+    "defects": [
+      "S072"
+    ]
+  },
+  {
+    "id": "coverage-transition-limits-no-build",
+    "lrm": "19.5",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  localparam int «begin_state:START» = 0;\n  localparam int «end_state:DONE» = 3;\n  localparam int «count:TICKS» = 2;\n  bit [1:0] «state:status»;\n  bit «enabled:enabled»;\n  covergroup «type:cg» @(posedge clk);\n    «point:cp»: coverpoint «source:status» iff («guard:enabled») {\n      bins «stable:stable»[] = («first:START» => «last:DONE»[*«repeats:TICKS»]);\n      bins hold = (START[*1:2] => DONE);\n      wildcard bins wildcard_values[] = {2'b?1};\n      ignore_bins ignored = {2};\n      illegal_bins illegal_value = {3'b001};\n      bins others = default sequence;\n    }\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "source",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "enabled"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "begin_state"
+        ]
+      },
+      {
+        "at": "last",
+        "definition": [
+          "end_state"
+        ]
+      },
+      {
+        "at": "repeats",
+        "definition": [
+          "count"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S072"
+    ]
+  },
+  {
+    "id": "coverage-option-weight-positive",
+    "lrm": "19.7",
+    "files": {
+      "top.sv": "module top;\n  bit value;\n  covergroup cg;\n    option.weight = 1;\n    type_option.weight = 2;\n    coverpoint value;\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S074"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-option-weight-negative-instance",
+    "lrm": "19.7",
+    "files": {
+      "top.sv": "module top;\n  bit value;\n  covergroup cg;\n    option.weight = «invalid_weight:-1»;\n    type_option.weight = 2;\n    coverpoint value;\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S074"
+    ],
+    "errors": {
+      "top.sv": [
+        "coverage weight must be a non-negative integral value"
+      ]
+    },
+    "diagnosticAnchors": {
+      "invalid_weight": "coverage weight must be a non-negative integral value"
+    },
+    "cliErrors": [
+      "CoverageInvalidWeight"
+    ]
+  },
+  {
+    "id": "coverage-option-weight-negative-type",
+    "lrm": "19.7",
+    "files": {
+      "top.sv": "module top;\n  bit value;\n  covergroup cg;\n    option.weight = 1;\n    type_option.weight = «invalid_weight:-2»;\n    coverpoint value;\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S074"
+    ],
+    "errors": {
+      "top.sv": [
+        "coverage weight must be a non-negative integral value"
+      ]
+    },
+    "diagnosticAnchors": {
+      "invalid_weight": "coverage weight must be a non-negative integral value"
+    },
+    "cliErrors": [
+      "CoverageInvalidWeight"
+    ]
+  },
+  {
+    "id": "coverage-option-weight-nonintegral-instance",
+    "lrm": "19.7",
+    "files": {
+      "top.sv": "module top;\n  bit value;\n  covergroup cg;\n    option.weight = «invalid_weight:0.25»;\n    type_option.weight = 2;\n    coverpoint value;\n  endgroup\n  cg h = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S074"
+    ],
+    "errors": {
+      "top.sv": [
+        "coverage weight must be a non-negative integral value"
+      ]
+    },
+    "diagnosticAnchors": {
+      "invalid_weight": "coverage weight must be a non-negative integral value"
+    },
+    "cliErrors": [
+      "CoverageInvalidWeight"
+    ]
+  },
+  {
+    "id": "coverage-cross-bin-filters",
+    "lrm": "19.5,19.6",
+    "files": {
+      "top.sv": "module top;\n logic [7:0] a,b;\n localparam int «mask:MASK»=127;\n covergroup cg;\n  «pa:cp_a»: coverpoint a { bins «low:low»[]={[0:127]}; bins high={[128:255]}; }\n  «pb:cp_b»: coverpoint b { bins «two:two»[]=cp_b with («item_use:item» % 2 == 0); }\n  xx: cross «cross_pa:cp_a»,«cross_pb:cp_b» {\n   bins eq=(binsof(«bin_pa:cp_a».«bin_low:low») intersect {[0:50]})\n           with («filter_pa:cp_a» == «filter_pb:cp_b»);\n   bins masked = binsof(cp_b.«bin_two:two») with ((cp_a & cp_b & «mask_use:MASK») != 0);\n  }\n endgroup\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cross_pa",
+        "definition": [
+          "pa"
+        ]
+      },
+      {
+        "at": "cross_pb",
+        "definition": [
+          "pb"
+        ]
+      },
+      {
+        "at": "bin_pa",
+        "definition": [
+          "pa"
+        ]
+      },
+      {
+        "at": "bin_low",
+        "definition": [
+          "low"
+        ]
+      },
+      {
+        "at": "filter_pa",
+        "definition": [
+          "pa"
+        ]
+      },
+      {
+        "at": "filter_pb",
+        "definition": [
+          "pb"
+        ]
+      },
+      {
+        "at": "bin_two",
+        "definition": [
+          "two"
+        ]
+      },
+      {
+        "at": "mask_use",
+        "definition": [
+          "mask"
+        ]
+      },
+      {
+        "at": "item_use",
+        "hover": [
+          "item"
+        ],
+        "definition": [],
+        "completion": {
+          "item": true
+        }
+      }
+    ],
+    "defects": [
+      "S075"
+    ]
+  },
+  {
+    "id": "coverage-cross-synthesized-type",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n int a,b;\n covergroup cg;\n  coverpoint a;\n  coverpoint b;\n  pair: cross a,b {\n   function «return_type:CrossQueueType» «mk:make_bins»(int «arg:bound»);\n    for (int i=0; i<«use_bound:bound»; i++) make_bins.push_back('{i,i});\n   endfunction\n   bins one = «call:make_bins»(4);\n  }\n endgroup\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "return_type",
+        "hover": [
+          "CrossQueueType"
+        ],
+        "definition": [],
+        "completion": {
+          "CrossQueueType": true
+        }
+      },
+      {
+        "at": "use_bound",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "mk"
+        ]
+      }
+    ],
+    "defects": [
+      "S075"
+    ]
+  },
+  {
+    "id": "coverage-cross-local-function",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit [3:0] a,b;\n  covergroup «type:cg»(int «limit:limit»);\n    «p1:ac»: coverpoint a;\n    «p2:bc»: coverpoint b;\n    «cross:both»: cross ac,bc {\n      function «return_type:CrossQueueType» «helper:collect»(int «arg:n»);\n        for (int i=0; i < «loop:n»; i++)\n          «result:collect».push_back('{i,i});\n      endfunction\n      bins «bin:positive» = «call:collect»(«bound:limit»);\n    }\n  endgroup\n  cg h = new(3);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "loop",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "result",
+        "definition": [
+          "helper"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "helper"
+        ]
+      },
+      {
+        "at": "bound",
+        "definition": [
+          "limit"
+        ]
+      },
+      {
+        "at": "return_type",
+        "hover": [
+          "CrossQueueType"
+        ]
+      },
+      {
+        "at": "bound",
+        "signatureContains": [
+          "collect",
+          "int n"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "outlineDeclarations": [
+      "cross",
+      "helper",
+      "bin"
+    ],
+    "defects": [
+      "S075"
+    ]
+  },
+  {
+    "id": "coverage-cross-local-function-no-build",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit [3:0] a,b;\n  covergroup «type:cg»(int «limit:limit»);\n    «p1:ac»: coverpoint a;\n    «p2:bc»: coverpoint b;\n    «cross:both»: cross ac,bc {\n      function «return_type:CrossQueueType» «helper:collect»(int «arg:n»);\n        for (int i=0; i < «loop:n»; i++)\n          «result:collect».push_back('{i,i});\n      endfunction\n      bins «bin:positive» = «call:collect»(«bound:limit»);\n    }\n  endgroup\n  cg h = new(3);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "loop",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "result",
+        "definition": [
+          "helper"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "helper"
+        ]
+      },
+      {
+        "at": "bound",
+        "definition": [
+          "limit"
+        ]
+      },
+      {
+        "at": "return_type",
+        "hover": [
+          "CrossQueueType"
+        ]
+      },
+      {
+        "at": "bound",
+        "signatureContains": [
+          "collect",
+          "int n"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "outlineDeclarations": [
+      "cross",
+      "helper",
+      "bin"
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S075"
+    ]
+  },
+  {
+    "id": "a2-tail-covergroup-cumulative-bins-expressions",
+    "lrm": "19.5–19.6; A.2.11",
+    "files": {
+      "top.sv": "\nmodule top(input bit clk);\n  typedef bit [2:0] value_t;\n  localparam int «LO:LOW_LIMIT» = 1;\n  localparam int «HI:HIGH_LIMIT» = 4;\n  localparam int «MAT:COUNT» = 1;\n  value_t «a:a», «b:b», «c:c»;\n  typedef value_t values_t[$];\n  function automatic values_t «fn:selected»();\n    return '{1,2,3};\n  endfunction\n  covergroup «group:session» @(posedge clk);\n    (* keep *) option.weight = COUNT;\n    «lhs:lhs»: coverpoint a {\n      (* keep *) bins «first:parts»[] = {[«range_left:LOW_LIMIT»:«range_right:HIGH_LIMIT»]} with («item_range:item» != «avoid:LOW_LIMIT»);\n      bins «second:from_set» = «bins_fn:selected»();\n      bins «third:from_point» = «self:lhs» with («item_self:item» > «boundary:LOW_LIMIT»);\n      ignore_bins ignored = {0};\n      illegal_bins illegal = {7};\n    }\n    «rhs:rhs»: coverpoint b;\n    «seg:seg»: coverpoint c;\n    «cross:combined»: cross «x:lhs», «y:rhs», «z:seg» {\n      (* keep *) option.weight = COUNT;\n      (* keep *) bins «filtered:filtered» = (!binsof(«cond:lhs».«cond_bin:parts») intersect {[«v_lo:LOW_LIMIT»:«v_hi:HIGH_LIMIT»]}\n                               && (binsof(«cond2:rhs») || binsof(«cond3:seg»))) with («left:lhs» != «right:rhs») matches «times:COUNT»;\n      bins «selected:chosen» = '{ '{1,2,1}, '{2,3,4} } matches $;\n    }\n  endgroup\n  session handle = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "range_left",
+        "definition": [
+          "LO"
+        ]
+      },
+      {
+        "at": "range_right",
+        "definition": [
+          "HI"
+        ]
+      },
+      {
+        "at": "avoid",
+        "definition": [
+          "LO"
+        ]
+      },
+      {
+        "at": "bins_fn",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "self",
+        "definition": [
+          "lhs"
+        ]
+      },
+      {
+        "at": "boundary",
+        "definition": [
+          "LO"
+        ]
+      },
+      {
+        "at": "x",
+        "definition": [
+          "lhs"
+        ]
+      },
+      {
+        "at": "y",
+        "definition": [
+          "rhs"
+        ]
+      },
+      {
+        "at": "z",
+        "definition": [
+          "seg"
+        ]
+      },
+      {
+        "at": "cond",
+        "definition": [
+          "lhs"
+        ]
+      },
+      {
+        "at": "cond_bin",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "v_lo",
+        "definition": [
+          "LO"
+        ]
+      },
+      {
+        "at": "v_hi",
+        "definition": [
+          "HI"
+        ]
+      },
+      {
+        "at": "cond2",
+        "definition": [
+          "rhs"
+        ]
+      },
+      {
+        "at": "cond3",
+        "definition": [
+          "seg"
+        ]
+      },
+      {
+        "at": "left",
+        "definition": [
+          "lhs"
+        ]
+      },
+      {
+        "at": "right",
+        "definition": [
+          "rhs"
+        ]
+      },
+      {
+        "at": "times",
+        "definition": [
+          "MAT"
+        ]
+      },
+      {
+        "at": "item_range",
+        "hover": [
+          "item",
+          "value_t"
+        ]
+      },
+      {
+        "at": "item_self",
+        "hover": [
+          "item",
+          "value_t"
+        ]
+      }
+    ],
+    "defects": [
+      "S076"
+    ]
+  },
+  {
+    "id": "a2-tail-covergroup-unrelated-point-filter-invalid",
+    "lrm": "19.5.1.1; A.2.11",
+    "files": {
+      "top.sv": "\nmodule top(input bit clk);\n  typedef bit [2:0] value_t;\n  localparam int «LO:LOW_LIMIT» = 1;\n  localparam int «HI:HIGH_LIMIT» = 4;\n  localparam int «MAT:COUNT» = 1;\n  value_t «a:a», «b:b», «c:c»;\n  typedef value_t values_t[$];\n  function automatic values_t «fn:selected»();\n    return '{1,2,3};\n  endfunction\n  covergroup «group:session» @(posedge clk);\n    (* keep *) option.weight = COUNT;\n    «lhs:lhs»: coverpoint a {\n      (* keep *) bins «first:parts»[] = {[«range_left:LOW_LIMIT»:«range_right:HIGH_LIMIT»]} with («item_range:item» != «avoid:LOW_LIMIT»);\n      bins «second:from_set» = «bins_fn:selected»();\n      bins «third:from_point» = «self:rhs» with («item_self:item» > «boundary:LOW_LIMIT»);\n      ignore_bins ignored = {0};\n      illegal_bins illegal = {7};\n    }\n    «rhs:rhs»: coverpoint b;\n    «seg:seg»: coverpoint c;\n    «cross:combined»: cross «x:lhs», «y:rhs», «z:seg» {\n      (* keep *) option.weight = COUNT;\n      (* keep *) bins «filtered:filtered» = (!binsof(«cond:lhs».«cond_bin:parts») intersect {[«v_lo:LOW_LIMIT»:«v_hi:HIGH_LIMIT»]}\n                               && (binsof(«cond2:rhs») || binsof(«cond3:seg»))) with («left:lhs» != «right:rhs») matches «times:COUNT»;\n      bins «selected:chosen» = '{ '{1,2,1}, '{2,3,4} } matches $;\n    }\n  endgroup\n  session handle = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S076"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected 'with' target name to match the name of the parent coverpoint"
+      ]
+    }
+  },
+  {
+    "id": "a2-tail-covergroup-cumulative-bins-expressions-lhs",
+    "lrm": "19.5–19.6; A.2.11",
+    "files": {
+      "top.sv": "\nmodule top(input bit clk);\n  typedef bit [2:0] value_t;\n  localparam int «LO:LOW_LIMIT» = 1;\n  localparam int «HI:HIGH_LIMIT» = 4;\n  localparam int «MAT:COUNT» = 1;\n  value_t «a:a», «b:b», «c:c»;\n  typedef value_t values_t[$];\n  function automatic values_t «fn:selected»();\n    return '{1,2,3};\n  endfunction\n  covergroup «group:session» @(posedge clk);\n    (* keep *) option.weight = COUNT;\n    «lhs:lhs»: coverpoint a {\n      (* keep *) bins «first:parts»[] = {[«range_left:LOW_LIMIT»:«range_right:HIGH_LIMIT»]} with («item_range:item» != «avoid:LOW_LIMIT»);\n      bins «second:from_set» = «bins_fn:selected»();\n      bins «third:from_point» = «self:lhs» with («item_self:item» > «boundary:LOW_LIMIT»);\n      ignore_bins ignored = {0};\n      illegal_bins illegal = {7};\n    }\n    «rhs:rhs»: coverpoint b;\n    «seg:seg»: coverpoint c;\n    «cross:combined»: cross «x:lhs», «y:rhs», «z:seg» {\n      (* keep *) option.weight = COUNT;\n      (* keep *) bins «filtered:filtered» = (!binsof(«cond:lhs».«cond_bin:parts») intersect {[«v_lo:LOW_LIMIT»:«v_hi:HIGH_LIMIT»]}\n                               && (binsof(«cond2:rhs») || binsof(«cond3:seg»))) with («left:lhs» != «right:rhs») matches «times:COUNT»;\n      bins «selected:chosen» = '{ '{1,2,1}, '{2,3,4} } matches $;\n    }\n  endgroup\n  session handle = new;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "lhs",
+        "newName": "x_point",
+        "edits": {
+          "lhs": "x_point",
+          "self": "x_point",
+          "x": "x_point",
+          "cond": "x_point",
+          "left": "x_point"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S076"
+    ]
+  },
+  {
+    "id": "a2-tail-covergroup-cumulative-bins-expressions-first",
+    "lrm": "19.5–19.6; A.2.11",
+    "files": {
+      "top.sv": "\nmodule top(input bit clk);\n  typedef bit [2:0] value_t;\n  localparam int «LO:LOW_LIMIT» = 1;\n  localparam int «HI:HIGH_LIMIT» = 4;\n  localparam int «MAT:COUNT» = 1;\n  value_t «a:a», «b:b», «c:c»;\n  typedef value_t values_t[$];\n  function automatic values_t «fn:selected»();\n    return '{1,2,3};\n  endfunction\n  covergroup «group:session» @(posedge clk);\n    (* keep *) option.weight = COUNT;\n    «lhs:lhs»: coverpoint a {\n      (* keep *) bins «first:parts»[] = {[«range_left:LOW_LIMIT»:«range_right:HIGH_LIMIT»]} with («item_range:item» != «avoid:LOW_LIMIT»);\n      bins «second:from_set» = «bins_fn:selected»();\n      bins «third:from_point» = «self:lhs» with («item_self:item» > «boundary:LOW_LIMIT»);\n      ignore_bins ignored = {0};\n      illegal_bins illegal = {7};\n    }\n    «rhs:rhs»: coverpoint b;\n    «seg:seg»: coverpoint c;\n    «cross:combined»: cross «x:lhs», «y:rhs», «z:seg» {\n      (* keep *) option.weight = COUNT;\n      (* keep *) bins «filtered:filtered» = (!binsof(«cond:lhs».«cond_bin:parts») intersect {[«v_lo:LOW_LIMIT»:«v_hi:HIGH_LIMIT»]}\n                               && (binsof(«cond2:rhs») || binsof(«cond3:seg»))) with («left:lhs» != «right:rhs») matches «times:COUNT»;\n      bins «selected:chosen» = '{ '{1,2,1}, '{2,3,4} } matches $;\n    }\n  endgroup\n  session handle = new;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "first",
+        "newName": "range_parts",
+        "edits": {
+          "first": "range_parts",
+          "cond_bin": "range_parts"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S076"
+    ]
+  },
+  {
+    "id": "a2-tail-covergroup-cumulative-bins-expressions-HI",
+    "lrm": "19.5–19.6; A.2.11",
+    "files": {
+      "top.sv": "\nmodule top(input bit clk);\n  typedef bit [2:0] value_t;\n  localparam int «LO:LOW_LIMIT» = 1;\n  localparam int «HI:HIGH_LIMIT» = 4;\n  localparam int «MAT:COUNT» = 1;\n  value_t «a:a», «b:b», «c:c»;\n  typedef value_t values_t[$];\n  function automatic values_t «fn:selected»();\n    return '{1,2,3};\n  endfunction\n  covergroup «group:session» @(posedge clk);\n    (* keep *) option.weight = COUNT;\n    «lhs:lhs»: coverpoint a {\n      (* keep *) bins «first:parts»[] = {[«range_left:LOW_LIMIT»:«range_right:HIGH_LIMIT»]} with («item_range:item» != «avoid:LOW_LIMIT»);\n      bins «second:from_set» = «bins_fn:selected»();\n      bins «third:from_point» = «self:lhs» with («item_self:item» > «boundary:LOW_LIMIT»);\n      ignore_bins ignored = {0};\n      illegal_bins illegal = {7};\n    }\n    «rhs:rhs»: coverpoint b;\n    «seg:seg»: coverpoint c;\n    «cross:combined»: cross «x:lhs», «y:rhs», «z:seg» {\n      (* keep *) option.weight = COUNT;\n      (* keep *) bins «filtered:filtered» = (!binsof(«cond:lhs».«cond_bin:parts») intersect {[«v_lo:LOW_LIMIT»:«v_hi:HIGH_LIMIT»]}\n                               && (binsof(«cond2:rhs») || binsof(«cond3:seg»))) with («left:lhs» != «right:rhs») matches «times:COUNT»;\n      bins «selected:chosen» = '{ '{1,2,1}, '{2,3,4} } matches $;\n    }\n  endgroup\n  session handle = new;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "HI",
+        "newName": "MAX_VALUE",
+        "edits": {
+          "HI": "MAX_VALUE",
+          "range_right": "MAX_VALUE",
+          "v_hi": "MAX_VALUE"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S076"
+    ]
+  },
+  {
+    "id": "a2-tail-covergroup-cumulative-bins-expressions-fn",
+    "lrm": "19.5–19.6; A.2.11",
+    "files": {
+      "top.sv": "\nmodule top(input bit clk);\n  typedef bit [2:0] value_t;\n  localparam int «LO:LOW_LIMIT» = 1;\n  localparam int «HI:HIGH_LIMIT» = 4;\n  localparam int «MAT:COUNT» = 1;\n  value_t «a:a», «b:b», «c:c»;\n  typedef value_t values_t[$];\n  function automatic values_t «fn:selected»();\n    return '{1,2,3};\n  endfunction\n  covergroup «group:session» @(posedge clk);\n    (* keep *) option.weight = COUNT;\n    «lhs:lhs»: coverpoint a {\n      (* keep *) bins «first:parts»[] = {[«range_left:LOW_LIMIT»:«range_right:HIGH_LIMIT»]} with («item_range:item» != «avoid:LOW_LIMIT»);\n      bins «second:from_set» = «bins_fn:selected»();\n      bins «third:from_point» = «self:lhs» with («item_self:item» > «boundary:LOW_LIMIT»);\n      ignore_bins ignored = {0};\n      illegal_bins illegal = {7};\n    }\n    «rhs:rhs»: coverpoint b;\n    «seg:seg»: coverpoint c;\n    «cross:combined»: cross «x:lhs», «y:rhs», «z:seg» {\n      (* keep *) option.weight = COUNT;\n      (* keep *) bins «filtered:filtered» = (!binsof(«cond:lhs».«cond_bin:parts») intersect {[«v_lo:LOW_LIMIT»:«v_hi:HIGH_LIMIT»]}\n                               && (binsof(«cond2:rhs») || binsof(«cond3:seg»))) with («left:lhs» != «right:rhs») matches «times:COUNT»;\n      bins «selected:chosen» = '{ '{1,2,1}, '{2,3,4} } matches $;\n    }\n  endgroup\n  session handle = new;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "fn",
+        "newName": "selected_values",
+        "edits": {
+          "fn": "selected_values",
+          "bins_fn": "selected_values"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S076"
+    ]
+  },
+  {
+    "id": "a2-tail-coverage-block-event-boundaries",
+    "lrm": "19.3; A.2.11",
+    "files": {
+      "top.sv": "\nmodule child(input logic «a:ready»);\n  task «handle:service»;\n    $display(ready);\n  endtask\nendmodule\nmodule top(input logic «x:observed»);\n  child «u:target»(observed);\n  function int «fn:commit»();\n    return 1;\n  endfunction\n  always begin : «block:periodic»\n    #1 $display(«use_fn:commit»());\n  end\n  covergroup «cg:block_sampling» @@(begin «scope:target».«task:service» or end «fun:commit» or begin «block_ref:periodic»);\n    «cp:states»: coverpoint «expr:observed»;\n  endgroup\n  block_sampling collector = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "scope",
+        "definition": [
+          "u"
+        ]
+      },
+      {
+        "at": "task",
+        "definition": [
+          "handle"
+        ]
+      },
+      {
+        "at": "fun",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "block_ref",
+        "definition": [
+          "block"
+        ]
+      },
+      {
+        "at": "expr",
+        "definition": [
+          "x"
+        ]
+      },
+      {
+        "at": "use_fn",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "fn",
+        "references": [
+          "use_fn",
+          "fun"
+        ]
+      }
+    ],
+    "defects": [
+      "S077"
+    ]
+  },
+  {
+    "id": "a2-tail-coverage-block-event-nontask-invalid",
+    "lrm": "19.3",
+    "files": {
+      "top.sv": "\nmodule child(input logic «a:ready»);\n  task «handle:service»;\n    $display(ready);\n  endtask\nendmodule\nmodule top(input logic «x:observed»);\n  child «u:target»(observed);\n  function int «fn:commit»();\n    return 1;\n  endfunction\n  always begin : «block:periodic»\n    #1 $display(«use_fn:commit»());\n  end\n  covergroup «cg:block_sampling» @@(begin «scope:target».«task:ready» or end «fun:commit» or begin «block_ref:periodic»);\n    «cp:states»: coverpoint «expr:observed»;\n  endgroup\n  block_sampling collector = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S077"
+    ],
+    "errors": {
+      "top.sv": [
+        "block event must specify a task, function, or named block"
+      ]
+    }
+  },
+  {
+    "id": "a2-tail-coverage-block-event-instance-class-method",
+    "lrm": "19.3; A.2.11",
+    "files": {
+      "top.sv": "\npackage p;\n  class «C:Reporter»;\n    function int «normal:run»();\n      return 1;\n    endfunction\n    static function int «static:close»();\n      return 2;\n    endfunction\n  endclass\nendpackage\nmodule top(input bit a);\n  p::Reporter «obj:handle» = new;\n  covergroup samples @@(begin «obj_use:handle».«normal_use:run» or end p::«class_use:Reporter»::«static_use:close»);\n    coverpoint a;\n  endgroup\n  samples sample_handle = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "obj_use",
+        "definition": [
+          "obj"
+        ]
+      },
+      {
+        "at": "normal_use",
+        "definition": [
+          "normal"
+        ]
+      },
+      {
+        "at": "class_use",
+        "definition": [
+          "C"
+        ]
+      },
+      {
+        "at": "static_use",
+        "definition": [
+          "static"
+        ]
+      }
+    ],
+    "defects": [
+      "S077"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a2-tail-coverage-block-event-static-class-method",
+    "lrm": "19.3; A.2.11",
+    "files": {
+      "top.sv": "\npackage p;\n  class «C:Reporter»;\n    function int «normal:run»();\n      return 1;\n    endfunction\n    static function int «static:close»();\n      return 2;\n    endfunction\n  endclass\nendpackage\nmodule top(input bit a);\n  p::Reporter «obj:handle» = new;\n  covergroup samples @@(end p::«class_use:Reporter»::«static_use:close»);\n    coverpoint a;\n  endgroup\n  samples sample_handle = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "class_use",
+        "definition": [
+          "C"
+        ]
+      },
+      {
+        "at": "static_use",
+        "definition": [
+          "static"
+        ]
+      }
+    ],
+    "defects": [
+      "S077"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-block-event-bound-method-on-nested-receiver",
+    "lrm": "19.3; A.2.11",
+    "files": {
+      "top.sv": "package p;\n  class Worker;\n    int state;\n    task «task_decl:run»(int work_id); endtask\n  endclass\n  class Pool; Worker «slot_decl:slots»[2]; endclass\nendpackage\nmodule top(input bit value);\n  p::Pool «pool_decl:pool» = new;\n  covergroup sampling @@(end «pool_use:pool».«slot_use:slots»[1].«task_use:run»);\n    coverpoint value;\n  endgroup\n  sampling sg = new;\nendmodule\n"
+    },
+    "queries": [
+      {"at": "pool_use", "definition": ["pool_decl"]},
+      {"at": "slot_use", "definition": ["slot_decl"]},
+      {"at": "task_use", "definition": ["task_decl"], "hover": ["task", "work_id"]}
+    ],
+    "defects": ["S077"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "coverage-block-event-rejects-class-property",
+    "lrm": "19.3; A.2.11",
+    "files": {
+      "top.sv": "class Reporter; int count; endclass\nmodule top(input bit value);\n  Reporter handle = new;\n  covergroup sampling @@(begin handle.count);\n    coverpoint value;\n  endgroup\n  sampling sg = new;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": ["S077"],
+    "errors": {"top.sv": ["block event must specify a task, function, or named block"]}
+  },
+  {
+    "id": "negative-std-weak-before-2023",
+    "lrm": "8.30,G.7",
+    "files": {
+      "top.sv": "class Node; endclass\nmodule host;\nstd::weak_reference #(Node) h;\nendmodule\nmodule audit_recovery; int «decl:sentinel»; initial $display(«use:sentinel»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "standard": "1800-2017",
+    "configureBuild": true,
+    "defects": [
+      "S078"
+    ],
+    "errors": {
+      "top.sv": [
+        "language feature is not supported in version 1800-2017; use the --std option to select a supported language version"
+      ]
+    }
+  },
+  {
+    "id": "std-package-scope-1800-2017",
+    "lrm": "26.7,G.2–G.7",
+    "files": {
+      "top.sv": "module host;\nstd::«std_members:semaphore» s;\n    std::«mailbox:mailbox» #(int) bus;\n    std::«proc:process» p;\n    std::process::«state:state» run_state;\n    semaphore «implicit:other»;\n    initial begin\n      s = new;\n      other = new;\n      bus = new;\n      p = std::process::self();\n      run_state = p.status;\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "std_members",
+        "definition": [],
+        "hover": [
+          "semaphore"
+        ],
+        "completion": {
+          "semaphore": true,
+          "mailbox": true,
+          "process": true,
+          "randomize": true,
+          "weak_reference": null
+        }
+      },
+      {
+        "at": "mailbox",
+        "definition": [],
+        "hover": [
+          "mailbox"
+        ]
+      },
+      {
+        "at": "proc",
+        "definition": [],
+        "hover": [
+          "process"
+        ]
+      },
+      {
+        "at": "state",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "implicit",
+        "hover": [
+          "semaphore"
+        ]
+      }
+    ],
+    "standard": "1800-2017",
+    "configureBuild": true,
+    "defects": [
+      "S078"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-package-scope-1800-2023",
+    "lrm": "26.7,G.2–G.7",
+    "files": {
+      "top.sv": "module host;\nstd::«std_members:semaphore» s;\n    std::«mailbox:mailbox» #(int) bus;\n    std::«proc:process» p;\n    std::process::«state:state» run_state;\n    semaphore «implicit:other»;\n    initial begin\n      s = new;\n      other = new;\n      bus = new;\n      p = std::process::self();\n      run_state = p.status;\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "std_members",
+        "definition": [],
+        "hover": [
+          "semaphore"
+        ],
+        "completion": {
+          "semaphore": true,
+          "mailbox": true,
+          "process": true,
+          "randomize": true,
+          "weak_reference": true
+        }
+      },
+      {
+        "at": "mailbox",
+        "definition": [],
+        "hover": [
+          "mailbox"
+        ]
+      },
+      {
+        "at": "proc",
+        "definition": [],
+        "hover": [
+          "process"
+        ]
+      },
+      {
+        "at": "state",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "implicit",
+        "hover": [
+          "semaphore"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S078"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-package-scope-1800-2023-no-build",
+    "lrm": "26.7,G.2–G.7",
+    "files": {
+      "top.sv": "module host;\nstd::«std_members:semaphore» s;\n    std::«mailbox:mailbox» #(int) bus;\n    std::«proc:process» p;\n    std::process::«state:state» run_state;\n    semaphore «implicit:other»;\n    initial begin\n      s = new;\n      other = new;\n      bus = new;\n      p = std::process::self();\n      run_state = p.status;\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "std_members",
+        "definition": [],
+        "hover": [
+          "semaphore"
+        ],
+        "completion": {
+          "semaphore": true,
+          "mailbox": true,
+          "process": true,
+          "randomize": true,
+          "weak_reference": true
+        }
+      },
+      {
+        "at": "mailbox",
+        "definition": [],
+        "hover": [
+          "mailbox"
+        ]
+      },
+      {
+        "at": "proc",
+        "definition": [],
+        "hover": [
+          "process"
+        ]
+      },
+      {
+        "at": "state",
+        "definition": [],
+        "hover": [
+          "state"
+        ]
+      },
+      {
+        "at": "implicit",
+        "hover": [
+          "semaphore"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": false,
+    "defects": [
+      "S078"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-transition-input-constructor-repeat",
+    "defects": [
+      "S072"
+    ],
+    "lrm": "19.4,19.5",
+    "files": {
+      "top.sv": "module top(input int beats, input bit signal);\n  covergroup cg(input int «decl:count»);\n    coverpoint signal { bins run[] = (0 => 1[*«use:count»]); }\n  endgroup\n  cg handle = new(beats);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "coverage-option-weight-instance-input",
+    "defects": [
+      "S074"
+    ],
+    "lrm": "19.7",
+    "files": {
+      "top.sv": "module top(input int new_weight, input bit signal);\n  covergroup cg(input int «decl:weight_value»);\n    option.weight = «use:weight_value»;\n    type_option.weight = 0;\n    coverpoint signal;\n  endgroup\n  cg handle = new(new_weight);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  }
+]

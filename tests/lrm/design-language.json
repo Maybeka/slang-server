@@ -1,0 +1,3664 @@
+[
+  {
+    "id": "config-arithmetic-hierarchical-parameter",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "config «configure:chosen»;\n  localparam «const:SEL» = 5;\n  design «design:top»;\n  instance «path:top».«segment:u» use #(.«width_param:WIDTH»(«local:SEL»));\n  instance top.v use #(.«relative_param:WIDTH»(top.«outer_use:OUTER» + 1));\nendconfig\nmodule leaf #(parameter int «width_decl:WIDTH»=2);\n  wire [«width_read:WIDTH»-1:0] «data_decl:data» = '0;\nendmodule\nmodule «top:top»;\n  localparam int «outer_decl:OUTER» = 7;\n  leaf «inst:u»(), v();\n  defparam «dp_inst:u».«defparam:WIDTH» = 3;\n  initial $display(«data_inst:u».«u_data:data», v.«v_data:data», «width_inst:u».«u_width:WIDTH», v.«v_width:WIDTH»);\nendmodule\n"
+    },
+    "queries": [],
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ]
+  },
+  {
+    "id": "port-uwire-warning-port-side-not-merged",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input uwire «formal:data»);\nendmodule\nmodule top(input wire clk);\n  uwire «single:one_driver» = clk;\n  sink u(.«connection:data»(!«actual:one_driver»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "connection",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "single"
+        ]
+      }
+    ],
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "expectError": false,
+    "cliWarnings": {
+      "UWirePortNotMerged": 1
+    },
+    "warnings": {
+      "top.sv": [
+        "unused port signal 'data'",
+        "'uwire' net cannot be merged across port 'data'"
+      ]
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "port-uwire-merged",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input wire «formal:data»);\nendmodule\nmodule top(input wire clk);\n  uwire «single:one_driver» = clk;\n  sink u(.«connection:data»(«actual:one_driver»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "connection",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "single"
+        ]
+      }
+    ],
+    "expectError": false,
+    "cliWarnings": {
+      "UWirePortNotMerged": 0
+    },
+    "diagnosticAbsent": [
+      "'uwire' net cannot be merged across port 'data'"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "decl-shapes-ansi-ref-port-empty-named",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "\nmodule sample(input logic a, ref int «ref_arg:target», output logic y);\n  always_comb begin «ref_use:target» = int'(a); y = a; end\nendmodule\nmodule top(input logic a, output logic y);\n  int holder;\n  sample dut(.a(a), .«target:target»(), .y(y));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "ref_arg"
+        ]
+      }
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "'ref' port 'target' cannot be left unconnected"
+      ]
+    },
+    "cliErrors": [
+      "RefPortUnconnected"
+    ],
+    "diagnosticAnchors": {
+      "target": "'ref' port 'target' cannot be left unconnected"
+    }
+  },
+  {
+    "id": "decl-shapes-ansi-ref-port-empty-ordered",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "\nmodule sample(input logic a, ref int «ref_arg:target», output logic y);\n  always_comb begin «ref_use:target» = int'(a); y = a; end\nendmodule\nmodule top(input logic a, output logic y);\n  int holder;\n  sample dut(a, ,y);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "'ref' port 'target' cannot be left unconnected"
+      ]
+    },
+    "cliErrors": [
+      "RefPortUnconnected"
+    ]
+  },
+  {
+    "id": "decl-shapes-nonansi-ref-port-omission-invalid",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.2.2.1; 23.3.3.2",
+    "files": {
+      "top.sv": "\npackage p;\n  typedef logic [2:0] «Bits:Bits»;\n  nettype logic [2:0] «NamedNet:NamedNet»;\nendpackage\nmodule leaf(«source_header:source», «var_header:local_source», «out_header:changed», «io_header:shared_line», «ref_header:slot»);\n  import p::«nt_import:NamedNet»;\n  input NamedNet «source_body:source»;\n  input var p::«type_in:Bits» «var_body:local_source»;\n  output var p::«type_out:Bits» «out_body:changed»;\n  inout wire [2:0] «io_body:shared_line»;\n  ref int «ref_body:slot»;\n  always_comb begin\n    «out_read:changed» = «src_read:source» ^ «var_read:local_source» ^ «io_read:shared_line»;\n    «ref_read:slot» = 2;\n  end\nendmodule\nmodule top(input logic [2:0] lookup, output logic [2:0] result);\n  wire [2:0] side = lookup;\n  int num;\n  import p::NamedNet;\n  NamedNet network;\n  leaf dut(.«source_bind:source»(network), .«var_bind:local_source»(lookup), .«out_bind:changed»(result),\n           .«io_bind:shared_line»(side), .«ref_bind:slot»());\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "'ref' port 'slot' cannot be left unconnected"
+      ]
+    },
+    "cliErrors": [
+      "RefPortUnconnected"
+    ]
+  },
+  {
+    "id": "unit-late-data",
+    "defects": [
+      "D011"
+    ],
+    "lrm": "3.12.1",
+    "files": {
+      "top.sv": "module top;\n  int a;\n  initial a = $unit::«use:last»;\nendmodule\nint «late:last»;\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": []
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "used before its declaration"
+      ]
+    },
+    "cliErrors": [
+      "UsedBeforeDeclared"
+    ]
+  },
+  {
+    "id": "unit-late-data-bare",
+    "defects": [
+      "D011"
+    ],
+    "lrm": "3.12.1",
+    "files": {
+      "top.sv": "module top;\n  int a;\n  initial a = «use:last»;\nendmodule\nint «late:last»;\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": []
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "used before its declaration"
+      ]
+    },
+    "cliErrors": [
+      "UsedBeforeDeclared"
+    ]
+  },
+  {
+    "id": "unit-late-task-data",
+    "defects": [
+      "D011"
+    ],
+    "lrm": "3.12.1",
+    "files": {
+      "top.sv": "task t;\n  int a;\n  a = «bare:last»;\n  a = $unit::«qualified:last»;\nendtask\nint «late:last»;\nmodule top; initial t(); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "bare",
+        "definition": []
+      },
+      {
+        "at": "qualified",
+        "definition": []
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "used before its declaration",
+        "used before its declaration"
+      ]
+    },
+    "cliErrors": [
+      "UsedBeforeDeclared",
+      "UsedBeforeDeclared"
+    ]
+  },
+  {
+    "id": "unit-late-function",
+    "defects": [
+      "D011"
+    ],
+    "lrm": "3.12.1; 23.8.1",
+    "files": {
+      "top.sv": "module top;\n  int a;\n  initial a = $unit::«use:last»();\nendmodule\nfunction int «late:last»(); return 1; endfunction\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "late"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": false
+  },
+  {
+    "id": "type-operator-dynamic-member",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  class Obj;\n    int «field:word»;\n  endclass\n  Obj h;\n  var type(h.«use:word») result;\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "cannot reference elements of dynamic objects"
+      ]
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-dynamic-array-element",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int values[];\n  var type(values[0]) result;\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "cannot reference elements of dynamic objects"
+      ]
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-queue-element",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int values[$];\n  var type(values[0]) result;\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "cannot reference elements of dynamic objects"
+      ]
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-fixed-array-element",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int «values:values»[2];\n  var type(«use:values»[0]) result;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "values"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "type-operator-static-class-member",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "package p;\n  class ObjectName;\n    static int «field:word»;\n  endclass\nendpackage\nmodule top;\n  var type(p::ObjectName::«use:word») result;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "field"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "timing-event-object-condition",
+    "defects": [
+      "D032"
+    ],
+    "lrm": "31.7",
+    "files": {
+      "top.sv": "module dut(input wire a, clk);\n    event named_event;\n    specify $setup(a &&& named_event, posedge clk, 2); endspecify\nendmodule\n\nmodule host;\n    int «safe:normal_value»=7;\n    initial $display(«safe_use:normal_value»);\nendmodule\n"
+    },
+    "expectError": true,
+    "queries": [
+      {
+        "at": "safe_use",
+        "definition": [
+          "safe"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": [
+        "is not integral"
+      ]
+    },
+    "cliErrors": [
+      "ExprMustBeIntegral"
+    ]
+  },
+  {
+    "id": "timing-event-notifier-and-delays",
+    "defects": [
+      "D032"
+    ],
+    "lrm": "31.3,31.5,31.6,31.7,31.8,31.9",
+    "files": {
+      "top.sv": "module host(input wire [1:0] «data:data_in», input wire «clock:clock_in», «enable:enable»);\n    reg «notifier:changed»;\n    wire «delay_clock:dclock», «delay_data:ddata»;\n    specify\n      specparam «setup:SETUP_LIMIT» = -1, «hold:HOLD_LIMIT» = 2;\n      $setuphold(edge [01,10] «clk_use:clock_in» &&& «en_use:enable», «data_use:data_in»[0],\n        «setup_use:SETUP_LIMIT», «hold_use:HOLD_LIMIT», «notifier_use:changed», , ,\n        «delayed_clock_use:dclock», «delayed_data_use:ddata»);\n    endspecify\nendmodule\n"
+    },
+    "expectError": false,
+    "queries": [
+      {
+        "at": "clk_use",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "en_use",
+        "definition": [
+          "enable"
+        ]
+      },
+      {
+        "at": "data_use",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "setup_use",
+        "definition": [
+          "setup"
+        ]
+      },
+      {
+        "at": "hold_use",
+        "definition": [
+          "hold"
+        ]
+      },
+      {
+        "at": "notifier_use",
+        "definition": [
+          "notifier"
+        ]
+      },
+      {
+        "at": "delayed_clock_use",
+        "definition": [
+          "delay_clock"
+        ]
+      },
+      {
+        "at": "delayed_data_use",
+        "definition": [
+          "delay_data"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "negative-timing-wrong-condition-type",
+    "defects": [
+      "D032"
+    ],
+    "lrm": "31.7",
+    "files": {
+      "top.sv": "module dut(input wire a, clk, output wire q);\n    int array_token[];\n    specify $setup(a &&& array_token, posedge clk, 2); endspecify\nendmodule\n\nmodule host;\n    int «safe:normal_value»=7;\n    initial $display(«safe_use:normal_value»);\nendmodule\n"
+    },
+    "expectError": true,
+    "queries": [
+      {
+        "at": "safe_use",
+        "definition": [
+          "safe"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": [
+        "is not integral"
+      ]
+    },
+    "cliErrors": [
+      "ExprMustBeIntegral"
+    ]
+  },
+  {
+    "id": "pulse-variant-single-limit",
+    "defects": [
+      "D036"
+    ],
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "in_id",
+        "definition": [
+          "inp"
+        ]
+      },
+      {
+        "at": "out_id",
+        "definition": [
+          "out"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pulse-variant-single-limit-unknown-terminal",
+    "defects": [
+      "D036"
+    ],
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$unknown_pin = (1);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "in_id",
+        "definition": [
+          "inp"
+        ]
+      }
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "use of undeclared identifier 'unknown_pin'"
+      ]
+    },
+    "cliErrors": [
+      "UndeclaredIdentifier"
+    ]
+  },
+  {
+    "id": "pulse-variant-reversed-limits",
+    "defects": [
+      "D037"
+    ],
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (3, 1);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "error limit must be at least the reject limit"
+      ]
+    },
+    "cliErrors": [
+      "PathPulseLimitOrder"
+    ]
+  },
+  {
+    "id": "pulse-variant-late-style",
+    "defects": [
+      "D037"
+    ],
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, 2);\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n    pulsestyle_ondetect «style:qout»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "since it has previously appeared in a path declaration"
+      ]
+    },
+    "cliErrors": [
+      "InvalidPulseStyle"
+    ]
+  },
+  {
+    "id": "pulse-variant-late-cancelled",
+    "defects": [
+      "D037"
+    ],
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, 2);\n    pulsestyle_ondetect «style:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n    showcancelled «show:qout»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "since it has previously appeared in a path declaration"
+      ]
+    },
+    "cliErrors": [
+      "InvalidPulseStyle"
+    ]
+  },
+  {
+    "id": "timing-variant-split-delay-brackets",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire «clk:c», input wire «data:d», input wire «each:enabled»);\n  wire «rd:reference_delay», «dd:data_delay»;\n  wire «ts:timestamp_ok» = enabled;\n  wire «tc:timecheck_ok» = enabled;\n  specify\n    specparam «s:S» = -1, «h:H» = 3;\n    $setuphold(posedge «cref:c», «dref:d», «ss:S», «hh:H», ,\n      «tsref:timestamp_ok», «tcref:timecheck_ok», «rdref:reference_delay»[1:2:3], «ddref:data_delay»);\n    $recrem(posedge c, negedge d, S, H, ,\n      («tm2:timestamp_ok» ? 1 : 0), «tc2:timecheck_ok», reference_delay, data_delay);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "rdref",
+        "definition": [
+          "rd"
+        ]
+      },
+      {
+        "at": "ddref",
+        "definition": [
+          "dd"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "timing-variant-scalar-delay-brackets",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire «clk:c», input wire «data:d», input wire «each:enabled»);\n  wire «rd:reference_delay», «dd:data_delay»;\n  wire «ts:timestamp_ok» = enabled;\n  wire «tc:timecheck_ok» = enabled;\n  specify\n    specparam «s:S» = -1, «h:H» = 3;\n    $setuphold(posedge «cref:c», «dref:d», «ss:S», «hh:H», ,\n      «tsref:timestamp_ok», «tcref:timecheck_ok», «rdref:reference_delay»[2], «ddref:data_delay»);\n    $recrem(posedge c, negedge d, S, H, ,\n      («tm2:timestamp_ok» ? 1 : 0), «tc2:timecheck_ok», reference_delay, data_delay);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "rdref",
+        "definition": [
+          "rd"
+        ]
+      },
+      {
+        "at": "ddref",
+        "definition": [
+          "dd"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "timing-variant-parenthesized-delay-brackets",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire «clk:c», input wire «data:d», input wire «each:enabled»);\n  wire «rd:reference_delay», «dd:data_delay»;\n  wire «ts:timestamp_ok» = enabled;\n  wire «tc:timecheck_ok» = enabled;\n  specify\n    specparam «s:S» = -1, «h:H» = 3;\n    $setuphold(posedge «cref:c», «dref:d», «ss:S», «hh:H», ,\n      «tsref:timestamp_ok», «tcref:timecheck_ok», «rdref:reference_delay»[(1:2:3)], «ddref:data_delay»);\n    $recrem(posedge c, negedge d, S, H, ,\n      («tm2:timestamp_ok» ? 1 : 0), «tc2:timecheck_ok», reference_delay, data_delay);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "rdref",
+        "definition": [
+          "rd"
+        ]
+      },
+      {
+        "at": "ddref",
+        "definition": [
+          "dd"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "timing-variant-data-delay-brackets",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire «clk:c», input wire «data:d», input wire «each:enabled»);\n  wire «rd:reference_delay», «dd:data_delay»;\n  wire «ts:timestamp_ok» = enabled;\n  wire «tc:timecheck_ok» = enabled;\n  specify\n    specparam «s:S» = -1, «h:H» = 3;\n    $setuphold(posedge «cref:c», «dref:d», «ss:S», «hh:H», ,\n      «tsref:timestamp_ok», «tcref:timecheck_ok», «rdref:reference_delay», «ddref:data_delay»[2]);\n    $recrem(posedge c, negedge d, S, H, ,\n      («tm2:timestamp_ok» ? 1 : 0), «tc2:timecheck_ok», reference_delay, data_delay);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "rdref",
+        "definition": [
+          "rd"
+        ]
+      },
+      {
+        "at": "ddref",
+        "definition": [
+          "dd"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "decl-type-parameter-lrm-forbidden-direct",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "6.20.3",
+    "files": {
+      "top.sv": "\npackage model;\n  class «param_class:P» #(type «formal:C»);\n    localparam type «alias:C_t» = «prefix:C»::«selector:T»;\n    «direct_prefix:C»::«direct_selector:T» «field:y»;\n  endclass\n  class «impl:X»;\n    typedef byte «type_member:T»;\n  endclass\n  typedef «type_use:P»#(«class_use:X») «concrete:P_X»;\nendpackage\nmodule top;\n  model::«from_package:P_X» h = new;\n  initial $display(h.«y:y»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "direct_prefix",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "direct_selector",
+        "definition": [
+          "type_member"
+        ]
+      },
+      {
+        "at": "y",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "y",
+        "hover": [
+          "byte"
+        ]
+      }
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "can select a class type only in a typedef"
+      ]
+    },
+    "cliErrors": [
+      "ScopeDependentType"
+    ]
+  },
+  {
+    "id": "decl-type-non-class-scoped-direct-variable",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "6.20.3",
+    "files": {
+      "top.sv": "\npackage kinds;\n  typedef enum { first, second } «enum_t:enum_t»;\n  typedef struct packed {logic field_a;} «struct_t:struct_t»;\n  typedef union packed {logic field_b; logic field_c;} «union_t:union_t»;\n  class «class_t:class_t»;\n    typedef int «payload_t:payload_t»;\n  endclass\n  interface class «iface_t:iface_t»;\n    pure virtual function void sample();\n  endclass\nendpackage\nmodule choose_categories #(\n  parameter type enum «E:E» = kinds::«E_default:enum_t»,\n  parameter type struct «S:S» = kinds::«S_default:struct_t»,\n  parameter type union «U:U» = kinds::«U_default:union_t»,\n  parameter type class «C:C» = kinds::«C_default:class_t»,\n  parameter type interface class «I:I» = kinds::«I_default:iface_t»\n);\n  «E_use:E» e;\n  «S_use:S» s;\n  «U_use:U» u;\n  «C_use:C» c;\n  «I_use:I» i;\n  C::payload_t x;\nendmodule\nmodule top;\n  choose_categories #(.«E_param:E»(kinds::«E_actual:enum_t»), .«S_param:S»(kinds::struct_t),\n                      .«U_param:U»(kinds::union_t), .«C_param:C»(kinds::class_t), .«I_param:I»(kinds::iface_t)) first_instance();\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "can select a class type only in a typedef"
+      ]
+    },
+    "cliErrors": [
+      "ScopeDependentType"
+    ]
+  },
+  {
+    "id": "decl-interface-overridden-typedef-as-direct-type",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "6.18; 25.8",
+    "files": {
+      "top.sv": "\npackage p;\n  class «comp:Holder» #(type T=int);\n    typedef T «inside:element_t»;\n  endclass\nendpackage\ninterface lane_if #(type «direct:payload_t» = p::Holder#(byte));\n  typedef «selected:payload_t» «exported:exported_t»;\nendinterface\nmodule worker(lane_if «formal:bus»);\n  typedef «iface_port:bus».«iface_type:exported_t» «alias:Export»;\n  typedef «class_alias:Export»::«type_member:element_t» «element:Element»;\n  localparam type «localparam_t:Direct» = «localprefix:Export»::«localtype:element_t»;\n  Export::element_t «left:left»;\n  «direct_use:Direct» «right:right»;\nendmodule\nmodule top;\n  lane_if «small:small_bus»();\n  lane_if #(.payload_t(p::Holder#(shortint))) «large:large_bus»();\n  worker first(.bus(«first_small:small_bus»)), second(.bus(«second_large:large_bus»));\n  initial $display(first.«out_left:left», second.«out_right:right»);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "expectedDiagnostics": {
+      "top.sv": [
+        "can select a class type only in a typedef"
+      ]
+    }
+  },
+  {
+    "id": "header-extern-port-attribute-only",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    ((* metadata *) input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "specify-simple-and-outer-specparam",
+    "defects": [
+      "D063"
+    ],
+    "lrm": "30.3,30.4,30.5",
+    "files": {
+      "top.sv": "module host(input wire «inp:a», output wire «out:z»);\n    specify\n      specparam «delay:GW» = 10:12:14;\n      («input_use:a» => «output_use:z») = «inner:GW»;\n    endspecify\n    buf #(«outer:GW») driver (z,a);\nendmodule\n"
+    },
+    "expectError": false,
+    "queries": [
+      {
+        "at": "input_use",
+        "definition": [
+          "inp"
+        ]
+      },
+      {
+        "at": "output_use",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "inner",
+        "definition": [
+          "delay"
+        ]
+      },
+      {
+        "at": "outer",
+        "definition": [
+          "delay"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "delay"
+    ],
+    "flags": [
+      "-Wshadow-value"
+    ],
+    "cliWarnings": {
+      "ShadowValue": 0
+    },
+    "diagnosticAbsent": [
+      "shadows a declaration in an outer scope"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "decl-shapes-ansi-ref-port-connected",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "\nmodule sample(input logic a, ref int «ref_arg:target», output logic y);\n  always_comb begin «ref_use:target» = int'(a); y = a; end\nendmodule\nmodule top(input logic a, output logic y);\n  int holder;\n  sample dut(.a(a), .«target:target»(holder), .y(y));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "ref_arg"
+        ]
+      }
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "decl-shapes-ansi-ref-port-name-omitted",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "\nmodule sample(input logic a, ref int «ref_arg:target», output logic y);\n  always_comb begin «ref_use:target» = int'(a); y = a; end\nendmodule\nmodule top(input logic a, output logic y);\n  int holder;\n  sample dut(.a(a), .y(y));\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "'ref' port 'target' cannot be left unconnected"
+      ]
+    },
+    "cliErrors": [
+      "RefPortUnconnected"
+    ]
+  },
+  {
+    "id": "decl-shapes-ansi-ref-port-variable-type-mismatch",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "\nmodule sample(input logic a, ref int «ref_arg:target», output logic y);\n  always_comb begin «ref_use:target» = int'(a); y = a; end\nendmodule\nmodule top(input logic a, output logic y);\n  int holder;\n  sample dut(.a(a), .«target:target»(a), .y(y));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "target",
+        "definition": [
+          "ref_arg"
+        ]
+      }
+    ],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "invalid expression for pass by reference"
+      ]
+    },
+    "cliErrors": [
+      "InvalidRefArg"
+    ]
+  },
+  {
+    "id": "unit-late-data-declared-first",
+    "defects": [
+      "D011"
+    ],
+    "lrm": "3.12.1",
+    "files": {
+      "top.sv": "int «late:last»;\nmodule top;\n  int a;\n  initial a = $unit::«use:last»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "late"
+        ]
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": false
+  },
+  {
+    "id": "type-operator-dynamic-array-element-2017",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int values[];\n  var type(values[0]) result;\nendmodule\n"
+    },
+    "queries": [],
+    "standard": "1800-2017",
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "cannot reference elements of dynamic objects"
+      ]
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-interface-port",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23; 25.4",
+    "files": {
+      "top.sv": "interface iface;\n  logic [7:0] «member:payload»;\nendinterface\nmodule consumer(iface «port:p»);\n  var type(«port_ref:p».«member_ref:payload») «value:sampled»;\n  initial «value_ref:sampled» = 1;\nendmodule\nmodule top;\n  iface «actual:i»();\n  consumer c(i);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port_ref",
+        "definition": [
+          "port",
+          "actual"
+        ]
+      },
+      {
+        "at": "member_ref",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "value_ref",
+        "definition": [
+          "value"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "type-operator-static-class-member-no-build",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "package p;\n  class ObjectName;\n    static int «field:word»;\n  endclass\nendpackage\nmodule top;\n  var type(p::ObjectName::«use:word») result;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "field"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "expectError": false
+  },
+  {
+    "id": "decl-type-parameter-lrm-alias",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "6.20.3",
+    "files": {
+      "top.sv": "\npackage model;\n  class «param_class:P» #(type «formal:C»);\n    localparam type «alias:C_t» = «prefix:C»::«selector:T»;\n    «alias_use:C_t» «field:y»;\n  endclass\n  class «impl:X»;\n    typedef byte «type_member:T»;\n  endclass\n  typedef «type_use:P»#(«class_use:X») «concrete:P_X»;\nendpackage\nmodule top;\n  model::«from_package:P_X» h = new;\n  initial $display(h.«y:y»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "prefix",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "selector",
+        "definition": [
+          "type_member"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "param_class"
+        ]
+      },
+      {
+        "at": "class_use",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "from_package",
+        "definition": [
+          "concrete"
+        ]
+      },
+      {
+        "at": "y",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "y",
+        "hover": [
+          "byte"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "decl-type-parameter-restricted-kinds",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "6.20.3",
+    "files": {
+      "top.sv": "\npackage kinds;\n  typedef enum { first, second } «enum_t:enum_t»;\n  typedef struct packed {logic field_a;} «struct_t:struct_t»;\n  typedef union packed {logic field_b; logic field_c;} «union_t:union_t»;\n  class «class_t:class_t»;\n    typedef int «payload_t:payload_t»;\n  endclass\n  interface class «iface_t:iface_t»;\n    pure virtual function void sample();\n  endclass\nendpackage\nmodule choose_categories #(\n  parameter type enum «E:E» = kinds::«E_default:enum_t»,\n  parameter type struct «S:S» = kinds::«S_default:struct_t»,\n  parameter type union «U:U» = kinds::«U_default:union_t»,\n  parameter type class «C:C» = kinds::«C_default:class_t»,\n  parameter type interface class «I:I» = kinds::«I_default:iface_t»\n);\n  «E_use:E» e;\n  «S_use:S» s;\n  «U_use:U» u;\n  «C_use:C» c;\n  «I_use:I» i;\n  typedef «C_scope:C»::«payload:payload_t» payload;\n  payload x;\nendmodule\nmodule top;\n  choose_categories #(.«E_param:E»(kinds::«E_actual:enum_t»), .«S_param:S»(kinds::struct_t),\n                      .«U_param:U»(kinds::union_t), .«C_param:C»(kinds::class_t), .«I_param:I»(kinds::iface_t)) first_instance();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "E_default",
+        "definition": [
+          "enum_t"
+        ]
+      },
+      {
+        "at": "S_default",
+        "definition": [
+          "struct_t"
+        ]
+      },
+      {
+        "at": "U_default",
+        "definition": [
+          "union_t"
+        ]
+      },
+      {
+        "at": "C_default",
+        "definition": [
+          "class_t"
+        ]
+      },
+      {
+        "at": "I_default",
+        "definition": [
+          "iface_t"
+        ]
+      },
+      {
+        "at": "E_use",
+        "definition": [
+          "E"
+        ]
+      },
+      {
+        "at": "E_param",
+        "definition": [
+          "E"
+        ]
+      },
+      {
+        "at": "S_use",
+        "definition": [
+          "S"
+        ]
+      },
+      {
+        "at": "S_param",
+        "definition": [
+          "S"
+        ]
+      },
+      {
+        "at": "U_use",
+        "definition": [
+          "U"
+        ]
+      },
+      {
+        "at": "U_param",
+        "definition": [
+          "U"
+        ]
+      },
+      {
+        "at": "C_use",
+        "definition": [
+          "C"
+        ]
+      },
+      {
+        "at": "C_param",
+        "definition": [
+          "C"
+        ]
+      },
+      {
+        "at": "I_use",
+        "definition": [
+          "I"
+        ]
+      },
+      {
+        "at": "I_param",
+        "definition": [
+          "I"
+        ]
+      },
+      {
+        "at": "C_scope",
+        "definition": [
+          "C"
+        ]
+      },
+      {
+        "at": "payload",
+        "definition": [
+          "payload_t"
+        ]
+      },
+      {
+        "at": "E_actual",
+        "definition": [
+          "enum_t"
+        ]
+      }
+    ],
+    "expectError": false
+  },
+  {
+    "id": "header-extern-port-order-mismatch",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter int «n:WIDTH»=8, parameter type «t:T»=logic)\n    (output logic [«iwidth:WIDTH»-1:0] «o:q», input «iref:T» «i:data»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "header-extern-explicit-parameter-order-mismatch",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module «proto:device» #(parameter int «pn:WIDTH»=8, parameter type «pt:T»=logic)\n    (input «pref:T» «pi:data», output logic [«pwidth:WIDTH»-1:0] «po:q»);\nmodule «impl:device» #(parameter type «t:T»=logic, parameter int «n:WIDTH»=8)\n    (input «iref:T» «i:data», output logic [«iwidth:WIDTH»-1:0] «o:q»);\n  assign «ob:q» = «ib:data»;\nendmodule : «end:device»\nmodule top;\n  wire [3:0] x;\n  «unit:device» #(.«nv:WIDTH»(4), .«tv:T»(byte)) «instance:u»(.«port:data»(8'd4), .«op:q»(x));\n  initial $display(u.«intern:q»);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "port-uwire-expression-not-merged",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input wire «formal:data»);\nendmodule\nmodule top(input wire clk);\n  uwire «single:one_driver» = clk;\n  sink u(.«connection:data»(!«actual:one_driver»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "connection",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "single"
+        ]
+      }
+    ],
+    "expectError": false,
+    "cliWarnings": {
+      "UWirePortNotMerged": 0
+    },
+    "diagnosticAbsent": [
+      "'uwire' net cannot be merged across port 'data'"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "specparam-related-references",
+    "defects": [
+      "D063"
+    ],
+    "lrm": "30.3, 31",
+    "files": {
+      "top.sv": "module m(input i, clk, output o);\n specify\n  specparam «decl:delay_n» = 1;\n  (i => o) = «delay:delay_n»;\n  $setup(i, posedge clk, «setup:delay_n»);\n endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "delay",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "setup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "flags": [
+      "-Wshadow-value"
+    ],
+    "cliWarnings": {
+      "ShadowValue": 0
+    },
+    "diagnosticAbsent": [
+      "shadows a declaration in an outer scope"
+    ],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-separate-proto-impl-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "proto.sv",
+      "impl.sv",
+      "top.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-separate-proto-top-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "proto.sv",
+      "top.sv",
+      "impl.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-separate-impl-proto-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "impl.sv",
+      "proto.sv",
+      "top.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-separate-impl-top-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "impl.sv",
+      "top.sv",
+      "proto.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-separate-top-proto-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "top.sv",
+      "proto.sv",
+      "impl.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-separate-top-impl-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "top.sv",
+      "impl.sv",
+      "proto.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-shared-proto-impl-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "proto.sv",
+      "impl.sv",
+      "top.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-shared-proto-top-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "proto.sv",
+      "top.sv",
+      "impl.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-shared-impl-proto-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "impl.sv",
+      "proto.sv",
+      "top.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-shared-impl-top-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "impl.sv",
+      "top.sv",
+      "proto.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-shared-top-proto-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "top.sv",
+      "proto.sv",
+      "impl.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-wildcard-shared-top-impl-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(.*);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "leaf_type",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "body_use",
+        "definition": [
+          "formal"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "top.sv",
+      "impl.sv",
+      "proto.sv"
+    ],
+    "expectError": false,
+    "cliErrors": []
+  },
+  {
+    "id": "extern-mismatch-separate-proto-impl-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "proto.sv",
+      "impl.sv",
+      "top.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-separate-proto-top-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "proto.sv",
+      "top.sv",
+      "impl.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-separate-impl-proto-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "impl.sv",
+      "proto.sv",
+      "top.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-separate-impl-top-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "impl.sv",
+      "top.sv",
+      "proto.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-separate-top-proto-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "top.sv",
+      "proto.sv",
+      "impl.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-separate-top-impl-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "entries": [
+      "top.sv",
+      "impl.sv",
+      "proto.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-shared-proto-impl-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "proto.sv",
+      "impl.sv",
+      "top.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-shared-proto-top-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "proto.sv",
+      "top.sv",
+      "impl.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-shared-impl-proto-top",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "impl.sv",
+      "proto.sv",
+      "top.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-shared-impl-top-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "impl.sv",
+      "top.sv",
+      "proto.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-shared-top-proto-impl",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "top.sv",
+      "proto.sv",
+      "impl.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-mismatch-shared-top-impl-proto",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "proto.sv": "extern module «proto:leaf»(input logic «formal:enable»);\n",
+      "impl.sv": "module «impl:leaf»(input int «decl:enable»);\n  wire x = «body_use:enable»;\nendmodule\n",
+      "top.sv": "module top;\n  «leaf_type:leaf» u(.«port_use:enable»(1'b1));\nendmodule\n"
+    },
+    "queries": [],
+    "settleDiagnostics": true,
+    "singleUnit": true,
+    "entries": [
+      "top.sv",
+      "impl.sv",
+      "proto.sv"
+    ],
+    "expectError": true,
+    "errors": {
+      "proto.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "extern-equivalent-no-attribute",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module leaf(input logic [7:0] x);\nmodule leaf(input logic [7:0] x);\nendmodule\nmodule top;\n    wire [7:0] data=0;\n    leaf u(data);\nendmodule\n"
+    },
+    "standard": "1800-2023",
+    "queries": [],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "extern-equivalent-attribute-on-implementation",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module leaf(input logic [7:0] x);\nmodule leaf((* evidence *) input logic [7:0] x);\nendmodule\nmodule top;\n    wire [7:0] data=0;\n    leaf u(data);\nendmodule\n"
+    },
+    "standard": "1800-2023",
+    "queries": [],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "extern-equivalent-attribute-on-prototype",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module leaf((* evidence *) input logic [7:0] x);\nmodule leaf(input logic [7:0] x);\nendmodule\nmodule top;\n    wire [7:0] data=0;\n    leaf u(data);\nendmodule\n"
+    },
+    "standard": "1800-2023",
+    "queries": [],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "extern-equivalent-equivalent-port-types",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module leaf(input logic [7:0] x);\nmodule leaf(input wire logic [7:0] x);\nendmodule\nmodule top;\n    wire [7:0] data=0;\n    leaf u(data);\nendmodule\n"
+    },
+    "standard": "1800-2023",
+    "queries": [],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "extern-equivalent-incompatible-port-types",
+    "defects": [
+      "D049"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "top.sv": "extern module leaf(input logic [7:0] x);\nmodule leaf(input logic signed [7:0] x);\nendmodule\nmodule top;\n    wire [7:0] data=0;\n    leaf u(data);\nendmodule\n"
+    },
+    "standard": "1800-2023",
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "extern module 'leaf' does not match implementation"
+      ]
+    },
+    "cliErrors": [
+      "ExternDeclMismatchImpl"
+    ]
+  },
+  {
+    "id": "config-parent-scope-bare-parameter-shared",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(OUTER + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[7:0]"
+        ]
+      }
+    ],
+    "singleUnit": true,
+    "cliErrors": [],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[7:0]"
+    },
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parent-scope-bare-parameter-separate",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(OUTER + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[7:0]"
+        ]
+      }
+    ],
+    "singleUnit": false,
+    "cliErrors": [],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[7:0]"
+    },
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parameter-single-term",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(top.OUTER));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[6:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[6:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parameter-parenthesized-term",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(((top.OUTER))));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[6:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[6:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parameter-configuration-local-arithmetic",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(SEL + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[4:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[4:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parameter-package-qualified-arithmetic",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(cfg_values::CONSTANT + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[5:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[5:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parameter-package-value-member",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(cfg_values::PAYLOAD.amount + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[5:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[5:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parameter-default-value",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH());\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[1:0]"
+        ]
+      }
+    ],
+    "expectError": false,
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[1:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parameter-binary-operator",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(«error:top.OUTER» + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ],
+    "diagnosticAnchors": {
+      "error": {
+        "message": "a hierarchical name must be the entire configuration parameter expression",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "config-parameter-parenthesized-operand",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH((«error:top.OUTER») + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ],
+    "diagnosticAnchors": {
+      "error": {
+        "message": "a hierarchical name must be the entire configuration parameter expression",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "config-parameter-unary-operator",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(+«error:top.OUTER»));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ],
+    "diagnosticAnchors": {
+      "error": {
+        "message": "a hierarchical name must be the entire configuration parameter expression",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "config-parameter-concatenation",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH({«error:top.OUTER»}));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ],
+    "diagnosticAnchors": {
+      "error": {
+        "message": "a hierarchical name must be the entire configuration parameter expression",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "config-parameter-conditional",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(1 ? «error:top.OUTER» : 3));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ],
+    "diagnosticAnchors": {
+      "error": {
+        "message": "a hierarchical name must be the entire configuration parameter expression",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "config-parameter-unevaluated-branch",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(0 && «error:top.OUTER»));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ],
+    "diagnosticAnchors": {
+      "error": {
+        "message": "a hierarchical name must be the entire configuration parameter expression",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "config-parameter-built-in-argument",
+    "defects": [
+      "D003"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH($clog2(«error:top.OUTER»)));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "a hierarchical name must be the entire configuration parameter expression"
+      ]
+    },
+    "cliErrors": [
+      "ConfigParamHierarchicalTerm"
+    ],
+    "diagnosticAnchors": {
+      "error": {
+        "message": "a hierarchical name must be the entire configuration parameter expression",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "uwire-literal-actual",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input uwire data);  endmodule\nmodule top(input wire clk);  sink u(.data(«connection:1'b1»)); endmodule\n"
+    },
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "cliWarnings": {
+      "UWirePortNotMerged": 1
+    },
+    "queries": [],
+    "expectError": false,
+    "diagnosticAnchors": {
+      "connection": {
+        "message": "'uwire' net cannot be merged across port 'data'",
+        "severity": 2
+      }
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "uwire-variable-actual",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input uwire data);  endmodule\nmodule top(input wire clk); logic value=clk; sink u(.data(«connection:value»)); endmodule\n"
+    },
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "cliWarnings": {
+      "UWirePortNotMerged": 1
+    },
+    "queries": [],
+    "expectError": false,
+    "diagnosticAnchors": {
+      "connection": {
+        "message": "'uwire' net cannot be merged across port 'data'",
+        "severity": 2
+      }
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "uwire-formal-variable",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input var logic data);  endmodule\nmodule top(input wire clk); uwire value=clk; sink u(.data(«connection:value»)); endmodule\n"
+    },
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "cliWarnings": {
+      "UWirePortNotMerged": 1
+    },
+    "queries": [],
+    "expectError": false,
+    "diagnosticAnchors": {
+      "connection": {
+        "message": "'uwire' net cannot be merged across port 'data'",
+        "severity": 2
+      }
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "uwire-output-variable-actual",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(output uwire data); assign data = 1'b0; endmodule\nmodule top(input wire clk); logic value; sink u(.data(«connection:value»)); endmodule\n"
+    },
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "cliWarnings": {
+      "UWirePortNotMerged": 1
+    },
+    "queries": [],
+    "expectError": false,
+    "diagnosticAnchors": {
+      "connection": {
+        "message": "'uwire' net cannot be merged across port 'data'",
+        "severity": 2
+      }
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "uwire-merged-different-net-types",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input uwire data);  endmodule\nmodule top(input wire clk); wire value=clk; sink u(.data(value)); endmodule\n"
+    },
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "cliWarnings": {
+      "UWirePortNotMerged": 0
+    },
+    "queries": [],
+    "expectError": false,
+    "diagnosticAbsent": [
+      "'uwire' net cannot be merged across port 'data'"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "uwire-omitted-default",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input uwire data = 1'b1);  endmodule\nmodule top(input wire clk);  sink u(); endmodule\n"
+    },
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "cliWarnings": {
+      "UWirePortNotMerged": 0
+    },
+    "queries": [],
+    "expectError": false,
+    "diagnosticAbsent": [
+      "'uwire' net cannot be merged across port 'data'"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "uwire-explicitly-unconnected",
+    "defects": [
+      "D007"
+    ],
+    "lrm": "23.3.3.6",
+    "files": {
+      "top.sv": "module sink(input uwire data);  endmodule\nmodule top(input wire clk);  sink u(.data()); endmodule\n"
+    },
+    "flags": [
+      "-Wuwire-port-not-merged"
+    ],
+    "cliWarnings": {
+      "UWirePortNotMerged": 0
+    },
+    "queries": [],
+    "expectError": false,
+    "diagnosticAbsent": [
+      "'uwire' net cannot be merged across port 'data'"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "unnamed-ref-empty-ordered",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "module leaf(slot[1:0], ready); ref int slot; input ready; endmodule\nmodule top; leaf dut(,1'b0); endmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "an unnamed 'ref' port has been left unconnected"
+      ]
+    },
+    "cliErrors": [
+      "RefPortUnnamedUnconnected"
+    ]
+  },
+  {
+    "id": "explicit-empty-ref-anchor",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "module leaf(input logic start, ref int target, input logic end_);  endmodule\nmodule top; leaf dut(1'b0, «blank:,»1'b1); endmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "'ref' port 'target' cannot be left unconnected"
+      ]
+    },
+    "cliErrors": [
+      "RefPortUnconnected"
+    ],
+    "diagnosticAnchors": {
+      "blank": {
+        "message": "'ref' port 'target' cannot be left unconnected",
+        "point": true,
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "ordered-ref-connected",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "module leaf(ref int target);  endmodule\nmodule top; int storage; leaf dut(storage); endmodule\n"
+    },
+    "queries": [],
+    "expectError": false,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "implicit-ref-connected",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "module leaf(ref int target);  endmodule\nmodule top; int target; leaf dut(.target); endmodule\n"
+    },
+    "queries": [],
+    "expectError": false,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "wildcard-ref-connected",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "module leaf(ref int target);  endmodule\nmodule top; int target; leaf dut(.*); endmodule\n"
+    },
+    "queries": [],
+    "expectError": false,
+    "cliErrors": [],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "wildcard-overridden-empty",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "module leaf(ref int target);  endmodule\nmodule top; int target; leaf dut(.target(), .*); endmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "'ref' port 'target' cannot be left unconnected"
+      ]
+    },
+    "cliErrors": [
+      "RefPortUnconnected"
+    ]
+  },
+  {
+    "id": "distinct-declarations-shadow",
+    "defects": [
+      "D063"
+    ],
+    "lrm": "30.3; 23.9",
+    "files": {
+      "top.sv": "module top; int value; initial begin int «inner:value»; value = 3; end endmodule\n"
+    },
+    "flags": [
+      "-Wshadow-value"
+    ],
+    "cliWarnings": {
+      "ShadowValue": 1
+    },
+    "diagnosticAnchors": {
+      "inner": {
+        "message": "shadows a declaration in an outer scope",
+        "severity": 2,
+        "point": true
+      }
+    },
+    "queries": [],
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "ref-port-illegal-default",
+    "defects": [
+      "D008"
+    ],
+    "lrm": "23.3.3.2",
+    "files": {
+      "top.sv": "module leaf(ref int target = 2); endmodule\nmodule top; int holder; leaf dut(.target(holder)); endmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "cliErrors": [
+      "DisallowedPortDefault"
+    ]
+  },
+  {
+    "id": "extern-wildcard-missing-prototype",
+    "defects": [
+      "D064"
+    ],
+    "lrm": "23.5",
+    "files": {
+      "impl.sv": "module leaf(.*); endmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "impl.sv": [
+        "could not find extern declaration for 'leaf' from which to take port list"
+      ]
+    },
+    "cliErrors": [
+      "MissingExternWildcardPorts"
+    ]
+  },
+  {
+    "id": "config-localparam-shadows-parent-name",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam OUTER = 4;\n  design top;\n  instance top.u use #(.WIDTH(OUTER + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[4:0]"
+        ]
+      }
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[4:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-distinct-parent-parameterizations",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "config chosen;\n  design top;\n  cell leaf use #(.WIDTH(OUTER + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 1);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule branch #(parameter int OUTER = 2);\n  leaf u();\nendmodule\nmodule top;\n  branch #(6) left();\n  branch #(3) right();\n  initial $display(left.u.«left_access:data», right.u.«right_access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "left_access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[6:0]"
+        ]
+      },
+      {
+        "at": "right_access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[3:0]"
+        ]
+      }
+    ],
+    "oracleMember": {
+      "instance": "top.right.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[3:0]"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parent-type-parameter",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "config chosen;\n  design top;\n  instance top.u use #(.T(OUTER_T));\nendconfig\nmodule leaf #(parameter type T = byte);\n  T «data:data»;\nendmodule\nmodule top #(parameter type OUTER_T = shortint);\n  leaf u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "shortint"
+        ]
+      }
+    ],
+    "oracleMember": {
+      "instance": "top.u",
+      "typeScope": "top",
+      "member": "data",
+      "at": "data",
+      "typeContains": "shortint"
+    },
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-parent-user-constant-function-forbidden",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(parent_value()));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  function automatic int parent_value(); return 7; endfunction\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [],
+    "expectError": true,
+    "cliErrors": [
+      "ConfigParamUserFunction"
+    ],
+    "errors": {
+      "top.sv": [
+        "configuration parameter expressions cannot call user-defined functions"
+      ]
+    }
+  },
+  {
+    "id": "config-parent-parameter-declared-after-instance",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3",
+    "files": {
+      "top.sv": "package cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(OUTER + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  leaf #(.WIDTH(3)) u();\n  localparam int OUTER = 7;\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "queries": [
+      {
+        "at": "access",
+        "definition": [
+          "data"
+        ],
+        "hover": [
+          "[7:0]"
+        ]
+      }
+    ],
+    "singleUnit": true,
+    "cliErrors": [],
+    "oracleMember": {
+      "instance": "top.u",
+      "member": "data",
+      "at": "data",
+      "typeContains": "[7:0]"
+    },
+    "expectError": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "config-bare-compilation-unit-parameter-not-imported",
+    "defects": [
+      "D065"
+    ],
+    "lrm": "33.4.3, 23.11",
+    "flags": [
+      "--top",
+      "chosen"
+    ],
+    "files": {
+      "top.sv": "localparam int UNIT_ONLY = 7;\npackage cfg_values;\n  localparam int CONSTANT = 5;\n  localparam struct packed { byte amount; } PAYLOAD = '{5};\nendpackage\nconfig chosen;\n  localparam SEL = 4;\n  design top;\n  instance top.u use #(.WIDTH(UNIT_ONLY + 1));\nendconfig\nmodule leaf #(parameter int WIDTH = 2);\n  wire [WIDTH-1:0] «data:data» = '0;\nendmodule\nmodule top;\n  localparam int OUTER = 7;\n  leaf #(.WIDTH(3)) u();\n  initial $display(u.«access:data»);\nendmodule\n"
+    },
+    "queries": [],
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "use of undeclared identifier 'UNIT_ONLY'"
+      ]
+    }
+  },
+  {
+    "id": "timing-event-multibit-condition",
+    "defects": [
+      "D032"
+    ],
+    "lrm": "31.7",
+    "files": {
+      "top.sv": "module top(input wire d, clk, input wire [3:0] «decl:mask»);\n  specify $setup(d &&& «cond:mask», posedge clk, 2); endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cond",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "pulse-global-single-limit",
+    "defects": [
+      "D036"
+    ],
+    "lrm": "30.7.1",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$ = 1;\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "pulse-fractional-reversed-limits",
+    "defects": [
+      "D037"
+    ],
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, «limit:0.75»);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "diagnosticAnchors": {
+      "limit": {
+        "message": "error limit must be at least the reject limit",
+        "severity": 1
+      }
+    },
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "error limit must be at least the reject limit"
+      ]
+    },
+    "cliErrors": [
+      "PathPulseLimitOrder"
+    ]
+  },
+  {
+    "id": "pulse-fractional-ordered-limits",
+    "defects": [
+      "D037"
+    ],
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module timed(input wire «inp:din», output wire «out:qout»);\n  assign «passthrough_out:qout» = «passthrough_in:din»;\n  specify\n    specparam «delay:DELAY» = 4;\n    specparam PATHPULSE$«in_id:din»$«out_id:qout» = (1, 1.25);\n    pulsestyle_ondetect «style:qout»;\n    showcancelled «show:qout»;\n    («pathin:din» => «pathout:qout») = «pathdelay:DELAY»;\n  endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-concrete-type-alias-scope",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "8.23",
+    "files": {
+      "top.sv": "class Known;\n  typedef int «decl:element_t»;\nendclass\ntypedef Known KnownAlias;\nmodule top;\n  KnownAlias::«use:element_t» value;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-type-parameter-value-scope",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "8.23",
+    "files": {
+      "top.sv": "class Known;\n  localparam int «decl:Value» = 7;\nendclass\nclass Receiver #(type T = Known);\n  localparam int Size = T::«use:Value»;\nendclass\nmodule top;\n  Receiver#() r;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-type-parameter-qualified-prefix",
+    "defects": [
+      "D042"
+    ],
+    "lrm": "6.20.3; 8.23",
+    "files": {
+      "top.sv": "package p;\n  class Known;\n    typedef int element_t;\n  endclass\n  localparam type Alias = Known;\nendpackage\nmodule top;\n  p::«prefix:Alias»::element_t value;\nendmodule\n"
+    },
+    "queries": [],
+    "diagnosticAnchors": {
+      "prefix": {
+        "message": "can select a class type only in a typedef",
+        "severity": 1
+      }
+    },
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "can select a class type only in a typedef"
+      ]
+    },
+    "cliErrors": [
+      "ScopeDependentType"
+    ]
+  },
+  {
+    "id": "type-operator-string-element",
+    "defects": [
+      "D020"
+    ],
+    "lrm": "6.16; 6.23",
+    "files": {
+      "top.sv": "module top;\n  string value;\n  var type(«element:value[0]») letter;\nendmodule\n"
+    },
+    "queries": [],
+    "diagnosticAnchors": {
+      "element": {
+        "message": "cannot reference elements of dynamic objects",
+        "severity": 1
+      }
+    },
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "cannot reference elements of dynamic objects"
+      ]
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "timing-delayed-terminal-named-constant-and-real",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire clk, data, input int runtime_delay);\n  wire «reference:reference_delay», «data:data_delay»;\n  specify\n    specparam «delay_param:DELAY» = 2;\n    $recrem(posedge clk, data, 1, 2, , , ,\n      «reference_arg:reference_delay»[«delay_use:DELAY»], «data_arg:data_delay»[1.25]);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "reference_arg",
+        "definition": [
+          "reference"
+        ]
+      },
+      {
+        "at": "data_arg",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "delay_use",
+        "definition": [
+          "delay_param"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "timing-delayed-terminal-nonconstant-minimum",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire clk, data, input int runtime_delay);\n  wire «reference:reference_delay», «data:data_delay»;\n  specify\n    specparam «delay_param:DELAY» = 2;\n    $recrem(posedge clk, data, 1, 2, , , ,\n      «reference_arg:reference_delay»[runtime_delay:2:3], «data_arg:data_delay»[1]);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "reference_arg",
+        "definition": [
+          "reference"
+        ]
+      },
+      {
+        "at": "data_arg",
+        "definition": [
+          "data"
+        ]
+      }
+    ],
+    "expectError": true,
+    "expectedDiagnostics": {
+      "top.sv": [
+        "reference to non-constant variable 'runtime_delay'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ]
+  },
+  {
+    "id": "timing-delayed-terminal-nonnumeric-data-delay",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire clk, data, input int runtime_delay);\n  wire «reference:reference_delay», «data:data_delay»;\n  specify\n    specparam «delay_param:DELAY» = 2;\n    $recrem(posedge clk, data, 1, 2, , , ,\n      «reference_arg:reference_delay»[1], «data_arg:data_delay»[string'(\"invalid\")]);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "reference_arg",
+        "definition": [
+          "reference"
+        ]
+      },
+      {
+        "at": "data_arg",
+        "definition": [
+          "data"
+        ]
+      }
+    ],
+    "expectError": true,
+    "expectedDiagnostics": {
+      "top.sv": [
+        "is not numeric"
+      ]
+    },
+    "cliErrors": [
+      "DelayNotNumeric"
+    ]
+  },
+  {
+    "id": "timing-delayed-terminal-invalid-two-value-range",
+    "defects": [
+      "D038"
+    ],
+    "lrm": "31.3; 31.9; A.7.5.2",
+    "files": {
+      "top.sv": "module timed(input wire clk, data, input int runtime_delay);\n  wire «reference:reference_delay», «data:data_delay»;\n  specify\n    specparam «delay_param:DELAY» = 2;\n    $recrem(posedge clk, data, 1, 2, , , ,\n      «reference_arg:reference_delay»[2:1], «data_arg:data_delay»[1]);\n  endspecify\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "reference_arg",
+        "definition": [
+          "reference"
+        ]
+      },
+      {
+        "at": "data_arg",
+        "definition": [
+          "data"
+        ]
+      }
+    ],
+    "expectError": true,
+    "expectedDiagnostics": {
+      "top.sv": [
+        "expected ':'"
+      ]
+    }
+  },
+  {
+    "id": "unit-data-initialization-order",
+    "defects": [
+      "D011"
+    ],
+    "lrm": "3.12.1",
+    "files": {
+      "top.sv": "int «before:earlier»;\nmodule top;\n  int i = «first:earlier»;\n  int j = $unit::«second:later»;\nendmodule\nint «after:later»;\n"
+    },
+    "queries": [
+      {
+        "at": "first",
+        "definition": [
+          "before"
+        ]
+      },
+      {
+        "at": "second",
+        "definition": []
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "used before its declaration"
+      ]
+    },
+    "cliErrors": [
+      "UsedBeforeDeclared"
+    ],
+    "open": [
+      "top.sv"
+    ]
+  },
+  {
+    "id": "unit-data-later-input-file",
+    "defects": [
+      "D011"
+    ],
+    "lrm": "3.12.1",
+    "files": {
+      "top.sv": "module top;\n  initial $display($unit::«second:later»);\nendmodule\n",
+      "later.sv": "int «after:later»;\n"
+    },
+    "queries": [
+      {
+        "at": "second",
+        "definition": []
+      }
+    ],
+    "settleDiagnostics": false,
+    "expectError": true,
+    "errors": {
+      "top.sv": [
+        "used before its declaration"
+      ]
+    },
+    "cliErrors": [
+      "UsedBeforeDeclared"
+    ],
+    "open": [
+      "top.sv"
+    ]
+  }
+]

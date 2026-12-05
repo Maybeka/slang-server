@@ -1,0 +1,429 @@
+[
+  {
+    "id": "dot-in-escaped-member",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module top;\n  class Packet;\n    int \\field.part ;\n    int \\input ;\n    int ordinary;\n  endclass\n  Packet obj = new;\n  int data;\n  initial data = obj.«cursor:;»\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "field.part": true
+        },
+        "compileCompletion": {
+          "label": "field.part",
+          "insertedText": "\\field.part ",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "escaped-keyword-member",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module top;\n  class Packet;\n    int \\field.part ;\n    int \\input ;\n    int ordinary;\n  endclass\n  Packet obj = new;\n  int data;\n  initial data = obj.«cursor:;»\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "input": true
+        },
+        "compileCompletion": {
+          "label": "input",
+          "insertedText": "\\input ",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "plain-member-control",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module top;\n  class Packet;\n    int \\field.part ;\n    int \\input ;\n    int ordinary;\n  endclass\n  Packet obj = new;\n  int data;\n  initial data = obj.«cursor:;»\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "ordinary": true
+        },
+        "compileCompletion": {
+          "label": "ordinary",
+          "insertedText": "ordinary",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "escaped-keyword-port-association",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module leaf(input wire \\input , input wire \\in.extra , input wire ordinary);\nendmodule\nmodule top;\n  wire \\input , \\in.extra , ordinary;\n  leaf u(.«cursor:)»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "input": true
+        },
+        "compileCompletion": {
+          "label": "input",
+          "insertedText": "\\input (\\input )",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dot-in-port-association",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module leaf(input wire \\input , input wire \\in.extra , input wire ordinary);\nendmodule\nmodule top;\n  wire \\input , \\in.extra , ordinary;\n  leaf u(.«cursor:)»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "in.extra": true
+        },
+        "compileCompletion": {
+          "label": "in.extra",
+          "insertedText": "\\in.extra (\\in.extra )",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "plain-port-control",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module leaf(input wire \\input , input wire \\in.extra , input wire ordinary);\nendmodule\nmodule top;\n  wire \\input , \\in.extra , ordinary;\n  leaf u(.«cursor:)»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "ordinary": true
+        },
+        "compileCompletion": {
+          "label": "ordinary",
+          "insertedText": "ordinary(ordinary)",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "escaped-keyword-argument-association",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module top;\n  function automatic int measure(input int \\end = 3,\n                                 input int \\arg.left = 5, input int ordinary=2);\n    return 0;\n  endfunction\n  int value, \\end , \\arg.left , ordinary;\n  initial value = measure(.«cursor:)»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "end": true
+        },
+        "compileCompletion": {
+          "label": "end",
+          "insertedText": "\\end (\\end )",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dot-in-argument-association",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module top;\n  function automatic int measure(input int \\end = 3,\n                                 input int \\arg.left = 5, input int ordinary=2);\n    return 0;\n  endfunction\n  int value, \\end , \\arg.left , ordinary;\n  initial value = measure(.«cursor:)»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "arg.left": true
+        },
+        "compileCompletion": {
+          "label": "arg.left",
+          "insertedText": "\\arg.left (\\arg.left )",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "plain-argument-control",
+    "lrm": "5.6.1",
+    "files": {
+      "top.sv": "module top;\n  function automatic int measure(input int \\end = 3,\n                                 input int \\arg.left = 5, input int ordinary=2);\n    return 0;\n  endfunction\n  int value, \\end , \\arg.left , ordinary;\n  initial value = measure(.«cursor:)»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "ordinary": true
+        },
+        "compileCompletion": {
+          "label": "ordinary",
+          "insertedText": "ordinary(ordinary)",
+          "stripSnippetPlaceholders": true
+        }
+      }
+    ],
+    "defects": [
+      "L06"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "array-map-completion-1800-2017",
+    "lrm": "7.12",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": null,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-weak-completion-1800-2017",
+    "lrm": "8.30,G.7",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "module top; std::«at:mailbox» #(int) handle; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "weak_reference": null,
+          "mailbox": true
+        }
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "user-weak-completion-1800-2017",
+    "lrm": "8.30,G.7",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "package mine; class weak_reference; endclass endpackage\nmodule top; mine::«at:weak_reference» handle; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "weak_reference": true
+        }
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "array-map-use-1800-2017",
+    "lrm": "7.12",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "\nmodule top;\n int values[] = '{1,2,3};\n int result[] = values.«method:map» with (item+1);\n initial $display(result.size());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "method",
+        "definition": []
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": [
+        "language feature is not supported in version 1800-2017"
+      ]
+    },
+    "cliErrors": [
+      "WrongLanguageVersion"
+    ]
+  },
+  {
+    "id": "array-map-completion-1800-2023",
+    "lrm": "7.12",
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": true,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-weak-completion-1800-2023",
+    "lrm": "8.30,G.7",
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "module top; std::«at:mailbox» #(int) handle; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "weak_reference": true,
+          "mailbox": true
+        }
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "user-weak-completion-1800-2023",
+    "lrm": "8.30,G.7",
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "package mine; class weak_reference; endclass endpackage\nmodule top; mine::«at:weak_reference» handle; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "weak_reference": true
+        }
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "array-map-use-1800-2023",
+    "lrm": "7.12",
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "\nmodule top;\n int values[] = '{1,2,3};\n int result[] = values.«method:map» with (item+1);\n initial $display(result.size());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "method",
+        "definition": []
+      }
+    ],
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "negative-std-weak-before-2023",
+    "lrm": "8.30,G.7",
+    "files": {
+      "top.sv": "class Node; endclass\nmodule host;\nstd::weak_reference #(Node) h;\nendmodule\nmodule audit_recovery; int «decl:sentinel»; initial $display(«use:sentinel»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "standard": "1800-2017",
+    "configureBuild": true,
+    "defects": [
+      "L10"
+    ],
+    "errors": {
+      "top.sv": [
+        "language feature is not supported in version 1800-2017; use the --std option to select a supported language version"
+      ]
+    },
+    "cliErrors": [
+      "WrongLanguageVersion"
+    ]
+  }
+]

@@ -115,10 +115,17 @@ endmodule
     CHECK(always.selectionRange.start == hdl.before("always_ff").getPosition());
     CHECK(always.selectionRange.end == hdl.after("always_ff").getPosition());
     REQUIRE(always.children.has_value());
-    REQUIRE(always.children->size() == 2);
-    CHECK((*always.children)[0].name == "local_value");
+    REQUIRE(always.children->size() == 1);
 
-    const auto& conditional = (*always.children)[1];
+    const auto& process = always.children->front();
+    CHECK(process.name == "process_block");
+    CHECK(process.selectionRange.start == hdl.before("process_block").getPosition());
+    CHECK(process.selectionRange.end == hdl.after("process_block").getPosition());
+    REQUIRE(process.children.has_value());
+    REQUIRE(process.children->size() == 2);
+    CHECK((*process.children)[0].name == "local_value");
+
+    const auto& conditional = (*process.children)[1];
     CHECK(conditional.name == "if");
     CHECK(conditional.range.start == hdl.before("if (enabled)").getPosition());
     CHECK(conditional.range.end == hdl.after("end : fallback_block").getPosition());
@@ -126,7 +133,13 @@ endmodule
     REQUIRE(conditional.children.has_value());
     REQUIRE(conditional.children->size() == 2);
 
-    const auto& loop = conditional.children->front();
+    const auto& conditionalBlock = conditional.children->front();
+    CHECK(conditionalBlock.name == "conditional_block");
+    CHECK(conditionalBlock.selectionRange.start == hdl.before("conditional_block").getPosition());
+    REQUIRE(conditionalBlock.children.has_value());
+    REQUIRE(conditionalBlock.children->size() == 1);
+
+    const auto& loop = conditionalBlock.children->front();
     CHECK(loop.name == "for");
     CHECK(loop.range.start == hdl.before("for (int").getPosition());
     CHECK(loop.range.end == hdl.after("end : loop_block").getPosition());
@@ -134,7 +147,13 @@ endmodule
     REQUIRE(loop.children.has_value());
     REQUIRE(loop.children->size() == 1);
 
-    const auto& caseStatement = loop.children->front();
+    const auto& loopBlock = loop.children->front();
+    CHECK(loopBlock.name == "loop_block");
+    CHECK(loopBlock.selectionRange.start == hdl.before("loop_block").getPosition());
+    REQUIRE(loopBlock.children.has_value());
+    REQUIRE(loopBlock.children->size() == 1);
+
+    const auto& caseStatement = loopBlock.children->front();
     CHECK(caseStatement.name == "case");
     CHECK(caseStatement.range.start == hdl.before("case (state)").getPosition());
     CHECK(caseStatement.range.end == hdl.after("endcase").getPosition());
@@ -146,12 +165,16 @@ endmodule
     CHECK(elseIf.range.end == hdl.after("end : fallback_block").getPosition());
     CHECK(elseIf.selectionRange.end == hdl.after("else if").getPosition());
     REQUIRE(elseIf.children.has_value());
-    REQUIRE(elseIf.children->size() == 1);
+    REQUIRE(elseIf.children->size() == 2);
+    CHECK(elseIf.children->front().name == "retry_block");
 
-    const auto& fallback = elseIf.children->front();
+    const auto& fallback = elseIf.children->back();
     CHECK(fallback.name == "else");
     CHECK(fallback.range.start == hdl.before("else begin").getPosition());
     CHECK(fallback.range.end == hdl.after("end : fallback_block").getPosition());
+    REQUIRE(fallback.children.has_value());
+    REQUIRE(fallback.children->size() == 1);
+    CHECK(fallback.children->front().name == "fallback_block");
 
     const auto& assign = members[5];
     CHECK(assign.name == "assign");

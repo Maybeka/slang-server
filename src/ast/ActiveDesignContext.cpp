@@ -238,9 +238,16 @@ void copyParameterOverrides(ast::HierarchyOverrideNode& shallowOverride,
 }
 
 const ast::Symbol* lookupDesignSymbol(std::string_view path, ast::Compilation& designCompilation) {
+    // An internal symbol path can include segments that cannot be parsed as an
+    // SV expression. In that case, leave the query on its already-bound symbol.
+    Diagnostics diagnostics;
+    const auto& name = designCompilation.tryParseName(path, diagnostics);
+    if (!diagnostics.empty())
+        return nullptr;
+
     ast::LookupResult result;
     ast::ASTContext context(designCompilation.getRoot(), ast::LookupLocation::max);
-    ast::Lookup::name(designCompilation.parseName(path), context,
+    ast::Lookup::name(name, context,
                       ast::LookupFlags::AllowUnnamedGenerate |
                           ast::LookupFlags::NoBodyScopeDependencies, result);
     return result.found;
@@ -282,6 +289,10 @@ void ActiveDesignContext::bindInstance(const ast::InstanceSymbol& instance) {
 
 std::shared_ptr<ast::Compilation> ActiveDesignContext::retainCompilation() const {
     return std::shared_ptr<ast::Compilation>(m_analysis, &m_analysis->compilation);
+}
+
+bool ActiveDesignContext::hasConfiguredProviders() const {
+    return m_analysis->hasConfiguredProviders();
 }
 
 const ast::InstanceSymbol* ActiveDesignContext::getBoundInstance(std::string_view name) const {
@@ -337,6 +348,12 @@ void ActiveDesignContext::applyOverrides(ast::Compilation& shallowCompilation) c
 }
 
 const ast::Symbol* ActiveDesignContext::getDesignSymbol(const ast::Symbol& shallowSymbol) const {
+    // Pattern variables and randsequence productions live in lexical regions
+    // outside the instance member map, where lookup can find an outer homonym.
+    if (shallowSymbol.kind == ast::SymbolKind::PatternVar ||
+        shallowSymbol.kind == ast::SymbolKind::RandSeqProduction)
+        return nullptr;
+
     if (auto* definition = shallowSymbol.as_if<ast::DefinitionSymbol>()) {
         auto it = m_definitions.find(std::string(definition->name));
         return it == m_definitions.end() ? nullptr : &it->second.instance->getDefinition();

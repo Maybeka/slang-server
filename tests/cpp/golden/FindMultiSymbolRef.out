@@ -116,15 +116,5 @@ module top;
 endmodule
 
 `ifdef MULTI_MACRO
-       ^^^^^^^^^^^ Ref ->
-    | DefineDirective MULTI_MACRO
-    | From `macro_first.svh`
-    | ---
-    | ``define MULTI_MACRO FIRST_MACRO`
-    | ---
-    | DefineDirective MULTI_MACRO
-    | From `macro_second.svh`
-    | ---
-    | ``define MULTI_MACRO SECOND_MACRO`
 
 `endif

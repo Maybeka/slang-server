@@ -66,11 +66,14 @@ const slang::ast::Symbol* SymbolIndexer::getSymbol(const slang::parsing::Token* 
 }
 
 const slang::ast::Symbol* SymbolIndexer::getSymbol(const slang::syntax::SyntaxNode* node) const {
-    auto it = syntex.find(node);
-    if (it == syntex.end()) {
-        return nullptr;
-    }
-    return it->second.back();
+    auto symbols = getSymbols(node);
+    return symbols.empty() ? nullptr : symbols.back();
+}
+
+std::span<const ast::Symbol* const> SymbolIndexer::getSymbols(const syntax::SyntaxNode* node) const {
+    auto found = syntex.find(node);
+    return found == syntex.end() ? std::span<const ast::Symbol* const>{}
+                                 : std::span<const ast::Symbol* const>(found->second);
 }
 
 std::span<const slang::ast::Symbol* const> SymbolIndexer::getSymbols(
@@ -253,7 +256,7 @@ void SymbolIndexer::indexInstanceSyntax(const slang::syntax::HierarchicalInstanc
 
                             const slang::ast::Symbol* inner = &connection->port;
                             if (auto* port = connection->port.as_if<slang::ast::PortSymbol>();
-                                port && port->internalSymbol) {
+                                port && port->internalSymbol && !getExplicitNonAnsiPort(*port)) {
                                 inner = port->internalSymbol;
                             }
                             indexedConnection |= addConnection(outer, inner);
@@ -270,7 +273,7 @@ void SymbolIndexer::indexInstanceSyntax(const slang::syntax::HierarchicalInstanc
 
                         const slang::ast::Symbol* inner = maybePortSym;
                         if (auto* port = maybePortSym->as_if<slang::ast::PortSymbol>();
-                            port && port->internalSymbol) {
+                            port && port->internalSymbol && !getExplicitNonAnsiPort(*port)) {
                             inner = port->internalSymbol;
                         }
                         indexedConnection = addConnection(connected, inner);
@@ -309,9 +312,9 @@ void SymbolIndexer::indexInstanceSyntax(const slang::syntax::HierarchicalInstanc
                 auto& paramSyntax = param->as<slang::syntax::NamedParamAssignmentSyntax>();
                 auto name = paramSyntax.name.valueText();
                 if (!name.empty()) {
-                    const slang::ast::Symbol* paramSym = body.lookupName(
-                        paramSyntax.name.valueText());
-                    if (paramSym) {
+                    if (const auto* paramSym = body.find(name);
+                        paramSym && (paramSym->kind == slang::ast::SymbolKind::Parameter ||
+                                     paramSym->kind == slang::ast::SymbolKind::TypeParameter)) {
                         addSymbol(&paramSyntax.name, *paramSym);
                     }
                 }
@@ -345,6 +348,44 @@ void SymbolIndexer::indexSymbolName(const slang::ast::Symbol& symbol, bool isUnn
     }
 }
 
+void SymbolIndexer::indexDataPort(const ast::Symbol& symbol) {
+    const auto* declaration = getExplicitNonAnsiPort(symbol);
+    if (!declaration) {
+        indexSymbolName(symbol);
+        return;
+    }
+
+    checkpoint();
+    addSymbol(declaration, symbol);
+    if (declaration->name.location().buffer() == m_buffer && !declaration->name.isMissing())
+        addSymbol(&declaration->name, symbol);
+
+    auto indexInternal = [&](const ast::PortSymbol& port) {
+        if (!port.internalSymbol || !port.getSyntax())
+            return;
+        auto* reference = port.getSyntax()->as_if<syntax::PortReferenceSyntax>();
+        if (reference && reference->name.location().buffer() == m_buffer) {
+            addSymbol(reference, *port.internalSymbol);
+            addSymbol(&reference->name, *port.internalSymbol);
+        }
+    };
+    if (auto* multi = symbol.as_if<ast::MultiPortSymbol>()) {
+        for (auto* port : multi->ports)
+            indexInternal(*port);
+    }
+    else {
+        indexInternal(symbol.as<ast::PortSymbol>());
+    }
+}
+
+void SymbolIndexer::handle(const ast::PortSymbol& symbol) {
+    indexDataPort(symbol);
+}
+
+void SymbolIndexer::handle(const ast::MultiPortSymbol& symbol) {
+    indexDataPort(symbol);
+}
+
 void SymbolIndexer::handle(const slang::ast::PackageSymbol& sym) {
     indexSymbolName(sym);
     bool containsEditedFile = sym.location.buffer() == m_buffer;
@@ -375,6 +416,7 @@ void SymbolIndexer::handle(const slang::ast::InstanceArraySymbol& sym) {
     }
 
     auto& instSyntax = sym.getSyntax()->as<slang::syntax::HierarchicalInstanceSyntax>();
+    addSymbol(&instSyntax, sym);
     addSymbol(&instSyntax.decl->name, sym);
 
     // Get definition and body - either from first element or by lookup
@@ -438,10 +480,39 @@ void SymbolIndexer::handle(const slang::ast::InstanceSymbol& sym) {
 }
 
 void SymbolIndexer::handle(const slang::ast::EnumValueSymbol& sym) {
-    auto& syntax = sym.getSyntax()->as<slang::syntax::DeclaratorSyntax>();
-    if (syntax.dimensions.empty()) {
-        addSymbol(&syntax.name, sym);
+    const auto* syntax = sym.getSyntax();
+    if (!syntax) {
+        return;
     }
+    const auto& declarator = syntax->as<slang::syntax::DeclaratorSyntax>();
+    if (declarator.dimensions.empty()) {
+        addSymbol(&declarator.name, sym);
+    }
+}
+
+void SymbolIndexer::handle(const ast::ConstraintBlockSymbol& symbol) {
+    indexSymbolName(symbol);
+
+    if (symbol.flags.has(ast::ConstraintBlockFlags::Extern) &&
+        !symbol.flags.has(ast::ConstraintBlockFlags::Pure)) {
+        const auto* classScope = symbol.getParentScope();
+        const auto* outer = classScope ? classScope->asSymbol().getParentScope() : nullptr;
+        if (outer) {
+            const auto* definition = std::get<0>(outer->getCompilation().findOutOfBlockDecl(
+                *outer, classScope->asSymbol().name, symbol.name));
+            if (const auto* body = definition ? definition->as_if<syntax::ConstraintDeclarationSyntax>()
+                                               : nullptr) {
+                // The body is a second source site for the prototype's existing scope and name.
+                // No new semantic symbol is needed for references inside or to the body.
+                addSymbol(body, symbol);
+                if (const auto* name = body->name->getLastTokenPtr())
+                    addSymbol(name, symbol);
+            }
+        }
+    }
+
+    if (shouldVisit(symbol.location.buffer()))
+        visitDefault(symbol);
 }
 
 void SymbolIndexer::handle(const slang::ast::TypeAliasType& value) {
@@ -462,6 +533,10 @@ void SymbolIndexer::handle(const slang::ast::RootSymbol& sym) {
 }
 
 void SymbolIndexer::handle(const slang::ast::CompilationUnitSymbol& sym) {
+    // A declaration's type syntax can be a sibling of every indexed declarator.
+    // Its nearest indexed ancestor then needs to supply the actual $unit scope.
+    if (const auto* syntax = sym.getSyntax())
+        addSymbol(syntax, sym);
     visitDefault(sym);
 }
 

@@ -10,42 +10,46 @@
 `define SIMPLE_MACRO 42
 
 `define FUNC_MACRO(x) (x + 1)
+                       ^ Ref -> **Macro parameter**  `x`\n\\n\---\n\\n\`x`
 
 `define TWO_ARG_MACRO(a, b) (a + b)
+                             ^ Ref -> **Macro parameter**  `a`\n\\n\---\n\\n\`a`
+                                 ^ Ref -> **Macro parameter**  `b`\n\\n\---\n\\n\`b`
 
 
 
 // Use macros from common_macros.svh
 
 `define BUS_WIDTH `WIDTH
-                  ^^^^^^ Ref -> DefineDirective WIDTH  \n\From `common_macros.svh`  \n\\n\\n\---\n\\n\``define WIDTH 32`
 
 `define MEM_SIZE `DEPTH
-                 ^^^^^^ Ref -> DefineDirective DEPTH  \n\From `common_macros.svh`  \n\\n\\n\---\n\\n\``define DEPTH 1024`
 
 `define ADDR_BITS `ADDR_WIDTH
-                  ^^^^^^^^^^^ Ref -> DefineDirective ADDR_WIDTH  \n\From `common_macros.svh`  \n\\n\\n\---\n\\n\``define ADDR_WIDTH $clog2(`DEPTH)`
 
 
 
 // Nested macro definitions
 
 `define FOO(blah) blah
+                  ^^^^ Ref -> **Macro parameter**  `blah`\n\\n\---\n\\n\`blah`
 
 `define BAR(blah) `FOO(blah)
-                  ^^^^ Ref -> DefineDirective FOO  \n\\n\\n\---\n\\n\Nested macro definitions  \n\  \n\\n\\n\---\n\\n\``define FOO(blah) blah`
+                       ^^^^ Ref -> **Macro parameter**  `blah`\n\\n\---\n\\n\`blah`
 
 `define BAZ(xy) xy
+                ^^ Ref -> **Macro parameter**  `xy`\n\\n\---\n\\n\`xy`
 
 
 
 // More complex nested macros
 
 `define COMPLEX_FOO(blah, flurb) blah+`BAZ(flurb)
-                                      ^^^^ Ref -> DefineDirective BAZ  \n\\n\\n\---\n\\n\``define BAZ(xy) xy`
+                                 ^^^^ Ref -> **Macro parameter**  `blah`\n\\n\---\n\\n\`blah`
+                                           ^^^^^ Ref -> **Macro parameter**  `flurb`\n\\n\---\n\\n\`flurb`
 
 `define COMPLEX_BAR(blah, flurb) `COMPLEX_FOO(blah, flurb)
-                                 ^^^^^^^^^^^^ Ref -> DefineDirective COMPLEX_FOO  \n\\n\\n\---\n\\n\More complex nested macros  \n\  \n\\n\\n\---\n\\n\``define COMPLEX_FOO(blah, flurb) blah+`BAZ(flurb)`
+                                              ^^^^ Ref -> **Macro parameter**  `blah`\n\\n\---\n\\n\`blah`
+                                                    ^^^^^ Ref -> **Macro parameter**  `flurb`\n\\n\---\n\\n\`flurb`
 
 
 
@@ -56,25 +60,29 @@
 `define CLOSING_PAREN 1)
 
 `define COMBINED_MACRO `INCOMPLETE_PAREN + `CLOSING_PAREN ()
-                       ^^^^^^^^^^^^^^^^^ Ref -> DefineDirective INCOMPLETE_PAREN  \n\\n\\n\---\n\\n\Macros that create syntax issues  \n\  \n\\n\\n\---\n\\n\``define INCOMPLETE_PAREN (i`
-                                           ^^^^^^^^^^^^^^ Ref -> DefineDirective CLOSING_PAREN  \n\\n\\n\---\n\\n\``define CLOSING_PAREN 1)`
 
 
 
 // Macro with concatenation and pass-through
 
 `define PASS(asdf, barr) asdf barr
+                         ^^^^ Ref -> **Macro parameter**  `asdf`\n\\n\---\n\\n\`asdf`
+                              ^^^^ Ref -> **Macro parameter**  `barr`\n\\n\---\n\\n\`barr`
 
 `define PASS_SINGLE(asdf) asdf
+                          ^^^^ Ref -> **Macro parameter**  `asdf`\n\\n\---\n\\n\`asdf`
 
 
 
 `define DECLARE_INT(name, val) localparam int name = val;
+                                              ^^^^ Ref -> **Macro parameter**  `name`\n\\n\---\n\\n\`name`
+                                                     ^^^ Ref -> **Macro parameter**  `val`\n\\n\---\n\\n\`val`
 
 
 
 `define INFO(msg) $display("Info: %s", msg);
                   ^^^^^^^^ Sym $display : SystemName
+                                       ^^^ Ref -> **Macro parameter**  `msg`\n\\n\---\n\\n\`msg`
 
 
 

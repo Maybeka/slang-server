@@ -75,7 +75,7 @@ macromodule m3;
         .e()
     );
 
-    $info("Hello %s", "world");
+    $info(/*format:*/ "Hello %s", "world");
 
     wor [1:0] w = 1;
     assign (supply0, weak1) #(1:0:1, 2:1:0) w = 2;
@@ -208,7 +208,7 @@ macromodule m3;
             @(posedge clk)
             a ##1 (b || c)[->1] |->
                 if (b)
-                    p1(d,e)
+                    p1(/*x:*/ d,/*y:*/ e)
                 else
                     f;
         endproperty

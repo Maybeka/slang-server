@@ -11,6 +11,7 @@
 #include "document/ShallowAnalysis.h"
 #include "lsp/LspTypes.h"
 #include "lsp/SnippetString.h"
+#include "util/Formatting.h"
 #include "util/Markdown.h"
 #include <optional>
 #include <rfl/Result.hpp>
@@ -32,6 +33,7 @@ struct SignatureArgs {
 
     Kind kind;
     std::string_view args;
+    bool optionalCall = false;
 };
 
 static std::string_view trim(std::string_view value) {
@@ -156,20 +158,24 @@ static std::optional<SignatureArgs> getSignatureArgs(std::string_view label,
     if (rest.starts_with("with "))
         return SignatureArgs{SignatureArgs::Kind::WithClause, rest};
 
-    if (rest.empty() || (rest.front() != '(' && rest.front() != '['))
-        return std::nullopt;
-
-    if (rest.front() == '[')
-        return SignatureArgs{SignatureArgs::Kind::CallArgs, ""};
-
-    if (rest.front() == '(') {
-        auto args = findBalancedContents(rest, 0, '(', ')');
-        if (!args)
+    const bool optionalCall = rest.starts_with('[');
+    if (optionalCall) {
+        auto contents = findBalancedContents(rest, 0, '[', ']');
+        if (!contents)
             return std::nullopt;
-        return SignatureArgs{SignatureArgs::Kind::CallArgs, *args};
+        rest = trim(*contents);
     }
-
-    return std::nullopt;
+    if (!rest.starts_with('('))
+        return std::nullopt;
+    auto args = findBalancedContents(rest, 0, '(', ')');
+    if (!args)
+        return std::nullopt;
+    if (!optionalCall && trim(*args).empty()) {
+        const auto tail = trim(rest.substr(args->size() + 2));
+        if (tail.starts_with("with "))
+            return SignatureArgs{SignatureArgs::Kind::WithClause, tail};
+    }
+    return SignatureArgs{SignatureArgs::Kind::CallArgs, *args, optionalCall};
 }
 
 static std::vector<std::string_view> splitSignatureArgs(std::string_view args) {
@@ -253,7 +259,7 @@ static std::string getWithClausePlaceholder(std::string_view value) {
         return "item.expr";
 
     auto placeholder = trim(*contents);
-    if (placeholder.empty())
+    if (placeholder.empty() || placeholder == "expression")
         return "item.expr";
 
     return std::string(placeholder);
@@ -301,7 +307,8 @@ static std::string buildSnippetFromArgs(std::string_view insertText, SignatureAr
         return std::string(snippet.getValue());
     }
 
-    auto args = stripOptionalSegments(signatureArgs.args);
+    auto args = signatureArgs.optionalCall ? std::string()
+                                           : stripOptionalSegments(signatureArgs.args);
 
     snippet.appendText("(");
     bool needsComma = false;
@@ -466,6 +473,11 @@ void addSystemSubroutineCompletions(std::vector<lsp::CompletionItem>& results,
     }();
 
     results.insert(results.end(), cached.begin(), cached.end());
+    for (const auto* subroutine : compilation.getConfiguredSystemSubroutines()) {
+        const SystemTaskDoc doc{subroutine->getConfiguredSignature(), {}, {}};
+        results.push_back(systemCompletion(subroutine->name, &doc,
+                                         subroutine->kind == ast::SubroutineKind::Task));
+    }
 }
 
 void addBuiltinMethodCompletions(std::vector<lsp::CompletionItem>& results,
@@ -480,14 +492,16 @@ void addBuiltinMethodCompletions(std::vector<lsp::CompletionItem>& results,
         case Kind::FixedSizeUnpackedArrayType:
         case Kind::EventType:
         case Kind::SequenceType:
-        case Kind::Iterator:
         case Kind::ClassProperty:
         case Kind::ConstraintBlock:
             break;
         default:
             return;
     }
+    const bool hasMap = compilation.languageVersion() >= LanguageVersion::v1800_2023;
     for (auto name : parsing::KnownSystemName_traits::values) {
+        if (name == parsing::KnownSystemName::Map && !hasMap)
+            continue;
         auto label = parsing::toString(name);
         if (label.empty() || label.starts_with('$'))
             continue;
@@ -497,6 +511,22 @@ void addBuiltinMethodCompletions(std::vector<lsp::CompletionItem>& results,
                                                getSystemMethodDoc(name, kind),
                                                method->kind == ast::SubroutineKind::Task));
     }
+}
+
+lsp::CompletionItem getIteratorIndexCompletion(std::string_view name) {
+    const auto* canonical = getSystemMethodDoc(parsing::KnownSystemName::Index,
+                                               ast::SymbolKind::Iterator);
+    if (name == "index")
+        return systemCompletion("index", canonical, false);
+    auto escaped = escapeIdentifier(name);
+    auto spelling = escaped ? std::string_view(*escaped) : name;
+    auto signature = getIteratorIndexSignature(spelling);
+    auto doc = *canonical;
+    doc.signature = signature;
+    auto item = systemCompletion(std::string(name), &doc, false);
+    if (auto args = getSignatureArgs("index", *canonical))
+        item.insertText = buildSnippetFromArgs(spelling, *args);
+    return item;
 }
 
 } // namespace server::completions

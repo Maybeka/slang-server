@@ -1,0 +1,1102 @@
+[
+  {
+    "id": "completion-mode-1364-1995",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-1995\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1364-2001-noconfig",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2001-noconfig\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1364-2001",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2001\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1364-2005",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2005\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1800-2005",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2005\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1800-2009",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2009\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1800-2012",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2012\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1800-2017",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2017\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "completion-mode-1800-2023",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2023\"\n\nmodule host;\n    wire packet;\n    «cursor:wire» result;\n    assign result=packet;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "nested-keyword-scope-and-restoration",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-1995\"\nmodule legacy;\n    reg «decl:logic»;\n    initial $display(«legacy_use:logic»);\nendmodule\n`begin_keywords \"1800-2023\"\nmodule modern;\n    logic word;\n    «modern_cursor:wire» result;\n    assign result=word;\nendmodule\n`end_keywords\nmodule legacy_after_inner;\n    «legacy_cursor:wire» result;\n    reg «after_decl:logic»;\n    initial $display(«after_use:logic»);\nendmodule\n`end_keywords\nmodule default_after_outer;\n    logic value;\n    «default_cursor:wire» result;\n    assign result=value;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "legacy_use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "after_use",
+        "definition": [
+          "after_decl"
+        ]
+      },
+      {
+        "at": "modern_cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      },
+      {
+        "at": "legacy_cursor",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      },
+      {
+        "at": "default_cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "keywords-include-context-and-restoration",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2001-noconfig\"\n`include \"legacy_header.svh\"\n`end_keywords\nmodule modern;\n    logic value;\n    «cursor:wire» out;\n    assign out=value;\nendmodule\n",
+      "legacy_header.svh": "module child;\n    reg «decl:config»;\n    reg logic;\n    initial $display(«arg:config»);\n    «include_cursor:wire» result;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arg",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      },
+      {
+        "at": "include_cursor",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": [],
+      "legacy_header.svh": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "keywords-resetall-preserves-mode",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-1995\"\n`resetall\n\nmodule host;\n    reg «decl:logic»;\n    initial $display(«use:logic»);\n    «cursor:wire» result;\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "cursor",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "keywords-do-not-change-selected-standard",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2023\"\nmodule host; string s = \"\"\"hi\"\"\"; endmodule\n`end_keywords\n"
+    },
+    "queries": [],
+    "configureBuild": true,
+    "standard": "1800-2017",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": [
+        "language feature is not supported in version 1800-2017; use the --std option to select a supported language version"
+      ]
+    },
+    "cliErrors": [
+      "WrongLanguageVersion"
+    ]
+  },
+  {
+    "id": "keywords-unmatched-end",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`end_keywords\nmodule host; reg «decl:marker»; initial $display(«use:marker»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L08"
+    ],
+    "errors": {
+      "top.sv": [
+        "no opening `begin_keywords directive"
+      ]
+    },
+    "cliErrors": [
+      "MismatchedEndKeywordsDirective"
+    ]
+  },
+  {
+    "id": "keywords-unknown-version",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2030\"\nmodule host; reg «decl:marker»; initial $display(«use:marker»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": [
+        "unsupported keyword version specified for `begin_keywords"
+      ]
+    },
+    "cliErrors": [
+      "UnrecognizedKeywordVersion"
+    ]
+  },
+  {
+    "id": "keywords-unmatched-begin-at-compilation-unit-end",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "«invalid:`begin_keywords» \"1364-1995\"\nmodule host; wire «decl:logic»; initial $display(«use:logic»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "diagnosticAnchors": {
+      "invalid": "missing `end_keywords directive"
+    },
+    "defects": [
+      "L08"
+    ],
+    "errors": {
+      "top.sv": [
+        "missing `end_keywords directive"
+      ]
+    },
+    "cliErrors": [
+      "MissingEndKeywordsDirective"
+    ]
+  },
+  {
+    "id": "keywords-directive-inside-module",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "module host;\n`begin_keywords \"1364-1995\"\n`end_keywords\nwire «decl:n»; initial $display(«use:n»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L07"
+    ],
+    "errors": {
+      "top.sv": [
+        "directive is not allowed inside a design element",
+        "directive is not allowed inside a design element"
+      ]
+    },
+    "cliErrors": [
+      "DirectiveInsideDesignElement",
+      "DirectiveInsideDesignElement"
+    ]
+  },
+  {
+    "id": "keywords-cross-physical-files",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "a.sv": "`begin_keywords \"1364-2001-noconfig\"\nmodule first; reg «before:config»; initial $display(«first:config»); endmodule\n",
+      "b.sv": "module second; reg «after:config»; initial $display(«second:config»); endmodule\n`end_keywords\nmodule modern; logic ready; initial $display(ready); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "first",
+        "definition": [
+          "before"
+        ]
+      },
+      {
+        "at": "second",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0"
+    ],
+    "defects": [
+      "L08"
+    ],
+    "errors": {
+      "a.sv": [],
+      "b.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "keywords-mapped-legacy-file",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "legacy.v": "module legacy; reg «decl:logic»; initial $display(«use:logic»); «old:wire» out; endmodule\n",
+      "modern.sv": "module modern; logic value; «new:wire» out; assign out=value; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "old",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      },
+      {
+        "at": "new",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0",
+      "--map-keyword-version",
+      "1364-1995+*.v"
+    ],
+    "defects": [
+      "L09"
+    ],
+    "errors": {
+      "legacy.v": [],
+      "modern.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "keywords-mapped-legacy-file-single-file-units",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "legacy.v": "module legacy; reg «decl:logic»; initial $display(«use:logic»); «old:wire» out; endmodule\n",
+      "modern.sv": "module modern; logic value; «new:wire» out; assign out=value; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "old",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      },
+      {
+        "at": "new",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0",
+      "--map-keyword-version",
+      "1364-1995+*.v"
+    ],
+    "singleUnit": false,
+    "defects": [
+      "L09"
+    ],
+    "errors": {
+      "legacy.v": [],
+      "modern.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "keywords-mapped-legacy-file-sv-wildcard",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "legacy.v": "module legacy; reg «decl:logic»; initial $display(«use:logic»); «old:wire» out; endmodule\n",
+      "modern.sv": "module modern; logic value; «new:wire» out; assign out=value; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "old",
+        "completion": {
+          "logic": null,
+          "always_ff": null,
+          "always_comb": null,
+          "always_latch": null,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      },
+      {
+        "at": "new",
+        "completion": {
+          "logic": 14,
+          "always_ff": 15,
+          "always_comb": 15,
+          "always_latch": 15,
+          "wire": 14,
+          "reg": 14,
+          "assign": 14
+        }
+      }
+    ],
+    "configureBuild": true,
+    "standard": "1800-2023",
+    "flags": [
+      "--error-limit",
+      "0",
+      "--map-keyword-version",
+      "1364-1995+...legacy.v"
+    ],
+    "defects": [
+      "L09"
+    ],
+    "errors": {
+      "legacy.v": [],
+      "modern.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "allowed-plain-1364-1995-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-1995\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1364-1995-no-build-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-1995\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1364-2001-noconfig-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2001-noconfig\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1364-2001-noconfig-no-build-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2001-noconfig\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1364-2001-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2001\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1364-2001-no-build-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2001\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1364-2005-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2005\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1364-2005-no-build-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1364-2005\"\nmodule legacy;\n    reg «decl_logic:logic»;\n    initial $display(«use_logic:logic»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_logic",
+        "definition": [
+          "decl_logic"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1800-2005-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2005\"\nmodule legacy;\n    reg «decl_soft:soft»;\n    initial $display(«use_soft:soft»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_soft",
+        "definition": [
+          "decl_soft"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1800-2005-no-build-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2005\"\nmodule legacy;\n    reg «decl_soft:soft»;\n    initial $display(«use_soft:soft»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_soft",
+        "definition": [
+          "decl_soft"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1800-2009-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2009\"\nmodule legacy;\n    reg «decl_soft:soft»;\n    initial $display(«use_soft:soft»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_soft",
+        "definition": [
+          "decl_soft"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  },
+  {
+    "id": "allowed-plain-1800-2009-no-build-navigation",
+    "lrm": "5.6,22.14,Annex B",
+    "files": {
+      "top.sv": "`begin_keywords \"1800-2009\"\nmodule legacy;\n    reg «decl_soft:soft»;\n    initial $display(«use_soft:soft»);\nendmodule\n`end_keywords\n"
+    },
+    "queries": [
+      {
+        "at": "use_soft",
+        "definition": [
+          "decl_soft"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "defects": [
+      "L02"
+    ]
+  }
+]

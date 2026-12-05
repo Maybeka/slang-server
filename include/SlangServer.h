@@ -46,6 +46,7 @@ class SlangServer : public lsp::LspServer<SlangServer>, public SlangServerWcp {
 protected:
     SlangLspClient& m_client;
     bool m_shutdownRequested = false;
+    bool usesUtf8Positions() const override { return m_client.capabilities.utf8Positions; }
     void onForegroundComplete() override;
     void onBeforeMessage(const lsp::RequestContext& ctx) override;
     void certifyFrozenInputs(const lsp::RequestContext* ctx = nullptr);
@@ -366,7 +367,7 @@ public:
         const lsp::CallHierarchyIncomingCallsParams&, lsp::RequestContext ctx = {}) override;
 
     std::optional<std::vector<lsp::CallHierarchyOutgoingCall>> getCallHierarchyOutgoingCalls(
-        const lsp::CallHierarchyOutgoingCallsParams&) override;
+        const lsp::CallHierarchyOutgoingCallsParams&, lsp::RequestContext ctx = {}) override;
 
     ////////////////////////////////////////////////
     /// Wcp commands and related LSP methods

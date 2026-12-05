@@ -1,0 +1,743 @@
+[
+  {
+    "id": "macro-line-level-too-large",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 3\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "invalid level for `line directive"
+      ]
+    },
+    "cliErrors": [
+      "InvalidLineDirectiveLevel"
+    ]
+  },
+  {
+    "id": "macro-line-level-too-large-no-build",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 3\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "invalid level for `line directive"
+      ]
+    },
+    "cliErrors": [
+      "InvalidLineDirectiveLevel"
+    ]
+  },
+  {
+    "id": "macro-line-zero-line-number",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line «invalid:0» \"logical.sv\" 0\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "line number must be a positive integer"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "line number must be a positive integer"
+      ]
+    },
+    "cliErrors": [
+      "InvalidLineDirectiveNumber"
+    ]
+  },
+  {
+    "id": "macro-line-zero-line-number-no-build",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line «invalid:0» \"logical.sv\" 0\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "diagnosticAnchors": {
+      "invalid": "line number must be a positive integer"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "line number must be a positive integer"
+      ]
+    },
+    "cliErrors": [
+      "InvalidLineDirectiveNumber"
+    ]
+  },
+  {
+    "id": "macro-line-bare-comment",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:// invalid comment»\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "macro-line-bare-comment-no-build",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:// invalid comment»\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "macro-line-block-comment",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:/* invalid comment */»\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "macro-line-block-comment-no-build",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:/* invalid comment */»\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "macro-line-token-on-line",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:;»\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "macro-line-token-on-line-no-build",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:;»\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "macro-line-correct",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "macro-line-correct-no-build",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0\nmodule top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "macro-line-valid-nonwhitespace",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:module» top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "macro-line-valid-nonwhitespace-no-build",
+    "lrm": "22.12",
+    "files": {
+      "top.sv": "`line 200 \"logical.sv\" 0 «invalid:module» top;\n  int «decl:data»;\n  initial $display(«read:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "diagnosticAnchors": {
+      "invalid": "expected only whitespace after `line directive"
+    },
+    "defects": [
+      "L22"
+    ],
+    "errors": {
+      "top.sv": [
+        "expected only whitespace after `line directive"
+      ]
+    },
+    "cliErrors": [
+      "TrailingLineDirectiveText"
+    ]
+  },
+  {
+    "id": "protect-tail-encoding-valid",
+    "lrm": "34.4; 34.5; O",
+    "files": {
+      "top.sv": "`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "L31"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 0,
+      "ExpectedProtectArg": 0
+    }
+  },
+  {
+    "id": "protect-tail-encoding-missing-type",
+    "lrm": "34.4; 34.5; O",
+    "files": {
+      "top.sv": "`pragma protect «invalid:encoding»=(line_length=4, bytes=3)\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "protect encoding directive requires 'enctype'"
+    },
+    "defects": [
+      "L31"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 1
+    }
+  },
+  {
+    "id": "protect-tail-encoding-bare-type",
+    "lrm": "34.4; 34.5; O",
+    "files": {
+      "top.sv": "`pragma protect encoding=(enctype=«invalid:base64», bytes=3)\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "'enctype' pragma expects a single string argument"
+    },
+    "defects": [
+      "L31"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "ExpectedProtectArg": 1
+    }
+  },
+  {
+    "id": "protect-tail-encoding-unknown-type",
+    "lrm": "34.4; 34.5; O",
+    "files": {
+      "top.sv": "`pragma protect encoding=(enctype=«invalid:\"unknown_codec\"»)\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "unknown protect encoding"
+    },
+    "defects": [
+      "L31"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "UnknownProtectEncoding": 1
+    }
+  },
+  {
+    "id": "protect-tail-license-valid",
+    "lrm": "34.4; 34.5; O",
+    "files": {
+      "top.sv": "`pragma protect decrypt_license=(library=\"fixture\", entry=\"probe\", feature=\"test\")\n`pragma protect runtime_license=(library=\"fixture\", entry=\"probe\", feature=\"test\", exit=\"cleanup\", match=0)\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 0,
+      "ExpectedProtectArg": 0
+    }
+  },
+  {
+    "id": "protect-tail-license-wrong-value",
+    "lrm": "34.4; 34.5; O",
+    "files": {
+      "top.sv": "`pragma protect runtime_license=(library=«invalid:1», entry=\"probe\", feature=\"test\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "'library' pragma expects a single string argument"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "ExpectedProtectArg": 1
+    }
+  },
+  {
+    "id": "protect-tail-license-malformed-list",
+    "lrm": "34.4; 34.5; O",
+    "files": {
+      "top.sv": "`pragma protect decrypt_license=(library=\"fixture\", «invalid:other»=\"value\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "invalid": "unknown protect decrypt_license option 'other'"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "UnknownProtectOption": 1,
+      "MissingProtectOption": 2
+    }
+  },
+  {
+    "id": "protect-decrypt_license-missing-library",
+    "lrm": "34.4;34.5;O",
+    "files": {
+      "top.sv": "`pragma protect «directive:decrypt_license»=(entry=\"probe\", feature=\"test\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "directive": "protect decrypt_license directive requires 'library'"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 1
+    }
+  },
+  {
+    "id": "protect-decrypt_license-missing-entry",
+    "lrm": "34.4;34.5;O",
+    "files": {
+      "top.sv": "`pragma protect «directive:decrypt_license»=(library=\"fixture\", feature=\"test\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "directive": "protect decrypt_license directive requires 'entry'"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 1
+    }
+  },
+  {
+    "id": "protect-decrypt_license-missing-feature",
+    "lrm": "34.4;34.5;O",
+    "files": {
+      "top.sv": "`pragma protect «directive:decrypt_license»=(library=\"fixture\", entry=\"probe\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "directive": "protect decrypt_license directive requires 'feature'"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 1
+    }
+  },
+  {
+    "id": "protect-runtime_license-missing-library",
+    "lrm": "34.4;34.5;O",
+    "files": {
+      "top.sv": "`pragma protect «directive:runtime_license»=(entry=\"probe\", feature=\"test\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "directive": "protect runtime_license directive requires 'library'"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 1
+    }
+  },
+  {
+    "id": "protect-runtime_license-missing-entry",
+    "lrm": "34.4;34.5;O",
+    "files": {
+      "top.sv": "`pragma protect «directive:runtime_license»=(library=\"fixture\", feature=\"test\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "directive": "protect runtime_license directive requires 'entry'"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 1
+    }
+  },
+  {
+    "id": "protect-runtime_license-missing-feature",
+    "lrm": "34.4;34.5;O",
+    "files": {
+      "top.sv": "`pragma protect «directive:runtime_license»=(library=\"fixture\", entry=\"probe\")\nmodule top;\n  wire «decl:visible» = 1;\n  wire answer = «lookup:visible»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lookup",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "diagnosticAnchors": {
+      "directive": "protect runtime_license directive requires 'feature'"
+    },
+    "defects": [
+      "L32"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliWarnings": {
+      "MissingProtectOption": 1
+    }
+  }
+]

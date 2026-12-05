@@ -66,6 +66,7 @@ public:
     /// Only called before this analysis escapes from a private model / driver.
     void prepareDisposableDiagnostics(const lsp::RequestContext& ctx);
     bool diagnosticsReady() const { return bool(m_driverAnalysis); }
+    bool hasConfiguredProviders() const { return m_hasConfiguredProviders; }
     ParallelDiagnosticStats parallelDiagnosticStats() const { return m_parallelStats; }
     const TrustedImportStatus& libraryImportStatus() const { return m_libraryImportStatus; }
     std::span<const slang::BufferID> inputSourceBuffers() const { return m_inputSourceBuffers; }
@@ -103,6 +104,7 @@ private:
     std::unique_ptr<ProjectedInstanceHierarchy> m_projectedInstances;
     bool m_instanceIndexDeferred = false;
     bool m_canReuseRetiredSegmentsOnce = false;
+    bool m_hasConfiguredProviders = false;
     void buildInstanceIndex(const lsp::RequestContext& ctx, bool deferLeaves);
     bool matchesInputSyntax(std::span<const std::shared_ptr<slang::syntax::SyntaxTree>> trees) const;
     // Only isolated models replace the original input trees with namespace views.
