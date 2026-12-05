@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include "slang/ast/Compilation.h"
+#include "slang/ast/symbols/ClassSymbols.h"
 #include "slang/ast/types/AllTypes.h"
 #include "slang/syntax/AllSyntax.h"
 #include "slang/syntax/SyntaxKind.h"
@@ -95,6 +96,37 @@ const ast::Type* getTypeParameterTargetType(const ast::Type& type) {
             result = current;
     }
     return result;
+}
+
+const syntax::ExplicitNonAnsiPortSyntax* getExplicitNonAnsiPort(const ast::Symbol& symbol) {
+    if (symbol.kind != ast::SymbolKind::Port && symbol.kind != ast::SymbolKind::MultiPort)
+        return nullptr;
+    auto* syntax = symbol.getSyntax();
+    if (!syntax)
+        return nullptr;
+    if (auto* port = syntax->as_if<syntax::ExplicitNonAnsiPortSyntax>())
+        return port;
+    auto* parent = syntax->parent.get();
+    return parent ? parent->as_if<syntax::ExplicitNonAnsiPortSyntax>() : nullptr;
+}
+
+SourceLocation getReferenceDeclarationLocation(const ast::Symbol& symbol) {
+    if (auto* port = getExplicitNonAnsiPort(symbol))
+        return port->name.location();
+    return symbol.location;
+}
+
+const ast::ForwardingTypedefSymbol* getFirstForwardTypedef(const ast::Symbol& symbol) {
+    if (const auto* alias = symbol.as_if<ast::TypeAliasType>())
+        return alias->getFirstForwardDecl();
+    if (const auto* type = symbol.as_if<ast::ClassType>()) {
+        if (const auto* forward = type->getFirstForwardDecl())
+            return forward;
+        return type->genericClass ? type->genericClass->getFirstForwardDecl() : nullptr;
+    }
+    if (const auto* generic = symbol.as_if<ast::GenericClassDefSymbol>())
+        return generic->getFirstForwardDecl();
+    return nullptr;
 }
 
 } // namespace server

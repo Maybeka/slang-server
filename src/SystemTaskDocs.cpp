@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 #include "SystemTaskDocs.h"
-#include "slang/ast/Symbol.h"
+#include "slang/ast/Compilation.h"
+#include "slang/ast/symbols/CompilationUnitSymbols.h"
+#include "slang/ast/symbols/SubroutineSymbols.h"
 
 #include <array>
 
@@ -490,27 +492,32 @@ constexpr std::array<SystemTaskDoc, kNumKsn> buildDocs() {
     d[size_t(KSN::Atanh)] = {"function real $atanh(real x)", "Inverse hyperbolic tangent of `x`.",
                              "20.8.2"};
 
-    // ---- §20.14 Coverage control ----
+    // ---- §40.3 Real-time coverage access ----
     d[size_t(KSN::CoverageControl)] = {
         "function int $coverage_control(int control_constant, int coverage_type, "
-        "int scope_def, string modules_or_instance)",
-        "Controls coverage collection for a scope. `control_constant` is one of "
-        "`COV_CHECK`, `COV_START`, `COV_STOP` etc. defined in `coverage_control_pkg`.",
-        "20.14"};
+        "int scope_def, string or hierarchical_name modules_or_instance)",
+        "Controls or checks coverage using the predefined macros SV_COV_START, SV_COV_STOP, "
+        "SV_COV_RESET, and SV_COV_CHECK. Specify a module definition by name as a string, "
+        "or a module instance by its hierarchical name.",
+        "40.3.2.1"};
     d[size_t(KSN::CoverageGetMax)] = {
         "function int $coverage_get_max(int coverage_type, int scope_def, "
-        "string modules_or_instance)",
-        "Returns the maximum coverage attainable for the given coverage type and scope.", "20.14"};
+        "string or hierarchical_name modules_or_instance)",
+        "Returns the maximum coverage count for a module definition named by a string or a "
+        "module instance named by a hierarchical path.", "40.3.2.2"};
     d[size_t(KSN::CoverageGet)] = {
         "function int $coverage_get(int coverage_type, int scope_def, "
-        "string modules_or_instance)",
-        "Returns the current coverage count for the given coverage type and scope.", "20.14"};
+        "string or hierarchical_name modules_or_instance)",
+        "Returns the current coverage count for a module definition named by a string or a "
+        "module instance named by a hierarchical path.", "40.3.2.3"};
     d[size_t(KSN::CoverageMerge)] = {
         "function int $coverage_merge(int coverage_type, string name)",
-        "Merges saved coverage data sets matching `name` into the current run.", "20.14"};
+        "Merges saved coverage data sets matching `name` into the current run.", "40.3.2.4"};
     d[size_t(KSN::CoverageSave)] = {
         "function int $coverage_save(int coverage_type, string name)",
-        "Saves the current coverage data to the named persistent store.", "20.14"};
+        "Saves the current coverage data to the named persistent store.", "40.3.2.5"};
+
+    // ---- Functional coverage ----
     d[size_t(KSN::GetCoverage)] = {
         "function real $get_coverage()",
         "Returns the overall coverage percentage (0.0 .. 100.0) for the design.", "20.14"};
@@ -538,58 +545,61 @@ constexpr std::array<SystemTaskDoc, kNumKsn> buildDocs() {
 
     // ---- §20.5 Conversion ----
     d[size_t(KSN::Cast)] = {
-        "function bit $cast(output dest, input source)",
+        "function int $cast(output dest, input source)",
         "Dynamic cast: assigns `source` to `dest` if value is type-compatible. "
-        "Returns 1 on success, 0 on failure (compile-time form raises an error).",
+        "Returns 1 on success and 0 on failure. The task form reports a runtime error on failure.",
         "6.24.3"};
 
     // ---- slang extensions ----
     d[size_t(KSN::StaticAssert)] = {
-        "$static_assert(condition[, message])",
+        "task $static_assert(condition[, message, ...])",
         "Slang extension for a compile-time assertion checked during elaboration. "
         "The optional `message` is printed when `condition` evaluates to 0.",
         ""};
 
     // ---- §20.4 Time / scope ----
     d[size_t(KSN::TimeUnit)] = {
-        "function real $timeunit[(hierarchical_identifier)]",
-        "Returns the timeunit of the calling scope (or named scope), as a real number.", "20.4.1"};
-    d[size_t(KSN::TimePrecision)] = {
-        "function real $timeprecision[(hierarchical_identifier)]",
-        "Returns the time precision of the calling scope (or named scope), as a "
-        "real number.",
+        "function int $timeunit[(hierarchical_identifier)]",
+        "Returns the time unit of the named scope, or of the calling scope when omitted.",
         "20.4.1"};
-    d[size_t(KSN::Scale)] = {"function real $scale(value)",
-                             "Returns `value` scaled to the timeunit of the calling scope.",
-                             "20.4.1"};
+    d[size_t(KSN::TimePrecision)] = {
+        "function int $timeprecision[(hierarchical_identifier)]",
+        "Returns the time precision of the named scope, or of the calling scope when omitted.",
+        "20.4.1"};
+    d[size_t(KSN::Scale)] = {"function int $scale(hierarchical_time_value)",
+                             "Converts a time value from its declaring module's time unit to the "
+                             "time unit of the calling module.", "D.10"};
     d[size_t(KSN::Stacktrace)] = {
-        "task $stacktrace", "Prints the call stack of the simulator at the point of invocation.",
-        ""};
+        "function string $stacktrace", "Returns the call stack at the point of invocation.",
+        "20.19"};
     d[size_t(KSN::CountDrivers)] = {
-        "function int $countdrivers(net[, output is_forced[, output number_of_01x_drivers, ...]])",
-        "Returns the total number of drivers on the given scalar net. Optional "
-        "output args report force state and per-state driver counts.",
-        "21.4"};
+        "function bit $countdrivers(net[, output int is_forced][, output int number_of_01x_drivers]"
+        "[, output int number_of_0_drivers][, output int number_of_1_drivers]"
+        "[, output int number_of_x_drivers])",
+        "Returns 1 when more than one driver drives the scalar net or selected net bit, and 0 "
+        "otherwise. Optional outputs report whether the net is forced and the unforced driver "
+        "counts.", "D.2"};
     d[size_t(KSN::GetPattern)] = {"function $getpattern(memory_element)",
                                   "Returns the binary pattern of the given memory element.", ""};
 
-    // ---- §20.13 SDF ----
+    // ---- §32.9 SDF ----
     d[size_t(KSN::SdfAnnotate)] = {
         "task $sdf_annotate(string sdf_file[, module_instance][, string config_file]"
         "[, string log_file][, string mtm_spec][, string scale_factors][, string scale_type])",
-        "Annotates SDF (Standard Delay Format) timing data into the design.", "16.7.1"};
+        "Loads SDF timing data into the specified module instance. The instance path can "
+        "include array indices. When omitted, annotation starts at the calling module.", "32.9"};
 
     // ---- §16.16 PSPRINT (deferred) ----
     d[size_t(KSN::PSPrintF)] = {
         "function string psprintf(string format, ...)",
         "Returns a formatted string. Verilog-AMS extension; equivalent to `$sformatf`.", ""};
 
-    // ---- §18.5 Random object methods ----
+    // ---- §18.12 Scope randomization and §18.8–18.9 object controls ----
     d[size_t(KSN::Randomize)] = {
-        "function int randomize([variable_list])",
-        "Randomizes the named variables (or all `rand`/`randc` variables) of the "
-        "calling object subject to its constraints. Returns 1 on success, 0 on failure.",
-        "18.7"};
+        "function int std::randomize([variable_list])",
+        "Randomizes the listed variables in the caller's scope. An optional `with` block supplies "
+        "inline constraints. If no variables are listed, only checks the inline constraints. "
+        "Returns 1 on success and 0 on failure.", "18.12"};
     d[size_t(KSN::RandMode)] = {
         "function void rand_mode(bit on_off)\n"
         "function int  rand_mode()",
@@ -769,7 +779,9 @@ constexpr std::array<SystemTaskDoc, kNumKsn> buildDocs() {
         "Prints internal information about the named nets/regs (debugger aid).", "22.10"};
     d[size_t(KSN::ShowScopes)] = {
         "task $showscopes[(int n)]",
-        "Lists scopes within the current scope, descending up to `n` levels.", "22.10"};
+        "Lists modules, tasks, functions, and named blocks at the current scope level when "
+        "the argument is omitted or zero. A nonzero argument lists all of them in the current "
+        "scope and its descendants.", "D.12"};
     d[size_t(KSN::Scope)] = {"task $scope(hierarchical_identifier)",
                              "Sets the interactive-debugger current scope.", "22.10"};
     d[size_t(KSN::List)] = {"task $list[(hierarchical_identifier)]",
@@ -791,7 +803,7 @@ constexpr std::array<SystemTaskDoc, kNumKsn> buildDocs() {
     d[size_t(KSN::QAdd)] = {"task $q_add(int q_id, int job_id, int inform_id, output int status)",
                             "Adds a job to a stochastic queue.", "20.16"};
     d[size_t(KSN::QRemove)] = {
-        "task $q_remove(int q_id, int job_id, output int inform_id, output int status)",
+        "task $q_remove(int q_id, output int job_id, output int inform_id, output int status)",
         "Removes the head job from a stochastic queue.", "20.16"};
     d[size_t(KSN::QExam)] = {
         "task $q_exam(int q_id, int q_stat_code, output int q_stat_value, output int status)",
@@ -837,56 +849,56 @@ constexpr std::array<SystemTaskDoc, kNumKsn> buildDocs() {
 
     // ---- §7.10–7.12 Built-in array methods ----
     d[size_t(KSN::Reverse)] = {"function void array.reverse()",
-                               "Reverses the elements of the array in place.", "7.12.4"};
+                               "Reverses the elements of the array in place.", "7.12.2"};
     d[size_t(KSN::Sort)] = {
-        "function void array.sort([with (item.expr)])",
+        "function void array.sort() [with (expression)]",
         "Sorts the array in ascending order. Optional `with` clause selects the "
         "sort key.",
-        "7.12.4"};
-    d[size_t(KSN::Rsort)] = {"function void array.rsort([with (item.expr)])",
-                             "Sorts the array in descending order.", "7.12.4"};
+        "7.12.2"};
+    d[size_t(KSN::Rsort)] = {"function void array.rsort() [with (expression)]",
+                             "Sorts the array in descending order.", "7.12.2"};
     d[size_t(KSN::Shuffle)] = {"function void array.shuffle()",
-                               "Randomly permutes the elements of the array.", "7.12.4"};
-    d[size_t(KSN::Sum)] = {"function T array.sum([with (item.expr)])",
+                               "Randomly permutes the elements of the array.", "7.12.2"};
+    d[size_t(KSN::Sum)] = {"function result_type array.sum() [with (expression)]",
                            "Returns the sum of the elements (or of the `with`-clause expression).",
                            "7.12.3"};
     d[size_t(KSN::Product)] = {
-        "function T array.product([with (item.expr)])",
+        "function result_type array.product() [with (expression)]",
         "Returns the product of the elements (or of the `with`-clause expression).", "7.12.3"};
-    d[size_t(KSN::And)] = {"function T array.and([with (item.expr)])",
+    d[size_t(KSN::And)] = {"function result_type array.and() [with (expression)]",
                            "Returns the bitwise-AND reduction of the elements.", "7.12.3"};
-    d[size_t(KSN::Or)] = {"function T array.or([with (item.expr)])",
+    d[size_t(KSN::Or)] = {"function result_type array.or() [with (expression)]",
                           "Returns the bitwise-OR reduction of the elements.", "7.12.3"};
-    d[size_t(KSN::XOr)] = {"function T array.xor([with (item.expr)])",
+    d[size_t(KSN::XOr)] = {"function result_type array.xor() [with (expression)]",
                            "Returns the bitwise-XOR reduction of the elements.", "7.12.3"};
-    d[size_t(KSN::Min)] = {"function T array.min([with (item.expr)])",
-                           "Returns the minimum element (or `with`-clause result).", "7.12.3"};
-    d[size_t(KSN::Max)] = {"function T array.max([with (item.expr)])",
-                           "Returns the maximum element (or `with`-clause result).", "7.12.3"};
+    d[size_t(KSN::Min)] = {"function element_type[$] array.min() [with (expression)]",
+                           "Returns a queue containing the element with the smallest key.", "7.12.1"};
+    d[size_t(KSN::Max)] = {"function element_type[$] array.max() [with (expression)]",
+                           "Returns a queue containing the element with the largest key.", "7.12.1"};
     d[size_t(KSN::Unique)] = {
-        "function array_type array.unique([with (item.expr)])",
-        "Returns a queue of all unique elements (by value or by `with`-clause key).", "7.12.3"};
+        "function element_type[$] array.unique() [with (expression)]",
+        "Returns a queue of all unique elements (by value or by `with`-clause key).", "7.12.1"};
     d[size_t(KSN::UniqueIndex)] = {
-        "function int_queue array.unique_index([with (item.expr)])",
-        "Returns a queue of indexes of the first occurrence of each unique value.", "7.12.3"};
+        "function index_type[$] array.unique_index() [with (expression)]",
+        "Returns a queue of indexes of the first occurrence of each unique value.", "7.12.1"};
     d[size_t(KSN::Find)] = {
-        "function array_type array.find with (item.expr)",
-        "Returns a queue of all elements satisfying the `with`-clause predicate.", "7.12.3"};
+        "function element_type[$] array.find() with (expression)",
+        "Returns a queue of all elements satisfying the `with`-clause predicate.", "7.12.1"};
     d[size_t(KSN::FindIndex)] = {
-        "function int_queue array.find_index with (item.expr)",
-        "Returns a queue of indexes of all elements satisfying the predicate.", "7.12.3"};
+        "function index_type[$] array.find_index() with (expression)",
+        "Returns a queue of indexes of all elements satisfying the predicate.", "7.12.1"};
     d[size_t(KSN::FindFirst)] = {
-        "function array_type array.find_first with (item.expr)",
-        "Returns a queue containing the first element satisfying the predicate.", "7.12.3"};
+        "function element_type[$] array.find_first() with (expression)",
+        "Returns a queue containing the first element satisfying the predicate.", "7.12.1"};
     d[size_t(KSN::FindFirstIndex)] = {
-        "function int_queue array.find_first_index with (item.expr)",
-        "Returns a queue with the index of the first element satisfying the predicate.", "7.12.3"};
+        "function index_type[$] array.find_first_index() with (expression)",
+        "Returns a queue with the index of the first element satisfying the predicate.", "7.12.1"};
     d[size_t(KSN::FindLast)] = {
-        "function array_type array.find_last with (item.expr)",
-        "Returns a queue containing the last element satisfying the predicate.", "7.12.3"};
+        "function element_type[$] array.find_last() with (expression)",
+        "Returns a queue containing the last element satisfying the predicate.", "7.12.1"};
     d[size_t(KSN::FindLastIndex)] = {
-        "function int_queue array.find_last_index with (item.expr)",
-        "Returns a queue with the index of the last element satisfying the predicate.", "7.12.3"};
+        "function index_type[$] array.find_last_index() with (expression)",
+        "Returns a queue with the index of the last element satisfying the predicate.", "7.12.1"};
     d[size_t(KSN::ArraySize)] = {"function int array.size()",
                                  "Returns the number of elements in the array.", "7.10.2"};
 
@@ -905,9 +917,9 @@ constexpr std::array<SystemTaskDoc, kNumKsn> buildDocs() {
                              "Pseudo-method `[$]` indexes the last element of a queue (used as an "
                              "expression, not a method call).",
                              "7.10"};
-    d[size_t(KSN::Map)] = {"function array_type array.map with (item.expr)",
-                           "Returns a queue obtained by applying `item.expr` to each element.",
-                           "7.12.3"};
+    d[size_t(KSN::Map)] = {"function mapped_array_type array.map() with (expression)",
+                           "Applies the `with` expression to each element, preserving the array's range or keys.",
+                           "7.12.5"};
 
     // ---- §7.10 Associative-array iterators ----
     d[size_t(KSN::Num)] = {"function int array.num()",
@@ -1038,9 +1050,54 @@ const SystemTaskDoc* getSystemTaskDoc(KnownSystemName name) {
     return &doc;
 }
 
-/// For completions
+const SystemTaskDoc* getSystemTaskStatementDoc(KnownSystemName name) {
+    static constexpr SystemTaskDoc cast{
+        "task $cast(output dest, input source)",
+        "Assigns `source` to `dest` if the value is type-compatible. A failed cast reports a "
+        "runtime error. The function form returns a status.", "6.24.3"};
+    static constexpr SystemTaskDoc stacktrace{
+        "task $stacktrace", "Prints the call stack at the point of invocation.", "20.19"};
+    switch (name) {
+        case KSN::Cast: return &cast;
+        case KSN::Stacktrace: return &stacktrace;
+        default: return getSystemTaskDoc(name);
+    }
+}
+
+std::string getIteratorIndexSignature(std::string_view name) {
+    const auto* doc = getSystemMethodDoc(KnownSystemName::Index, slang::ast::SymbolKind::Iterator);
+    std::string signature(doc->signature);
+    signature.replace(signature.find(".index(") + 1, std::string_view("index").size(), name);
+    return signature;
+}
+
+const SystemTaskDoc* getRandomizeDoc(const slang::ast::SubroutineSymbol& method) {
+    using namespace slang::ast;
+    if (!method.flags.has(MethodFlags::Randomize))
+        return nullptr;
+    const auto* scope = method.getParentScope();
+    if (!scope)
+        return nullptr;
+    const auto& owner = scope->asSymbol();
+    if (owner.kind == SymbolKind::ClassType)
+        return getSystemMethodDoc(KSN::Randomize, owner.kind);
+    if (&owner == &scope->getCompilation().getStdPackage())
+        return getSystemTaskDoc(KSN::Randomize);
+    return nullptr;
+}
+
 const SystemTaskDoc* getSystemMethodDoc(KnownSystemName name, slang::ast::SymbolKind receiverKind) {
     using Kind = slang::ast::SymbolKind;
+    if (name == KSN::Randomize && receiverKind == Kind::ClassType) {
+        static constexpr SystemTaskDoc randomize{
+            "function int randomize([null | variable_list])",
+            "Randomizes the specified properties of this object subject to its active constraints "
+            "and optional inline constraints. With no arguments, uses the enabled `rand` and "
+            "`randc` properties. Passing `null` checks the constraints against the current values "
+            "without randomizing any properties. Returns 1 on success and 0 on failure.",
+            "18.6, 18.11.1"};
+        return &randomize;
+    }
     if (receiverKind == Kind::EnumType) {
         static constexpr SystemTaskDoc first{"function E enum.first()", "First value of the enum.", "6.19.5"};
         static constexpr SystemTaskDoc last{"function E enum.last()", "Last value of the enum.", "6.19.5"};
@@ -1064,6 +1121,12 @@ const SystemTaskDoc* getSystemMethodDoc(KnownSystemName name, slang::ast::Symbol
     if (name == KSN::Index && receiverKind == Kind::Iterator) {
         static constexpr SystemTaskDoc index{"function index_type item.index([int dimension])", "Returns the index of the current array iterator element.", "7.12"};
         return &index;
+    }
+    if (name == KSN::ArraySize && receiverKind == Kind::QueueType) {
+        static constexpr SystemTaskDoc size{"function int queue.size()",
+                                           "Returns the number of elements in the queue.",
+                                           "7.10.2"};
+        return &size;
     }
     if (name == KSN::Delete && receiverKind == Kind::DynamicArrayType) {
         static constexpr SystemTaskDoc clear{"function void array.delete()", "Empties the dynamic array.", "7.5.3"};
@@ -1112,7 +1175,9 @@ std::span<const TimingCheckDoc> getTimingCheckDocs() {
         {"$period", {"$period(controlled_reference_event, limit [, notifier])",
                      "Checks the minimum time between successive reference events.", {}}},
         {"$width", {"$width(controlled_reference_event, limit [, threshold [, notifier]])",
-                    "Checks the minimum width of a pulse.", {}}},
+                    "Checks the minimum width of a pulse. The threshold defaults to zero when "
+                    "both optional arguments are omitted. A notifier requires an explicit threshold.",
+                    "31.4.4"}},
         {"$nochange",
          {"$nochange(controlled_reference_event, data_event, start_offset, end_offset "
           "[, notifier])",

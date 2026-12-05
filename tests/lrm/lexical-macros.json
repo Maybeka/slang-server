@@ -1,0 +1,2520 @@
+[
+  {
+    "id": "include-from-expanded-macro-1800-2017",
+    "lrm": "22.4,22.5",
+    "files": {
+      "top.sv": "\n`define HEADER \"head.svh\"\n`include «include:`HEADER»\nmodule top;\n typedef types::«use:word_t» used_type;\n used_type assigned=1;\n initial $display(assigned);\nendmodule\n",
+      "head.svh": "package types; typedef int «decl:word_t»; endpackage\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "word_t"
+        ]
+      }
+    ],
+    "standard": "1800-2017",
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "documentLinks": [
+      {
+        "at": "include",
+        "target": "head.svh"
+      }
+    ],
+    "defects": [
+      "L13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "include-simple-control-1800-2017",
+    "lrm": "22.4",
+    "files": {
+      "top.sv": "\n`include «include:\"head.svh\"»\nmodule top;\n typedef types::«use:word_t» used_type;\n used_type assigned=1;\n initial $display(assigned);\nendmodule\n",
+      "head.svh": "package types; typedef int «decl:word_t»; endpackage\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "word_t"
+        ]
+      }
+    ],
+    "standard": "1800-2017",
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "documentLinks": [
+      {
+        "at": "include",
+        "target": "head.svh"
+      }
+    ],
+    "defects": [
+      "L13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "include-from-expanded-macro-1800-2023",
+    "lrm": "22.4,22.5",
+    "files": {
+      "top.sv": "\n`define HEADER \"head.svh\"\n`include «include:`HEADER»\nmodule top;\n typedef types::«use:word_t» used_type;\n used_type assigned=1;\n initial $display(assigned);\nendmodule\n",
+      "head.svh": "package types; typedef int «decl:word_t»; endpackage\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "word_t"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "documentLinks": [
+      {
+        "at": "include",
+        "target": "head.svh"
+      }
+    ],
+    "defects": [
+      "L13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "include-simple-control-1800-2023",
+    "lrm": "22.4",
+    "files": {
+      "top.sv": "\n`include «include:\"head.svh\"»\nmodule top;\n typedef types::«use:word_t» used_type;\n used_type assigned=1;\n initial $display(assigned);\nendmodule\n",
+      "head.svh": "package types; typedef int «decl:word_t»; endpackage\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "word_t"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "documentLinks": [
+      {
+        "at": "include",
+        "target": "head.svh"
+      }
+    ],
+    "defects": [
+      "L13"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pragma-once-skipped-include",
+    "lrm": "22.4,22.11",
+    "files": {
+      "top.sv": "`include «first:\"head.svh\"»\n`include «second:\"head.svh\"»\nmodule top; initial $display(types::«use:width»); endmodule\n",
+      "head.svh": "`pragma once\npackage types; parameter int «decl:width»=32; endpackage\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "32"
+        ]
+      }
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "documentLinks": [
+      {
+        "at": "first",
+        "target": "head.svh"
+      },
+      {
+        "at": "second",
+        "target": "head.svh"
+      }
+    ],
+    "defects": [
+      "L14"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-pragma-once-scoped-nettype",
+    "lrm": "22.8; 22.11; 22.4",
+    "files": {
+      "top.sv": "`include «first:\"mode.svh\"»\n`default_nettype wire\n`include «second:\"mode.svh\"»\nmodule top;\n  assign inferred = 1'b0;\n  initial $display(«read:COUNT»);\nendmodule\n",
+      "mode.svh": "`pragma once\n`default_nettype none\nlocalparam int «hdr_decl:COUNT» = 9;\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "hdr_decl"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "settleDiagnostics": true,
+    "documentLinks": [
+      {
+        "at": "first",
+        "target": "mode.svh"
+      },
+      {
+        "at": "second",
+        "target": "mode.svh"
+      }
+    ],
+    "defects": [
+      "L14"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-conditional-temporal-identity",
+    "lrm": "22.5; 22.6",
+    "files": {
+      "top.sv": "`define «first:FEATURE» 17\n`ifdef «guard_first:FEATURE»\nmodule active_first;\n  localparam int «first_val:VALUE» = `«first_use:FEATURE»;\n  initial $display(«first_ref:VALUE»);\nendmodule\n`endif\n`undef «undef_first:FEATURE»\n`ifdef «guard_absent:FEATURE»\nmodule must_be_inactive_syntax_error (;\n`endif\n`define «second:FEATURE» 42\n`ifndef UNKNOWN\n`elsif «elsif_active:FEATURE»\nmodule must_be_inactive_again (;\n`endif\n`ifdef «guard_second:FEATURE»\nmodule active_second;\n  localparam int «second_val:VALUE» = `«second_use:FEATURE»;\n  initial $display(«second_ref:VALUE»);\nendmodule\n`endif\n"
+    },
+    "queries": [
+      {
+        "at": "guard_first",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "first_use",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "definition": [
+          "first_val"
+        ]
+      },
+      {
+        "at": "undef_first",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "guard_absent",
+        "definition": []
+      },
+      {
+        "at": "elsif_active",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "guard_second",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "second_use",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "second_ref",
+        "definition": [
+          "second_val"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "hover": [
+          "17"
+        ]
+      },
+      {
+        "at": "second_ref",
+        "hover": [
+          "42"
+        ]
+      }
+    ],
+    "defects": [
+      "L15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-conditional-temporal-identity-no-build",
+    "lrm": "22.5; 22.6",
+    "files": {
+      "top.sv": "`define «first:FEATURE» 17\n`ifdef «guard_first:FEATURE»\nmodule active_first;\n  localparam int «first_val:VALUE» = `«first_use:FEATURE»;\n  initial $display(«first_ref:VALUE»);\nendmodule\n`endif\n`undef «undef_first:FEATURE»\n`ifdef «guard_absent:FEATURE»\nmodule must_be_inactive_syntax_error (;\n`endif\n`define «second:FEATURE» 42\n`ifndef UNKNOWN\n`elsif «elsif_active:FEATURE»\nmodule must_be_inactive_again (;\n`endif\n`ifdef «guard_second:FEATURE»\nmodule active_second;\n  localparam int «second_val:VALUE» = `«second_use:FEATURE»;\n  initial $display(«second_ref:VALUE»);\nendmodule\n`endif\n"
+    },
+    "queries": [
+      {
+        "at": "guard_first",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "first_use",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "definition": [
+          "first_val"
+        ]
+      },
+      {
+        "at": "undef_first",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "guard_absent",
+        "definition": []
+      },
+      {
+        "at": "elsif_active",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "guard_second",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "second_use",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "second_ref",
+        "definition": [
+          "second_val"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "hover": [
+          "17"
+        ]
+      },
+      {
+        "at": "second_ref",
+        "hover": [
+          "42"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-conditional-expression-identity",
+    "lrm": "22.6",
+    "files": {
+      "top.sv": "`define «first:SWITCH» 0\n`define «always:EXISTS» 1\n`ifdef («guard_a:SWITCH» && «guard_b:EXISTS» && !«guard_missing:MISSING»)\nmodule kept;\n  int «decl:item»;\n  initial $display(«ref:item»);\nendmodule\n`else\nmodule must_be_inactive_syntax_error (;\n`endif\n`undef SWITCH\n`define «second:SWITCH» 1\n"
+    },
+    "queries": [
+      {
+        "at": "guard_a",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "guard_b",
+        "definition": [
+          "always"
+        ]
+      },
+      {
+        "at": "guard_missing",
+        "definition": []
+      },
+      {
+        "at": "ref",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "L15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-conditional-expression-identity-no-build",
+    "lrm": "22.6",
+    "files": {
+      "top.sv": "`define «first:SWITCH» 0\n`define «always:EXISTS» 1\n`ifdef («guard_a:SWITCH» && «guard_b:EXISTS» && !«guard_missing:MISSING»)\nmodule kept;\n  int «decl:item»;\n  initial $display(«ref:item»);\nendmodule\n`else\nmodule must_be_inactive_syntax_error (;\n`endif\n`undef SWITCH\n`define «second:SWITCH» 1\n"
+    },
+    "queries": [
+      {
+        "at": "guard_a",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "guard_b",
+        "definition": [
+          "always"
+        ]
+      },
+      {
+        "at": "guard_missing",
+        "definition": []
+      },
+      {
+        "at": "ref",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-conditional-use-before-definition",
+    "lrm": "22.5;22.6",
+    "files": {
+      "top.sv": "`ifdef «before:FLAG»\nmodule must_be_inactive_syntax_error (;\n`endif\n`define «decl:FLAG» 1\n`ifdef «after:FLAG»\nmodule top; endmodule\n`endif\n"
+    },
+    "queries": [
+      {
+        "at": "before",
+        "definition": []
+      },
+      {
+        "at": "after",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "defects": [
+      "L15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-conditional-use-before-definition-no-build",
+    "lrm": "22.5;22.6",
+    "files": {
+      "top.sv": "`ifdef «before:FLAG»\nmodule must_be_inactive_syntax_error (;\n`endif\n`define «decl:FLAG» 1\n`ifdef «after:FLAG»\nmodule top; endmodule\n`endif\n"
+    },
+    "queries": [
+      {
+        "at": "before",
+        "definition": []
+      },
+      {
+        "at": "after",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-undefineall-and-resetall",
+    "lrm": "22.3; 22.5.3; 22.8",
+    "files": {
+      "top.sv": "`define «source:SOURCE_FLAG» 101\n`default_nettype none\n`resetall\n`ifdef «after_reset:SOURCE_FLAG»\nmodule preserved;\n  localparam int «param:VALUE» = `«use_after_reset:SOURCE_FLAG»;\n  initial $display(«read:VALUE»);\n  assign inferred = 1'b0;\nendmodule\n`else\nmodule must_be_inactive_syntax_error (;\n`endif\n`undefineall\n`ifdef «after_clear:SOURCE_FLAG»\nmodule must_be_inactive_syntax_error (;\n`endif\n`ifdef «command_guard:TOOL_FLAG»\nmodule command_flag_still_present;\n  localparam int «cmd_param:VALUE» = `«command_use:TOOL_FLAG»;\n  initial $display(«cmd_read:VALUE»);\nendmodule\n`else\nmodule must_be_inactive_syntax_error (;\n`endif\n`define «redecl:SOURCE_FLAG» 202\n"
+    },
+    "queries": [
+      {
+        "at": "after_reset",
+        "definition": [
+          "source"
+        ]
+      },
+      {
+        "at": "use_after_reset",
+        "definition": [
+          "source"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "after_clear",
+        "definition": []
+      },
+      {
+        "at": "cmd_read",
+        "definition": [
+          "cmd_param"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "101"
+        ]
+      },
+      {
+        "at": "cmd_read",
+        "hover": [
+          "303"
+        ]
+      }
+    ],
+    "flags": [
+      "-DTOOL_FLAG=303"
+    ],
+    "defects": [
+      "L15"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-deferred-expansion",
+    "lrm": "22.5.1",
+    "files": {
+      "top.sv": "`define «first:VALUE» 17\n`define «wrapper:WRAP» `«nested:VALUE»\nmodule top;\n  localparam int «p1:FIRST» = `«use1:WRAP»;\n  initial $display(«read1:FIRST»);\n`undef VALUE\n`define «second:VALUE» 42\n  localparam int «p2:SECOND» = `«use2:WRAP»;\n  initial $display(«read2:SECOND»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use1",
+        "definition": [
+          "wrapper"
+        ]
+      },
+      {
+        "at": "use2",
+        "definition": [
+          "wrapper"
+        ]
+      },
+      {
+        "at": "read1",
+        "definition": [
+          "p1"
+        ]
+      },
+      {
+        "at": "read2",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "nested",
+        "definition": [
+          "first",
+          "second"
+        ],
+        "hover": [
+          "DefineDirective",
+          "17",
+          "42"
+        ]
+      },
+      {
+        "at": "read1",
+        "hover": [
+          "17"
+        ]
+      },
+      {
+        "at": "read2",
+        "hover": [
+          "42"
+        ]
+      }
+    ],
+    "defects": [
+      "L16"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-deferred-expansion-no-build",
+    "lrm": "22.5.1",
+    "files": {
+      "top.sv": "`define «first:VALUE» 17\n`define «wrapper:WRAP» `«nested:VALUE»\nmodule top;\n  localparam int «p1:FIRST» = `«use1:WRAP»;\n  initial $display(«read1:FIRST»);\n`undef VALUE\n`define «second:VALUE» 42\n  localparam int «p2:SECOND» = `«use2:WRAP»;\n  initial $display(«read2:SECOND»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use1",
+        "definition": [
+          "wrapper"
+        ]
+      },
+      {
+        "at": "use2",
+        "definition": [
+          "wrapper"
+        ]
+      },
+      {
+        "at": "read1",
+        "definition": [
+          "p1"
+        ]
+      },
+      {
+        "at": "read2",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "nested",
+        "definition": [
+          "first",
+          "second"
+        ],
+        "hover": [
+          "DefineDirective",
+          "17",
+          "42"
+        ]
+      },
+      {
+        "at": "read1",
+        "hover": [
+          "17"
+        ]
+      },
+      {
+        "at": "read2",
+        "hover": [
+          "42"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L16"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-exact-name",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "-DCFG_EXTRA=41\n-D«actual_flag:CFG»=22\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "-DCFG_EXTRA=41",
+      "-DCFG=22",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-fixed-constant",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define READ value\npackage values;\n  localparam int value = 1;\nendpackage\nmodule top;\n  import values::*;\n  localparam int value = 7;\n  localparam int selected = `READ;\n  initial $display(«rename:value», «selected:selected»);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "selected",
+        "hover": [
+          "Value: `7`"
+        ]
+      },
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-fixed-constant-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define READ value\npackage values;\n  localparam int value = 1;\nendpackage\nmodule top;\n  import values::*;\n  localparam int value = 7;\n  localparam int selected = `READ;\n  initial $display(«rename:value», «selected:selected»);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "selected",
+        "hover": [
+          "Value: `7`"
+        ]
+      },
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-shared-class-method",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define METHOD function int measure(); return 3; endfunction\npackage p;\n  class First;\n    `METHOD\n  endclass\n  class Second;\n    `METHOD\n  endclass\nendpackage\nmodule top;\n  p::First a;\n  p::Second b;\n  initial $display(a.«rename:measure»(), b.measure());\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-shared-class-method-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define METHOD function int measure(); return 3; endfunction\npackage p;\n  class First;\n    `METHOD\n  endclass\n  class Second;\n    `METHOD\n  endclass\nendpackage\nmodule top;\n  p::First a;\n  p::Second b;\n  initial $display(a.«rename:measure»(), b.measure());\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-pasted-declaration",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define DECLARE(prefix) int prefix``_data\nmodule top;\n  `DECLARE(sample);\n  initial $display(«rename:sample_data»);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "fixed_data",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-pasted-declaration-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define DECLARE(prefix) int prefix``_data\nmodule top;\n  `DECLARE(sample);\n  initial $display(«rename:sample_data»);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "fixed_data",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-shared-physical-argument",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define USE_IN_BOTH(value) assign a.result = a.value; assign b.result = b.value\nmodule A(output wire result);\n  wire payload = 1'b1;\n  initial $display(«rename:payload»);\nendmodule\nmodule B(output wire result);\n  wire payload = 1'b0;\n  initial $display(payload);\nendmodule\nmodule top;\n  A a(); B b();\n  `USE_IN_BOTH(payload);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-shared-physical-argument-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define USE_IN_BOTH(value) assign a.result = a.value; assign b.result = b.value\nmodule A(output wire result);\n  wire payload = 1'b1;\n  initial $display(«rename:payload»);\nendmodule\nmodule B(output wire result);\n  wire payload = 1'b0;\n  initial $display(payload);\nendmodule\nmodule top;\n  A a(); B b();\n  `USE_IN_BOTH(payload);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-also-pasted",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define BOTH(n) initial $display(n); int prefix``n;\nmodule top;\n  int value = 1;\n  `BOTH(value)\n  initial $display(«rename:value», prefixvalue);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-also-pasted-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define BOTH(n) initial $display(n); int prefix``n;\nmodule top;\n  int value = 1;\n  `BOTH(value)\n  initial $display(«rename:value», prefixvalue);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-also-stringified",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define BOTH(n) initial $display(n, `\"n`\");\nmodule top;\n  int value = 1;\n  `BOTH(value)\n  initial $display(«rename:value»);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-also-stringified-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define BOTH(n) initial $display(n, `\"n`\");\nmodule top;\n  int value = 1;\n  `BOTH(value)\n  initial $display(«rename:value»);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "changed",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "keyword-rename",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "module top;\n  int «rename:value»;\n  initial $display(«use:value»);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "module",
+        "edits": {
+          "rename": "\\module ",
+          "use": "\\module "
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L05"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "keyword-rename-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "module top;\n  int «rename:value»;\n  initial $display(«use:value»);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "module",
+        "edits": {
+          "rename": "\\module ",
+          "use": "\\module "
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L05"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "invalid-rename-newline",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "module top;\n  int «rename:value»;\n  initial $display(value);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "\\a\nb",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L05"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "invalid-rename-newline-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "module top;\n  int «rename:value»;\n  initial $display(value);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "rename",
+        "newName": "\\a\nb",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L05"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-decl-and-reference-name",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define «decl:DECLARE»(name) int name\n`define «use:INV»(name) name = 1\nmodule top;\n  `DECLARE(«name:signal»);\n  initial begin\n    `INV(«write:signal»);\n    $display(«read:signal»);\n  end\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "name",
+        "newName": "changed",
+        "edits": {
+          "name": "changed",
+          "write": "changed",
+          "read": "changed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-decl-and-reference-name-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define «decl:DECLARE»(name) int name\n`define «use:INV»(name) name = 1\nmodule top;\n  `DECLARE(«name:signal»);\n  initial begin\n    `INV(«write:signal»);\n    $display(«read:signal»);\n  end\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "name",
+        "newName": "changed",
+        "edits": {
+          "name": "changed",
+          "write": "changed",
+          "read": "changed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-decl-and-reference-write",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define «decl:DECLARE»(name) int name\n`define «use:INV»(name) name = 1\nmodule top;\n  `DECLARE(«name:signal»);\n  initial begin\n    `INV(«write:signal»);\n    $display(«read:signal»);\n  end\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "write",
+        "newName": "changed",
+        "edits": {
+          "name": "changed",
+          "write": "changed",
+          "read": "changed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-decl-and-reference-write-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define «decl:DECLARE»(name) int name\n`define «use:INV»(name) name = 1\nmodule top;\n  `DECLARE(«name:signal»);\n  initial begin\n    `INV(«write:signal»);\n    $display(«read:signal»);\n  end\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "write",
+        "newName": "changed",
+        "edits": {
+          "name": "changed",
+          "write": "changed",
+          "read": "changed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-decl-and-reference-read",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define «decl:DECLARE»(name) int name\n`define «use:INV»(name) name = 1\nmodule top;\n  `DECLARE(«name:signal»);\n  initial begin\n    `INV(«write:signal»);\n    $display(«read:signal»);\n  end\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "read",
+        "newName": "changed",
+        "edits": {
+          "name": "changed",
+          "write": "changed",
+          "read": "changed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-argument-decl-and-reference-read-no-build",
+    "lrm": "5.6.1,22.5.1",
+    "files": {
+      "top.sv": "`define «decl:DECLARE»(name) int name\n`define «use:INV»(name) name = 1\nmodule top;\n  `DECLARE(«name:signal»);\n  initial begin\n    `INV(«write:signal»);\n    $display(«read:signal»);\n  end\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "read",
+        "newName": "changed",
+        "edits": {
+          "name": "changed",
+          "write": "changed",
+          "read": "changed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L18"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-start",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_START»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:START»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `0`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_START",
+          "0"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_START": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_START"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-stop",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_STOP»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:STOP»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `1`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_STOP",
+          "1"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_STOP": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_STOP"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-reset",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_RESET»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:RESET»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `2`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_RESET",
+          "2"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_RESET": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_RESET"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-check",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_CHECK»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:CHECK»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `3`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_CHECK",
+          "3"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_CHECK": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_CHECK"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-module",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_MODULE»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:MODULE»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `10`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_MODULE",
+          "10"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_MODULE": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_MODULE"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-hier",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_HIER»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:HIER»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `11`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_HIER",
+          "11"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_HIER": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_HIER"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-assertion",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_ASSERTION»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:ASSERTION»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `20`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_ASSERTION",
+          "20"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_ASSERTION": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_ASSERTION"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-fsm_state",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_FSM_STATE»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:FSM_STATE»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `21`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_FSM_STATE",
+          "21"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_FSM_STATE": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_FSM_STATE"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-statement",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_STATEMENT»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:STATEMENT»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `22`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_STATEMENT",
+          "22"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_STATEMENT": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_STATEMENT"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-toggle",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_TOGGLE»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:TOGGLE»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `23`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_TOGGLE",
+          "23"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_TOGGLE": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_TOGGLE"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-overflow",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_OVERFLOW»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:OVERFLOW»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `-2`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_OVERFLOW",
+          "-2"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_OVERFLOW": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_OVERFLOW"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-error",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_ERROR»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:ERROR»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `-1`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_ERROR",
+          "-1"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_ERROR": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_ERROR"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-nocov",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_NOCOV»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:NOCOV»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `0`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_NOCOV",
+          "0"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_NOCOV": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_NOCOV"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-ok",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_OK»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:OK»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `1`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_OK",
+          "1"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_OK": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_OK"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-partial",
+    "lrm": "40.3,22.13",
+    "files": {
+      "top.sv": "module host;\nlocalparam int «decl:MACRO_VALUE» = `«macro:SV_COV_PARTIAL»;\n      localparam int PREFIX_CONTEXT = `SV_COV_«at_prefix:PARTIAL»;\n      initial $display(«use:MACRO_VALUE»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Value: `2`"
+        ]
+      },
+      {
+        "at": "macro",
+        "hover": [
+          "SV_COV_PARTIAL",
+          "2"
+        ]
+      },
+      {
+        "at": "at_prefix",
+        "completion": {
+          "`SV_COV_PARTIAL": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_PARTIAL"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-macro-completion-controls",
+    "lrm": "22.5,40.3",
+    "files": {
+      "top.sv": "`define AUDIT_LOCAL_RESULT 3\nmodule host;\n    localparam int FROM_LOCAL = `AUDIT_LOCAL_«local:RESULT»;\n    localparam int FROM_CONFIG = `AUDIT_CONFIG_«from_config:RESULT»;\n    localparam int FROM_STANDARD = `SV_COV_«from_standard:CHECK»;\n    initial $display(FROM_LOCAL,FROM_CONFIG,FROM_STANDARD);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "local",
+        "completion": {
+          "`AUDIT_LOCAL_RESULT": true
+        },
+        "compileCompletion": {
+          "label": "`AUDIT_LOCAL_RESULT"
+        }
+      },
+      {
+        "at": "from_config",
+        "completion": {
+          "`AUDIT_CONFIG_RESULT": true
+        },
+        "compileCompletion": {
+          "label": "`AUDIT_CONFIG_RESULT"
+        }
+      },
+      {
+        "at": "from_standard",
+        "completion": {
+          "`SV_COV_CHECK": true
+        },
+        "compileCompletion": {
+          "label": "`SV_COV_CHECK"
+        }
+      }
+    ],
+    "outlineDeclarations": [],
+    "configureBuild": true,
+    "flags": [
+      "-DAUDIT_CONFIG_RESULT=4"
+    ],
+    "defects": [
+      "L21"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-separate-short",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n-D «actual_flag:CFG»=22\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "-D CFG=22",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-attached-quoted",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n-D\"«actual_flag:CFG»=22\"\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "-D\"CFG=22\"",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-attached-long",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n--define-macro=«actual_flag:CFG»=22\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "--define-macro=CFG=22",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-separate-long",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n--define-macro «actual_flag:CFG»=22\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "--define-macro CFG=22",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-plus-group",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n+define+OTHER=3+CFG_EXTRA=41+«actual_flag:CFG»=22\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "+define+OTHER=3+CFG_EXTRA=41+CFG=22",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-first-effective",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n-D«actual_flag:CFG»=22\n-DCFG=41\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "-DCFG=22",
+      "-DCFG=41",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "macro-command-file-utf16",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n'-DSWITCH=\"汉🙂\"' -D«actual_flag:CFG»=22\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "'-DSWITCH=\"汉🙂\"' -DCFG=22",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "positionEncoding": "utf-16"
+  },
+  {
+    "id": "macro-command-file-utf8",
+    "lrm": "LSP source positions; 22.5.3 contrast",
+    "files": {
+      "top.sv": "module top;\n  localparam int «param:VALUE» = `«use:CFG»;\n  initial $display(«read:VALUE»);\nendmodule\n",
+      "build.f": "# -DCFG=77\n-DCFG_EXTRA=41\n'-DSWITCH=\"汉🙂\"' -D«actual_flag:CFG»=22\ntop.sv\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "actual_flag"
+        ]
+      },
+      {
+        "at": "read",
+        "hover": [
+          "22"
+        ]
+      }
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "# -DCFG=77",
+      "-DCFG_EXTRA=41",
+      "'-DSWITCH=\"汉🙂\"' -DCFG=22",
+      "top.sv"
+    ],
+    "defects": [
+      "L17"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "positionEncoding": "utf-8"
+  },
+  {
+    "id": "macro-deferred-empty-expansion",
+    "lrm": "22.5.1",
+    "defects": [
+      "L16"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "`define «empty:VALUE»\n`define «wrapper:WRAP» `«nested:VALUE»\nmodule top;\n  initial $display(17 `«use1:WRAP»);\n`undef VALUE\n`define «expression:VALUE» + 25\n  initial $display(17 `«use2:WRAP»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "nested",
+        "definition": [
+          "empty",
+          "expression"
+        ]
+      },
+      {
+        "at": "use1",
+        "definition": [
+          "wrapper"
+        ]
+      },
+      {
+        "at": "use2",
+        "definition": [
+          "wrapper"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "macro-deferred-never-expanded",
+    "lrm": "22.5.1",
+    "defects": [
+      "L16"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "`define «original:VALUE» 17\n`define WRAP `«nested:VALUE»\n`undef VALUE\n`define «current:VALUE» 42\nmodule top; localparam int V = `«direct:VALUE»; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "nested",
+        "definition": []
+      },
+      {
+        "at": "direct",
+        "definition": [
+          "current"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "macro-deferred-empty-expansion-no-build",
+    "lrm": "22.5.1",
+    "defects": [
+      "L16"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "`define «empty:VALUE»\n`define «wrapper:WRAP» `«nested:VALUE»\nmodule top;\n  initial $display(17 `«use1:WRAP»);\n`undef VALUE\n`define «expression:VALUE» + 25\n  initial $display(17 `«use2:WRAP»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "nested",
+        "definition": [
+          "empty",
+          "expression"
+        ]
+      },
+      {
+        "at": "use1",
+        "definition": [
+          "wrapper"
+        ]
+      },
+      {
+        "at": "use2",
+        "definition": [
+          "wrapper"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "macro-deferred-never-expanded-no-build",
+    "lrm": "22.5.1",
+    "defects": [
+      "L16"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "`define «original:VALUE» 17\n`define WRAP `«nested:VALUE»\n`undef VALUE\n`define «current:VALUE» 42\nmodule top; localparam int V = `«direct:VALUE»; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "nested",
+        "definition": []
+      },
+      {
+        "at": "direct",
+        "definition": [
+          "current"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "macro-deferred-include-origin",
+    "lrm": "22.4,22.5.1",
+    "defects": [
+      "L16"
+    ],
+    "files": {
+      "top.sv": "`define «first:VALUE» 17\n`include \"macros.svh\"\nmodule top;\n  localparam int «p1:FIRST» = `«call1:WRAP»;\n`undef VALUE\n`define «second:VALUE» 42\n  localparam int SECOND = `«call2:WRAP»;\n  initial $display(«use:FIRST», SECOND);\nendmodule\n",
+      "macros.svh": "`define «wrap:WRAP» `«nested:VALUE»\n"
+    },
+    "entries": [
+      "top.sv"
+    ],
+    "open": [
+      "top.sv",
+      "macros.svh"
+    ],
+    "queries": [
+      {
+        "at": "call1",
+        "definition": [
+          "wrap"
+        ]
+      },
+      {
+        "at": "call2",
+        "definition": [
+          "wrap"
+        ]
+      },
+      {
+        "at": "nested",
+        "definition": [
+          "first",
+          "second"
+        ],
+        "hover": [
+          "17",
+          "42"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "p1"
+        ],
+        "hover": [
+          "17"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": [],
+      "macros.svh": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "macro-deferred-command-file-origin",
+    "lrm": "22.5.1",
+    "defects": [
+      "L16"
+    ],
+    "files": {
+      "top.sv": "`define WRAP `«nested:VALUE»\nmodule top;\n  localparam int «p1:FIRST» = `WRAP;\n`undef VALUE\n`define «source:VALUE» 42\n  localparam int SECOND = `WRAP;\n  initial $display(«use:FIRST», SECOND);\nendmodule\n",
+      "build.f": "-DVALUE_SUFFIX=99\n-D«flag:VALUE»=17\ntop.sv\n"
+    },
+    "entries": [
+      "-DVALUE_SUFFIX=99",
+      "-DVALUE=17",
+      "top.sv"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "queries": [
+      {
+        "at": "nested",
+        "definition": [
+          "flag",
+          "source"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "p1"
+        ],
+        "hover": [
+          "17"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  }
+]

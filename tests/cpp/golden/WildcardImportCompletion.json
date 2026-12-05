@@ -1117,29 +1117,6 @@
           },
           "newText": "util_pkg"
         }
-      },
-      {
-        "label": "weak_reference",
-        "labelDetails": {
-          "detail": " ",
-          "description": "std"
-        },
-        "kind": "Class",
-        "documentation": "",
-        "filterText": "weak_reference",
-        "textEdit": {
-          "range": {
-            "start": {
-              "line": 59,
-              "character": 12
-            },
-            "end": {
-              "line": 59,
-              "character": 12
-            }
-          },
-          "newText": "weak_reference"
-        }
       }
     ]
   }

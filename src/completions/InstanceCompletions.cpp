@@ -9,6 +9,7 @@
 #include "completions/InstanceCompletions.h"
 
 #include "Indexer.h"
+#include "document/DefinitionInfo.h"
 #include "document/ShallowAnalysis.h"
 #include "document/SlangDoc.h"
 #include "lsp/SnippetString.h"
@@ -19,7 +20,10 @@
 #include <span>
 #include <unordered_set>
 
+#include "slang/ast/symbols/ClassSymbols.h"
+#include "slang/ast/symbols/CheckerSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
+#include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/ast/symbols/SubroutineSymbols.h"
 #include "slang/ast/symbols/VariableSymbols.h"
 #include "slang/parsing/Token.h"
@@ -149,9 +153,10 @@ void addNamedItems(std::vector<lsp::CompletionItem>& results, const List& existi
         if (name.empty() || used.contains(name))
             continue;
         SnippetString snippet;
-        snippet.appendText(name);
+        auto spelling = escapeIdentifier(name).value_or(std::string(name));
+        snippet.appendText(spelling);
         snippet.appendText("(");
-        snippet.appendPlaceholder(name);
+        snippet.appendPlaceholder(spelling);
         snippet.appendText(")");
         results.push_back({
             .label = std::string(name),
@@ -163,6 +168,29 @@ void addNamedItems(std::vector<lsp::CompletionItem>& results, const List& existi
             .insertTextFormat = lsp::InsertTextFormat::Snippet,
         });
     }
+}
+
+void addNamedParameterItems(std::vector<lsp::CompletionItem>& results,
+                            const syntax::ParameterValueAssignmentSyntax& assignments,
+                            const syntax::SyntaxNode& site,
+                            std::span<const ast::DefinitionSymbol::ParameterDecl> parameters) {
+    std::vector<std::string_view> names;
+    std::vector<std::string> details;
+    for (const auto& parameter : parameters) {
+        if (parameter.isLocalParam)
+            continue;
+        names.push_back(parameter.name);
+        std::string detail;
+        if (parameter.isTypeParam)
+            detail = "type";
+        else if (parameter.hasSyntax) {
+            detail = parameter.valueSyntax->type->toString();
+            ltrim(detail);
+        }
+        details.push_back(detail.empty() ? "parameter" : std::move(detail));
+    }
+    addNamedItems<syntax::NamedParamAssignmentSyntax>(results, assignments.parameters, site,
+                                                     names, details);
 }
 
 class NamedConnectionQuery final : public InstanceCompletionQuery {
@@ -180,27 +208,55 @@ public:
         if (!parent || !parent->parent)
             return;
         if (auto* arguments = parent->as_if<syntax::ArgumentListSyntax>()) {
-            const auto* method = context.analysis->getArgumentSubroutine(*arguments);
-            if (!method)
+            auto formals = context.analysis->getArgumentFormals(*arguments);
+            if (!formals)
                 return;
             std::vector<std::string_view> names;
             std::vector<std::string> details;
-            for (auto* formal : method->getArguments()) {
-                names.push_back(formal->name);
-                details.push_back(portString(formal->direction) + " " +
-                                  getTypeString(formal->getType()));
+            for (size_t i = 0; i < formals->size(); i++) {
+                auto* symbol = (*formals)[i];
+                names.push_back(symbol->name);
+                if (auto* formal = symbol->as_if<ast::AssertionPortSymbol>())
+                    details.push_back(formatAssertionFormal(*formal));
+                else {
+                    const auto& argument = symbol->as<ast::FormalArgumentSymbol>();
+                    details.push_back(portString(argument.direction) + " " +
+                                      getTypeString(argument.getType()));
+                }
             }
             addNamedItems<syntax::NamedArgumentSyntax>(results, arguments->parameters, site, names,
                                                      details);
             return;
         }
 
-        const auto* instantiation = parent->parent->as_if<syntax::HierarchyInstantiationSyntax>();
-        if (!instantiation)
-            return;
         auto& compilation = *context.analysis->getCompilation();
         const auto& scope = context.scope ? *context.scope
                                           : static_cast<const ast::Scope&>(compilation.getRoot());
+        if (const auto* className = parent->parent->as_if<syntax::ClassNameSyntax>()) {
+            ast::ASTContext binding(scope, ast::LookupLocation::max);
+            if (const auto* generic = ShallowAnalysis::findGenericClass(*className, binding))
+                addNamedParameterItems(results, *className->parameters, site,
+                                       generic->getParameterDecls());
+            return;
+        }
+
+        const auto* instance = parent->as_if<syntax::HierarchicalInstanceSyntax>();
+        if (const auto* checkerInstance = instance ? context.analysis->getCheckerInstance(*instance)
+                                                   : nullptr) {
+            std::vector<std::string_view> names;
+            std::vector<std::string> details;
+            for (const auto* port : checkerInstance->body.checker.ports) {
+                names.push_back(port->name);
+                details.push_back(formatAssertionFormal(*port));
+            }
+            addNamedItems<syntax::NamedPortConnectionSyntax>(results, instance->connections, site,
+                                                             names, details);
+            return;
+        }
+
+        const auto* instantiation = parent->parent->as_if<syntax::HierarchyInstantiationSyntax>();
+        if (!instantiation)
+            return;
         const auto* symbol = compilation.tryGetDefinition(instantiation->type.valueText(), scope)
                                  .definition;
         const auto* definition = symbol ? symbol->as_if<ast::DefinitionSymbol>() : nullptr;
@@ -209,8 +265,7 @@ public:
         const auto* module = definition->getSyntax()->as_if<syntax::ModuleDeclarationSyntax>();
         if (!module)
             return;
-        if (auto* instance = parent->as_if<syntax::HierarchicalInstanceSyntax>();
-            instance && module->header->ports) {
+        if (instance && module->header->ports) {
             PortVisitor visitor;
             visitor.keepNonAnsiSlots = true;
             module->header->ports->visit(visitor);
@@ -218,23 +273,7 @@ public:
                 results, instance->connections, site, visitor.names);
         }
         else if (auto* parameters = parent->as_if<syntax::ParameterValueAssignmentSyntax>()) {
-            std::vector<std::string_view> names;
-            std::vector<std::string> details;
-            for (auto& parameter : definition->parameters) {
-                if (parameter.isLocalParam)
-                    continue;
-                names.push_back(parameter.name);
-                std::string detail;
-                if (parameter.isTypeParam)
-                    detail = "type";
-                else if (parameter.hasSyntax) {
-                    detail = parameter.valueSyntax->type->toString();
-                    ltrim(detail);
-                }
-                details.push_back(detail.empty() ? "parameter" : std::move(detail));
-            }
-            addNamedItems<syntax::NamedParamAssignmentSyntax>(
-                results, parameters->parameters, site, names, details);
+            addNamedParameterItems(results, *parameters, site, definition->parameters);
         }
     }
 
@@ -349,7 +388,8 @@ void InstanceCompletionQuery::resolveModuleInstance(const syntax::ModuleHeaderSy
         collectParams(*header.parameters, names, defaults, maxLen);
 
     if (!excludeName)
-        output.appendText(header.name.valueText());
+        output.appendText(escapeIdentifier(header.name.valueText())
+                              .value_or(std::string(header.name.valueText())));
 
     if (!names.empty()) {
         if (!excludeName)
@@ -358,12 +398,13 @@ void InstanceCompletionQuery::resolveModuleInstance(const syntax::ModuleHeaderSy
 
         for (size_t i = 0; i < names.size(); ++i) {
             auto name = std::string(names[i]);
-            auto nameFmt = name + std::string(maxLen - name.length(), ' ');
+            auto spelling = escapeIdentifier(name).value_or(name);
+            auto nameFmt = spelling + std::string(maxLen - name.length(), ' ');
             output.appendText("\t." + nameFmt + "(");
             if (defaults[i].empty())
-                output.appendPlaceholder(name);
+                output.appendPlaceholder(spelling);
             else
-                output.appendPlaceholder(fmt::format("{} /* default {} */", name, defaults[i]));
+                output.appendPlaceholder(fmt::format("{} /* default {} */", spelling, defaults[i]));
             output.appendText(")");
             output.appendText(i < names.size() - 1 ? ",\n" : "\n ");
         }
@@ -371,7 +412,8 @@ void InstanceCompletionQuery::resolveModuleInstance(const syntax::ModuleHeaderSy
     }
 
     output.appendText(" ");
-    output.appendPlaceholder(toCamelCase(header.name.valueText()));
+    auto instanceName = toCamelCase(header.name.valueText());
+    output.appendPlaceholder(escapeIdentifier(instanceName).value_or(instanceName));
     output.appendText(" (");
 
     maxLen = 0;
@@ -387,9 +429,10 @@ void InstanceCompletionQuery::resolveModuleInstance(const syntax::ModuleHeaderSy
         output.appendText("\n");
         for (size_t i = 0; i < names.size(); ++i) {
             auto name = std::string(names[i]);
-            auto nameFmt = name + std::string(maxLen - name.length(), ' ');
+            auto spelling = escapeIdentifier(name).value_or(name);
+            auto nameFmt = spelling + std::string(maxLen - name.length(), ' ');
             output.appendText("\t." + nameFmt + "(");
-            output.appendPlaceholder(name);
+            output.appendPlaceholder(spelling);
             output.appendText(")");
             output.appendText(i < names.size() - 1 ? ",\n" : "\n");
         }
@@ -414,7 +457,8 @@ void InstanceCompletionQuery::resolve(const syntax::SyntaxTree& tree, std::strin
                 break;
             default:
                 item.documentation = svCodeBlock(header);
-                item.insertText = header.name.valueText();
+                item.insertText = escapeIdentifier(header.name.valueText())
+                                      .value_or(std::string(header.name.valueText()));
                 item.insertTextFormat = lsp::InsertTextFormat::PlainText;
                 continue;
         }

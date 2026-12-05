@@ -45,6 +45,7 @@ public:
 
     /// Return the corresponding symbol from the selected full-design instance, if any.
     const slang::ast::Symbol* getDesignSymbol(const slang::ast::Symbol& shallowSymbol) const;
+    bool hasConfiguredProviders() const;
 
     /// Return the selected full-design connection for an interface port, if any.
     const InterfaceConnection* getInterfaceConnection(

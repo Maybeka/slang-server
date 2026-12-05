@@ -1,0 +1,240 @@
+[
+  {
+    "id": "randsequence-negative-repeat-standard",
+    "defects": [
+      "S067"
+    ],
+    "lrm": "18.17.4",
+    "files": {
+      "top.sv": "module top;\nlocalparam int COUNT = -1;\ninitial randsequence(ROOT)\n    ROOT: repeat («negative:COUNT») A;\n    A: { $display(\"a\"); };\nendsequence\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "randsequence repetition count must be non-negative"
+      ]
+    },
+    "cliErrors": [
+      "RandSeqNegativeRepeat"
+    ],
+    "diagnosticAnchors": {
+      "negative": {
+        "message": "randsequence repetition count must be non-negative",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "randsequence-negative-repeat-vcs",
+    "defects": [
+      "S067"
+    ],
+    "lrm": "18.17.4",
+    "files": {
+      "top.sv": "module top;\nlocalparam int COUNT = -1;\ninitial randsequence(ROOT)\n    ROOT: repeat («negative:COUNT») A;\n    A: { $display(\"a\"); };\nendsequence\nendmodule\n"
+    },
+    "flags": [
+      "--compat",
+      "vcs"
+    ],
+    "cliErrors": [],
+    "diagnosticAbsent": [
+      "randsequence repetition count must be non-negative"
+    ]
+  },
+  {
+    "id": "repeated-protect-encoding-options",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "34.5.9",
+    "files": {
+      "top.sv": "`pragma protect encoding=(enctype=\"raw\", «type:enctype»=\"base64\", line_length=4, «width:line_length»=8, bytes=3, «size:bytes»=6)\n`pragma protect encoding=(enctype=\"raw\", line_length=4, bytes=3)\nmodule top; endmodule\n"
+    },
+    "cliErrors": [],
+    "cliWarnings": {
+      "DuplicateProtectEncodingOption": 3
+    },
+    "diagnosticAnchors": {
+      "type": {
+        "message": "duplicate protect encoding option 'enctype'",
+        "severity": 2
+      },
+      "width": {
+        "message": "duplicate protect encoding option 'line_length'",
+        "severity": 2
+      },
+      "size": {
+        "message": "duplicate protect encoding option 'bytes'",
+        "severity": 2
+      }
+    }
+  },
+  {
+    "id": "covergroup-extension-is-intentional",
+    "defects": [
+      "S087"
+    ],
+    "lrm": "19.4.1",
+    "files": {
+      "top.sv": "class Base;\n  int status;\n  bit sampled;\n  covergroup «base:cg»; coverpoint sampled; endgroup\n  function new(); cg = new; endfunction\nendclass\nclass Derived extends Base;\n  int «shadow:status»;\n  covergroup extends «extension:cg» ; endgroup\n  function new(); cg = new; endfunction\nendclass\nmodule top;\n  Derived obj = new;\n  initial $display(obj.status);\nendmodule\n"
+    },
+    "flags": [
+      "-Wshadow-property"
+    ],
+    "cliErrors": [],
+    "cliWarnings": {
+      "ShadowProperty": 1
+    },
+    "diagnosticAnchors": {
+      "shadow": {
+        "message": "'status' shadows a property",
+        "point": true
+      }
+    },
+    "diagnosticAbsent": [
+      "'cg' shadows a property"
+    ],
+    "queries": [
+      {
+        "at": "extension",
+        "definition": [
+          "base"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "macro-definition-selects-the-written-argument",
+    "defects": [
+      "L19"
+    ],
+    "lrm": "22.5",
+    "files": {
+      "top.sv": "`define DECLARE(name) int name\n`define BODY int common\nmodule top;\n `DECLARE(«decl:physical»);\n «call:`BODY»;\n initial begin «p:physical» = 1; «c:common» = 2; end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "c",
+        "definition": [
+          "call"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "macro-formals-and-effective-signatures",
+    "defects": [
+      "L20"
+    ],
+    "lrm": "22.5.1",
+    "files": {
+      "top.sv": "`define SUM(«x:x», y=4, z=8) ((«body:x») + (y) + (z))\n`define TEXT(«t:piece») `\"«quoted:piece»`\"\nmodule top;\n  localparam int VALUE = `SUM(«first:10»,,«last:7»);\n  localparam string LABEL = `TEXT(name);\n  initial $display(VALUE, LABEL);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "body",
+        "definition": [
+          "x"
+        ],
+        "hoverContains": [
+          "Macro parameter"
+        ]
+      },
+      {
+        "at": "quoted",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "first",
+        "characterOffset": 1,
+        "signature": "`SUM(x, y = 4, z = 8)",
+        "activeParameter": 0
+      },
+      {
+        "at": "last",
+        "signature": "`SUM(x, y = 4, z = 8)",
+        "activeParameter": 2
+      }
+    ]
+  },
+  {
+    "id": "named-procedural-scopes-appear-in-outline",
+    "defects": [
+      "L27",
+      "S026"
+    ],
+    "lrm": "9.3.4; 9.3.5; 9.6.2",
+    "files": {
+      "top.sv": "module top;\n  bit stop;\n  initial begin : «outer:outer»\n    fork : «workers:workers»\n      «action:action»: if (stop) disable workers;\n    join : workers\n    «count:counting»: for (int i=0; i<5; i++) begin\n       «loop_action:interrupt»: if (i==3) disable counting;\n    end\n  end : outer\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "outer",
+      "workers",
+      "action",
+      "count",
+      "loop_action"
+    ],
+    "outlineParents": {
+      "action": "workers",
+      "loop_action": "counting"
+    }
+  },
+  {
+    "id": "default-array-map-completion-control",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": null,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "S036"
+    ],
+    "standard": null,
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "default-array-map-completion-control-no-build",
+    "lrm": "7.12",
+    "files": {
+      "top.sv": "module top; int values[] = '{1,2,3}; initial $display(values.«dot:size»()); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "map": null,
+          "size": true,
+          "find": true
+        }
+      }
+    ],
+    "defects": [
+      "S036"
+    ],
+    "standard": null,
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    }
+  }
+]

@@ -1,0 +1,3859 @@
+[
+  {
+    "id": "assertion-local-named-formal",
+    "lrm": "16.8,16.10",
+    "files": {
+      "top.sv": "module top(input logic clk, a, c, input int data_in, data_out);\n sequence «seq:sub_seq»(local inout int «formal:lv»);\n  (a ##1 !a, «read:lv» += data_in) ##1 (data_out == lv);\n endsequence\n sequence top_seq;\n  int «local:v1»;\n  (c, v1 = data_in) ##1 «callee:sub_seq»(.«named:lv»(«actual:v1»))\n  ##1 (data_out == v1);\n endsequence\n assert property (@(posedge clk) top_seq);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "callee",
+        "definition": [
+          "seq"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ],
+        "completion": {
+          "lv": true
+        }
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "local"
+        ]
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "property-inferred-clock-disable",
+    "lrm": "16.12",
+    "files": {
+      "top.sv": "module top(input logic clk, rst, d);\n default clocking @(posedge clk); endclocking\n default disable iff rst;\n property «p:p»(event «clock_arg:edge_clock» = $inferred_clock,\n                bit «disable_arg:reset_flag» = $inferred_disable);\n  @«clock_use:edge_clock» disable iff («disable_use:reset_flag») d;\n endproperty\n assert property(«implicit:p»());\n assert property(p(.«named_clock:edge_clock»(posedge clk), .«named_rst:reset_flag»(rst)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "clock_use",
+        "definition": [
+          "clock_arg"
+        ]
+      },
+      {
+        "at": "disable_use",
+        "definition": [
+          "disable_arg"
+        ]
+      },
+      {
+        "at": "implicit",
+        "definition": [
+          "p"
+        ]
+      },
+      {
+        "at": "named_clock",
+        "definition": [
+          "clock_arg"
+        ],
+        "completion": {
+          "edge_clock": true
+        }
+      },
+      {
+        "at": "named_rst",
+        "definition": [
+          "disable_arg"
+        ],
+        "completion": {
+          "reset_flag": true
+        }
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "sva-rename-property-formal-and-label",
+    "lrm": "16.12,F.4.1",
+    "files": {
+      "top.sv": "module host(input bit clk, a, b);\n property positive(bit «formal:ready», bit valid);\n   «body:ready» |=> valid;\n endproperty\n assert property(@(posedge clk) positive(.«label:ready»(a), .valid(b)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "enable_match",
+        "edits": {
+          "formal": "enable_match",
+          "body": "enable_match",
+          "label": "enable_match"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "sva-rename-sequence-formal-and-label",
+    "lrm": "16.8,F.4.1",
+    "files": {
+      "top.sv": "module host(input bit clk, a, b);\n sequence pair(bit «formal:ready», bit valid);\n   «body:ready» ##1 valid;\n endsequence\n assert property(@(posedge clk) pair(.«label:ready»(a), .valid(b)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "enable_match",
+        "edits": {
+          "formal": "enable_match",
+          "body": "enable_match",
+          "label": "enable_match"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "a2-tail-sequence-local-inout-and-output-arguments",
+    "lrm": "16.8.2; 16.10; A.2.10",
+    "files": {
+      "top.sv": "\nmodule top(input logic clk, «a:a», «b:b»);\n  sequence «up:refine»(local inout int «tally:tally», local output int «emitted:emitted»);\n    («a_ref:a», «tally_lhs:tally» = «tally_rhs:tally» + 1, «emitted_write:emitted» = «tally_value:tally») ##1 b;\n  endsequence\n  property «use_p:use_refinement»;\n    int «first:local_count» = 0;\n    int «second:output_count»;\n    «instance:refine»(.«inout_label:tally»(«first_ref:local_count»), .«output_label:emitted»(«second_ref:output_count»)) ##0\n      «second_after:output_count» == «first_after:local_count»;\n  endproperty\n  assert property (@(posedge clk) «ap:use_refinement»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "a_ref",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "tally_lhs",
+        "definition": [
+          "tally"
+        ]
+      },
+      {
+        "at": "tally_rhs",
+        "definition": [
+          "tally"
+        ]
+      },
+      {
+        "at": "emitted_write",
+        "definition": [
+          "emitted"
+        ]
+      },
+      {
+        "at": "tally_value",
+        "definition": [
+          "tally"
+        ]
+      },
+      {
+        "at": "instance",
+        "definition": [
+          "up"
+        ]
+      },
+      {
+        "at": "inout_label",
+        "definition": [
+          "tally"
+        ]
+      },
+      {
+        "at": "output_label",
+        "definition": [
+          "emitted"
+        ]
+      },
+      {
+        "at": "first_ref",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "second_ref",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "first_after",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "second_after",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "ap",
+        "definition": [
+          "use_p"
+        ]
+      },
+      {
+        "at": "inout_label",
+        "signature": "sequence refine(local inout int tally, local output int emitted)",
+        "activeParameter": 0
+      },
+      {
+        "at": "output_label",
+        "signature": "sequence refine(local inout int tally, local output int emitted)",
+        "activeParameter": 1
+      }
+    ],
+    "defects": [
+      "S040",
+      "S042"
+    ]
+  },
+  {
+    "id": "a2-tail-sequence-local-inout-and-output-arguments-tally",
+    "lrm": "16.8.2; 16.10; A.2.10",
+    "files": {
+      "top.sv": "\nmodule top(input logic clk, «a:a», «b:b»);\n  sequence «up:refine»(local inout int «tally:tally», local output int «emitted:emitted»);\n    («a_ref:a», «tally_lhs:tally» = «tally_rhs:tally» + 1, «emitted_write:emitted» = «tally_value:tally») ##1 b;\n  endsequence\n  property «use_p:use_refinement»;\n    int «first:local_count» = 0;\n    int «second:output_count»;\n    «instance:refine»(.«inout_label:tally»(«first_ref:local_count»), .«output_label:emitted»(«second_ref:output_count»)) ##0\n      «second_after:output_count» == «first_after:local_count»;\n  endproperty\n  assert property (@(posedge clk) «ap:use_refinement»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "tally",
+        "newName": "count_seen",
+        "edits": {
+          "tally": "count_seen",
+          "tally_lhs": "count_seen",
+          "tally_rhs": "count_seen",
+          "tally_value": "count_seen",
+          "inout_label": "count_seen"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "sequence-event-and-level-sensitive-controls",
+    "lrm": "9.4.2.4; 9.4.4; 16.8; 16.13.6",
+    "files": {
+      "top.sv": "module top(input logic «clk:clk», «a:active», «b:ready», «allow:allow»);\n  logic «s:state»;\n  sequence «plain:done»;\n    @(posedge «clock:clk») «a_use:active» ##1 «b_use:ready»;\n  endsequence : «close:done»\n  sequence «param:gated»(bit «formal:enabled»);\n    @(posedge clk) enabled ##1 ready;\n  endsequence\n  task automatic «wait_task:watch»();\n    @«direct:done» «direct_write:state» = 1'b1;\n    @(«parens:done» iff «guard:allow») «conditional_write:state» = 1'b0;\n    @(«selected:gated»(.«named:enabled»(«event_actual:active»))) «named_write:state» = 1'b1;\n    wait(«lhs:done».«trigger:triggered» || «rhs:gated»(.«named_wait:enabled»(«wait_actual:active»)).«triggered:triggered»);\n  endtask\n  initial watch();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "clock",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "a_use",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "b_use",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "close",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "direct",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "direct_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "parens",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "allow"
+        ]
+      },
+      {
+        "at": "conditional_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "selected",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "event_actual",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "lhs",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "rhs",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "named_wait",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "wait_actual",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "trigger",
+        "hover": [
+          "triggered"
+        ]
+      },
+      {
+        "at": "triggered",
+        "hover": [
+          "triggered"
+        ]
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "gated",
+          "enabled"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "named_wait",
+        "signatureContains": [
+          "gated",
+          "enabled"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "sequence-event-and-level-sensitive-controls-no-build",
+    "lrm": "9.4.2.4; 9.4.4; 16.8; 16.13.6",
+    "files": {
+      "top.sv": "module top(input logic «clk:clk», «a:active», «b:ready», «allow:allow»);\n  logic «s:state»;\n  sequence «plain:done»;\n    @(posedge «clock:clk») «a_use:active» ##1 «b_use:ready»;\n  endsequence : «close:done»\n  sequence «param:gated»(bit «formal:enabled»);\n    @(posedge clk) enabled ##1 ready;\n  endsequence\n  task automatic «wait_task:watch»();\n    @«direct:done» «direct_write:state» = 1'b1;\n    @(«parens:done» iff «guard:allow») «conditional_write:state» = 1'b0;\n    @(«selected:gated»(.«named:enabled»(«event_actual:active»))) «named_write:state» = 1'b1;\n    wait(«lhs:done».«trigger:triggered» || «rhs:gated»(.«named_wait:enabled»(«wait_actual:active»)).«triggered:triggered»);\n  endtask\n  initial watch();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "clock",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "a_use",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "b_use",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "close",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "direct",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "direct_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "parens",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "allow"
+        ]
+      },
+      {
+        "at": "conditional_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "selected",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "event_actual",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "lhs",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "rhs",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "named_wait",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "wait_actual",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "trigger",
+        "hover": [
+          "triggered"
+        ]
+      },
+      {
+        "at": "triggered",
+        "hover": [
+          "triggered"
+        ]
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "gated",
+          "enabled"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "named_wait",
+        "signatureContains": [
+          "gated",
+          "enabled"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "sequence-event-and-triggered-2017",
+    "lrm": "9.4.2.4; 9.4.4",
+    "files": {
+      "top.sv": "module top(input logic «clk:clk», «a:active», «b:ready», «allow:allow»);\n  logic «s:state»;\n  sequence «plain:done»;\n    @(posedge «clock:clk») «a_use:active» ##1 «b_use:ready»;\n  endsequence : «close:done»\n  sequence «param:gated»(bit «formal:enabled»);\n    @(posedge clk) enabled ##1 ready;\n  endsequence\n  task automatic «wait_task:watch»();\n    @«direct:done» «direct_write:state» = 1'b1;\n    @(«parens:done» iff «guard:allow») «conditional_write:state» = 1'b0;\n    @(«selected:gated»(.«named:enabled»(«event_actual:active»))) «named_write:state» = 1'b1;\n    wait(«lhs:done».«trigger:triggered» || «rhs:gated»(.«named_wait:enabled»(«wait_actual:active»)).«triggered:triggered»);\n  endtask\n  initial watch();\nendmodule\n"
+    },
+    "standard": "1800-2017",
+    "queries": [
+      {
+        "at": "clock",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "a_use",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "b_use",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "close",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "direct",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "direct_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "parens",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "allow"
+        ]
+      },
+      {
+        "at": "conditional_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "selected",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "event_actual",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_write",
+        "definition": [
+          "s"
+        ]
+      },
+      {
+        "at": "lhs",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "rhs",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "named_wait",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "wait_actual",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "trigger",
+        "hover": [
+          "triggered"
+        ]
+      },
+      {
+        "at": "triggered",
+        "hover": [
+          "triggered"
+        ]
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "gated",
+          "enabled"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "named_wait",
+        "signatureContains": [
+          "gated",
+          "enabled"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "sequence-event-and-level-sensitive-controls-formal",
+    "lrm": "9.4.2.4; 9.4.4; 16.8; 16.13.6",
+    "files": {
+      "top.sv": "module top(input logic «clk:clk», «a:active», «b:ready», «allow:allow»);\n  logic «s:state»;\n  sequence «plain:done»;\n    @(posedge «clock:clk») «a_use:active» ##1 «b_use:ready»;\n  endsequence : «close:done»\n  sequence «param:gated»(bit «formal:enabled»);\n    @(posedge clk) «formal_use:enabled» ##1 ready;\n  endsequence\n  task automatic «wait_task:watch»();\n    @«direct:done» «direct_write:state» = 1'b1;\n    @(«parens:done» iff «guard:allow») «conditional_write:state» = 1'b0;\n    @(«selected:gated»(.«named:enabled»(«event_actual:active»))) «named_write:state» = 1'b1;\n    wait(«lhs:done».«trigger:triggered» || «rhs:gated»(.«named_wait:enabled»(«wait_actual:active»)).«triggered:triggered»);\n  endtask\n  initial watch();\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "mode",
+        "edits": {
+          "formal": "mode",
+          "formal_use": "mode",
+          "named": "mode",
+          "named_wait": "mode"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "identifiers-tail-qualified-assertion-signatures-p_arg",
+    "lrm": "16.9; 16.12; A.9.3 ps_or_hierarchical_property_identifier ps_or_hierarchical_sequence_identifier ps_or_hierarchical_tf_identifier tf_identifier",
+    "files": {
+      "library.sv": "package verification;\n  function automatic int «p_fun:score» (int value = 1);\n    return value + 1;\n  endfunction\n  sequence «p_seq:arrival» (logic clk, logic «p_arg:trigger»);\n    @(posedge clk) «p_body:trigger»;\n  endsequence\n  property «p_prop:watch» (logic clk, logic «p_form:data»);\n    «p_to_seq:arrival»(.clk(clk), .«p_ref_arg:trigger»(«p_data:data»));\n  endproperty\nendpackage\n",
+      "top.sv": "module top(input logic clk, data);\n  function automatic int «local_fun:score» (int value = 2);\n    return value + 2;\n  endfunction\n  sequence «local_seq:arrival» (logic clk, logic trigger);\n    @(negedge clk) trigger;\n  endsequence\n  property «local_prop:watch» (logic clk, logic data);\n    «local_to_seq:arrival»(clk, data);\n  endproperty\n  int value;\n  initial value = verification::«qualified_fun:score»() + «own_fun:score»();\n  assert property (verification::«qualified_prop:watch»(.clk(clk), .«qualified_form:data»(data)));\n  assert property («own_prop:watch»(clk, data));\n  cover property (verification::«qualified_seq:arrival»(.clk(clk), .«qualified_arg:trigger»(data)));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "p_arg",
+        "newName": "fired",
+        "edits": {
+          "p_arg": "fired",
+          "p_body": "fired",
+          "p_ref_arg": "fired",
+          "qualified_arg": "fired"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S040"
+    ]
+  },
+  {
+    "id": "let-untyped-call-site-shadow",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "module top(input logic enable, output wire y);\n logic «outersig:sig»=1;\n let «let_name:masked»(untyped «formal:sig», logic «flag:gate»=enable) = «formal_use:sig» && gate;\n assign y=«call:masked»(.«named:sig»(«actual:sig»), .«named_gate:gate»(enable));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "let_name"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ],
+        "completion": {
+          "sig": true
+        }
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "outersig"
+        ]
+      },
+      {
+        "at": "named_gate",
+        "definition": [
+          "flag"
+        ],
+        "completion": {
+          "gate": true
+        }
+      }
+    ],
+    "defects": [
+      "S041"
+    ]
+  },
+  {
+    "id": "let-package-default-and-capture",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "package expressions;\n  localparam int «base:amount» = 3;\n  let «template:sum_with»(int «first:left», int «second:right» = «default_value:amount») =\n    «body1:left» + «body2:right» + «captured:amount»;\nendpackage\nmodule top;\n  localparam int «shadow:amount» = 15;\n  localparam int out1 = expressions::«call:sum_with»(.«name1:left»(«arg1:amount»), .«name2:right»());\n  localparam int out2 = expressions::«call2:sum_with»(«arg2:amount»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "default_value",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "body1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "body2",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "captured",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "template"
+        ]
+      },
+      {
+        "at": "name1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "arg1",
+        "definition": [
+          "shadow"
+        ]
+      },
+      {
+        "at": "name2",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "call2",
+        "definition": [
+          "template"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "shadow"
+        ]
+      },
+      {
+        "at": "name1",
+        "signatureContains": [
+          "sum_with",
+          "left",
+          "right"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "name2",
+        "completion": {
+          "right": true
+        }
+      }
+    ],
+    "outlineDeclarations": [
+      "template"
+    ],
+    "defects": [
+      "S041"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "let-package-default-and-capture-no-build",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "package expressions;\n  localparam int «base:amount» = 3;\n  let «template:sum_with»(int «first:left», int «second:right» = «default_value:amount») =\n    «body1:left» + «body2:right» + «captured:amount»;\nendpackage\nmodule top;\n  localparam int «shadow:amount» = 15;\n  localparam int out1 = expressions::«call:sum_with»(.«name1:left»(«arg1:amount»), .«name2:right»());\n  localparam int out2 = expressions::«call2:sum_with»(«arg2:amount»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "default_value",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "body1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "body2",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "captured",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "template"
+        ]
+      },
+      {
+        "at": "name1",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "arg1",
+        "definition": [
+          "shadow"
+        ]
+      },
+      {
+        "at": "name2",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "call2",
+        "definition": [
+          "template"
+        ]
+      },
+      {
+        "at": "arg2",
+        "definition": [
+          "shadow"
+        ]
+      },
+      {
+        "at": "name1",
+        "signatureContains": [
+          "sum_with",
+          "left",
+          "right"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "name2",
+        "completion": {
+          "right": true
+        }
+      }
+    ],
+    "outlineDeclarations": [
+      "template"
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S041"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "let-typed-array-compatible",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "module top;\n  let «template:first_byte»(byte «formal:data»[2]) = «body:data»[0];\n  localparam byte «actual:input_bytes»[2] = '{5, 8};\n  localparam int observed = «call:first_byte»(«argument:input_bytes»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "body",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "template"
+        ]
+      },
+      {
+        "at": "argument",
+        "definition": [
+          "actual"
+        ]
+      },
+      {
+        "at": "argument",
+        "signatureContains": [
+          "first_byte",
+          "data"
+        ],
+        "activeParameter": 0,
+        "expectedParameters": [
+          "byte data[2]"
+        ]
+      }
+    ],
+    "defects": [
+      "S041"
+    ]
+  },
+  {
+    "id": "let-mixed-positional-named",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "package expressions;\n  localparam int «base:amount» = 3;\n  let «template:sum_with»(int «first:left», int «second:right» = «default_value:amount») =\n    «body1:left» + «body2:right» + «captured:amount»;\nendpackage\nmodule top;\n  localparam int «shadow:amount» = 15;\n  localparam int out1 = expressions::«call:sum_with»(«arg1:amount», .«name2:right»());\n  localparam int out2 = expressions::«call2:sum_with»(«arg2:amount»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "template"
+        ]
+      },
+      {
+        "at": "arg1",
+        "definition": [
+          "shadow"
+        ]
+      },
+      {
+        "at": "name2",
+        "definition": [
+          "second"
+        ]
+      }
+    ],
+    "defects": [
+      "S041"
+    ]
+  },
+  {
+    "id": "let-mixed-positional-named-no-build",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "package expressions;\n  localparam int «base:amount» = 3;\n  let «template:sum_with»(int «first:left», int «second:right» = «default_value:amount») =\n    «body1:left» + «body2:right» + «captured:amount»;\nendpackage\nmodule top;\n  localparam int «shadow:amount» = 15;\n  localparam int out1 = expressions::«call:sum_with»(«arg1:amount», .«name2:right»());\n  localparam int out2 = expressions::«call2:sum_with»(«arg2:amount»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "template"
+        ]
+      },
+      {
+        "at": "arg1",
+        "definition": [
+          "shadow"
+        ]
+      },
+      {
+        "at": "name2",
+        "definition": [
+          "second"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S041"
+    ]
+  },
+  {
+    "id": "let-package-default-and-capture-template",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "package expressions;\n  localparam int «base:amount» = 3;\n  let «template:sum_with»(int «first:left», int «second:right» = «default_value:amount») =\n    «body1:left» + «body2:right» + «captured:amount»;\nendpackage\nmodule top;\n  localparam int «shadow:amount» = 15;\n  localparam int out1 = expressions::«call:sum_with»(.«name1:left»(«arg1:amount»), .«name2:right»());\n  localparam int out2 = expressions::«call2:sum_with»(«arg2:amount»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "template",
+        "newName": "combine",
+        "edits": {
+          "template": "combine",
+          "call": "combine",
+          "call2": "combine"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S041"
+    ]
+  },
+  {
+    "id": "let-package-default-and-capture-first",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "package expressions;\n  localparam int «base:amount» = 3;\n  let «template:sum_with»(int «first:left», int «second:right» = «default_value:amount») =\n    «body1:left» + «body2:right» + «captured:amount»;\nendpackage\nmodule top;\n  localparam int «shadow:amount» = 15;\n  localparam int out1 = expressions::«call:sum_with»(.«name1:left»(«arg1:amount»), .«name2:right»());\n  localparam int out2 = expressions::«call2:sum_with»(«arg2:amount»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "first",
+        "newName": "lhs",
+        "edits": {
+          "first": "lhs",
+          "body1": "lhs",
+          "name1": "lhs"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S041"
+    ]
+  },
+  {
+    "id": "let-package-default-and-capture-second",
+    "lrm": "11.12",
+    "files": {
+      "top.sv": "package expressions;\n  localparam int «base:amount» = 3;\n  let «template:sum_with»(int «first:left», int «second:right» = «default_value:amount») =\n    «body1:left» + «body2:right» + «captured:amount»;\nendpackage\nmodule top;\n  localparam int «shadow:amount» = 15;\n  localparam int out1 = expressions::«call:sum_with»(.«name1:left»(«arg1:amount»), .«name2:right»());\n  localparam int out2 = expressions::«call2:sum_with»(«arg2:amount»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "second",
+        "newName": "rhs",
+        "edits": {
+          "second": "rhs",
+          "body2": "rhs",
+          "name2": "rhs"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S041"
+    ]
+  },
+  {
+    "id": "assertion-local-formal",
+    "lrm": "16.8,16.10",
+    "files": {
+      "top.sv": "module top(input logic clk, a, c, input int data_in, data_out);\n sequence «seq:sub_seq»(local inout int «formal:lv»);\n  (a ##1 !a, «in_seq:lv» += data_in) ##1 (data_out == «read:lv»);\n endsequence\n sequence top_seq;\n  int «local:v1»;\n  (c, «init:v1» = data_in) ##1 «callee:sub_seq»(«pos:v1»)\n  ##1 (data_out == «compare:v1»);\n endsequence\n assert property (@(posedge clk) top_seq);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "in_seq",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "init",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "pos",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "compare",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "callee",
+        "definition": [
+          "seq"
+        ]
+      },
+      {
+        "at": "local",
+        "references": [
+          "init",
+          "pos",
+          "compare"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "in_seq",
+          "read"
+        ]
+      }
+    ],
+    "defects": [
+      "S042"
+    ]
+  },
+  {
+    "id": "sequence-local-rename-maintains-independent-assertion-scopes",
+    "lrm": "16.10; 16.11",
+    "files": {
+      "top.sv": "module top(input bit clk, req);\n  int «outer:item»;\n  sequence left;\n    int «left:item»;\n    (req, «write:item» = 1) ##1 («read:item» == 1);\n  endsequence\n  sequence right;\n    int «right:item»;\n    (req, «other_write:item» = 2) ##1 («other_read:item» == 2);\n  endsequence\n  assert property (@(posedge clk) left);\n  assert property (@(posedge clk) right);\n  initial $display(«outer_read:item»);\nendmodule\n"
+    },
+    "queries": [
+      {"at": "write", "definition": ["left"], "references": ["left", "write", "read"],
+       "includeDeclaration": true},
+      {"at": "other_read", "definition": ["right"]},
+      {"at": "outer_read", "definition": ["outer"]},
+      {"at": "read", "newName": "sampled", "compileRename": true,
+       "edits": {"left": "sampled", "write": "sampled", "read": "sampled"}}
+    ],
+    "defects": ["S042"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "cover-sample-called-from-match-item",
+    "lrm": "16.11,19.3",
+    "files": {
+      "top.sv": "module top(input bit clk,a,input int b,c);\n covergroup cg with function sample(int «formal:sampled»);\n  cp: coverpoint sampled;\n endgroup\n cg h=new;\n property p;\n  int «local:x»;\n  @(posedge clk)(a, «assigned:x»=b) ##1 (c>0,h.«sample:sample»(.«label:sampled»(«value:x»)));\n endproperty\n cover property(p);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "assigned",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "sample",
+        "hover": [
+          "Built-in method",
+          "sample"
+        ],
+        "definition": []
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ],
+        "completion": {
+          "sampled": true
+        }
+      },
+      {
+        "at": "value",
+        "definition": [
+          "local"
+        ]
+      }
+    ],
+    "defects": [
+      "S042"
+    ]
+  },
+  {
+    "id": "sva-local-flow-or-all-assigned",
+    "lrm": "16.10,F.4,F.5.5",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence track;\n            int «decl:state_value»;\n            ((a, «write_a:state_value»=incoming) or (b, «write_b:state_value»=incoming+1))\n            ##1 («read:state_value»>0);\n        endsequence\n        assert property (@(posedge clk) track);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write_a",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "write_b",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S042"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sva-local-flow-and-shared-output",
+    "lrm": "16.10,F.4,F.5.5",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence track;\n            int «decl:state_value»;\n            ((a, «write_a:state_value»=incoming) and (b, «write_b:state_value»=incoming+1))\n            ##1 («read:state_value»>0);\n        endsequence\n        assert property (@(posedge clk) track);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write_a",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "write_b",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S042"
+    ]
+  },
+  {
+    "id": "sva-local-output-unassigned",
+    "lrm": "16.10,F.5.5",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence output_flow(local output int target);\n        a;\n    endsequence\n    property consume;\n        int result;\n        output_flow(result) ##1 (result>0);\n    endproperty\n    assert property (@(posedge clk) consume);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S042"
+    ]
+  },
+  {
+    "id": "sva-inferred-clock-default-disable",
+    "lrm": "16.12,16.14.7,16.15,16.16,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic «clock_decl:clk», «rst_decl:rst», «alt_decl:alternative», d,b);\ndefault clocking @(posedge «default_clk:clk»); endclocking\n    default disable iff «reset_default:rst»;\n    property «p:inherited»(event «e:edge_clock»=$inferred_clock, bit «f:off»=$inferred_disable);\n        @«e_use:edge_clock» disable iff («f_use:off») $rose(d) |=> b;\n    endproperty\n    assert property («p_implicit:inherited»());\n    assert property (@(posedge «alt_use:alternative») «p_explicit:inherited»(, 1'b0));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "default_clk",
+        "definition": [
+          "clock_decl"
+        ]
+      },
+      {
+        "at": "reset_default",
+        "definition": [
+          "rst_decl"
+        ]
+      },
+      {
+        "at": "e_use",
+        "definition": [
+          "e"
+        ]
+      },
+      {
+        "at": "f_use",
+        "definition": [
+          "f"
+        ]
+      },
+      {
+        "at": "p_implicit",
+        "definition": [
+          "p"
+        ]
+      },
+      {
+        "at": "alt_use",
+        "definition": [
+          "alt_decl"
+        ]
+      },
+      {
+        "at": "p_explicit",
+        "definition": [
+          "p"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sva-inferred-clock-module-typed-direct",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence s(event c=$inferred_clock); @c a; endsequence assert property (s);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-procedure-untyped",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence s(c=$inferred_clock); @c a and @(posedge clk_b) b; endsequence initial assert property (s);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-procedure-typed",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence s(event c=$inferred_clock); @c a; endsequence initial assert property (s);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-explicit-parent",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence s(event c=$inferred_clock); @c a; endsequence assert property (@(posedge clk) s);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sva-inferred-clock-not-default",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nint value; initial $display($inferred_clock);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "can only be used as the entire default value expression"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-wrong-type",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nproperty p(int ev=$inferred_clock); a; endproperty assert property (@(posedge clk) p);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "is not cast compatible with formal port type"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-typed-bare-none",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(event clock_argument=$inferred_clock);\n                    @clock_argument a;\n                endsequence\n                assert property (sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-typed-bare-explicit",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(event clock_argument=$inferred_clock);\n                    @clock_argument a;\n                endsequence\n                assert property (@(posedge clk) sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-typed-parenthesized-none",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(event clock_argument=$inferred_clock);\n                    @(clock_argument) a;\n                endsequence\n                assert property (sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-typed-parenthesized-explicit",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(event clock_argument=$inferred_clock);\n                    @(clock_argument) a;\n                endsequence\n                assert property (@(posedge clk) sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-untyped-bare-none",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(clock_argument=$inferred_clock);\n                    @clock_argument a;\n                endsequence\n                assert property (sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-untyped-bare-explicit",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(clock_argument=$inferred_clock);\n                    @clock_argument a;\n                endsequence\n                assert property (@(posedge clk) sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-untyped-parenthesized-none",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(clock_argument=$inferred_clock);\n                    @(clock_argument) a;\n                endsequence\n                assert property (sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-inferred-clock-pair-untyped-parenthesized-explicit",
+    "lrm": "16.14.7,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence sequence_a(clock_argument=$inferred_clock);\n                    @(clock_argument) a;\n                endsequence\n                assert property (@(posedge clk) sequence_a);\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sva-missing-inferred-clock",
+    "lrm": "16.14.7,16.16,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence unresolved(event clk_formal=$inferred_clock); @(clk_formal) a; endsequence\n    assert property (unresolved());\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": true,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "sva-missing-inferred-clock-no-build",
+    "lrm": "16.14.7,16.16,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nsequence unresolved(event clk_formal=$inferred_clock); @(clk_formal) a; endsequence\n    assert property (unresolved());\nendmodule\n\nmodule recovery;\n    localparam int «after:OTHER»=3;\n    initial $display(«after_use:OTHER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "after_use",
+        "definition": [
+          "after"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "outlineDeclarations": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "checker-clock-inferred-procedural",
+    "lrm": "17.4",
+    "files": {
+      "top.sv": "checker context_probe(bit «input:req», event «clock:clock» = $inferred_clock,\n                      bit «reset:reset» = $inferred_disable);\n  assert property (@«clock_use:clock» disable iff («reset_use:reset») «input_use:req» |=> req);\nendchecker\nmodule top(input bit clk, rst, «signal:valid»);\n  default disable iff (rst);\n  always @(posedge clk) begin\n    «type:context_probe» u(«actual:valid»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "clock_use",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "reset_use",
+        "definition": [
+          "reset"
+        ]
+      },
+      {
+        "at": "input_use",
+        "definition": [
+          "input"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      }
+    ],
+    "defects": [
+      "S043"
+    ]
+  },
+  {
+    "id": "checker-clock-inferred-procedural-no-build",
+    "lrm": "17.4",
+    "files": {
+      "top.sv": "checker context_probe(bit «input:req», event «clock:clock» = $inferred_clock,\n                      bit «reset:reset» = $inferred_disable);\n  assert property (@«clock_use:clock» disable iff («reset_use:reset») «input_use:req» |=> req);\nendchecker\nmodule top(input bit clk, rst, «signal:valid»);\n  default disable iff (rst);\n  always @(posedge clk) begin\n    «type:context_probe» u(«actual:valid»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "clock_use",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "reset_use",
+        "definition": [
+          "reset"
+        ]
+      },
+      {
+        "at": "input_use",
+        "definition": [
+          "input"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S043"
+    ]
+  },
+  {
+    "id": "sequence-event-automatic-actual",
+    "lrm": "9.4.2.4",
+    "files": {
+      "top.sv": "module top(input logic «clk:clk», «a:active», «b:ready», «allow:allow»);\n  logic «s:state»;\n  sequence «plain:done»;\n    @(posedge «clock:clk») «a_use:active» ##1 «b_use:ready»;\n  endsequence : «close:done»\n  sequence «param:gated»(bit «formal:enabled»);\n    @(posedge clk) enabled ##1 ready;\n  endsequence\n  task automatic «wait_task:watch»();\n    bit automatic_arg;\n    @«direct:done» «direct_write:state» = 1'b1;\n    @(«parens:done» iff «guard:allow») «conditional_write:state» = 1'b0;\n    @(«selected:gated»(.«named:enabled»(automatic_arg))) «named_write:state» = 1'b1;\n    wait(«lhs:done».«trigger:triggered» || «rhs:gated»(.«named_wait:enabled»(«wait_actual:active»)).«triggered:triggered»);\n  endtask\n  initial watch();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S044"
+    ],
+    "errors": {
+      "top.sv": [
+        "automatic"
+      ]
+    }
+  },
+  {
+    "id": "sequence-event-automatic-read-inside-actual-expression",
+    "lrm": "9.4.2.4",
+    "files": {
+      "top.sv": "module top(input logic clk, req);\n  sequence selected(bit enable); @(posedge clk) enable ##1 req; endsequence\n  task automatic observe();\n    bit flag = 0;\n    @(selected(req || «auto_use:flag»));\n    wait (selected(flag).triggered);\n  endtask\n  initial observe();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": ["S044"],
+    "errors": {"top.sv": ["automatic variable 'flag' cannot be used as an argument to a sequence in an event control"]},
+    "diagnosticAnchors": {"auto_use": "automatic variable 'flag'"}
+  },
+  {
+    "id": "sequence-event-in-task-with-static-actual",
+    "lrm": "9.4.2.4",
+    "files": {
+      "top.sv": "module top(input logic «clk:clk», «a:active», «b:ready», «allow:allow»);\n  logic «s:state»;\n  sequence «plain:done»;\n    @(posedge «clock:clk») «a_use:active» ##1 «b_use:ready»;\n  endsequence : «close:done»\n  sequence «param:gated»(bit «formal:enabled»);\n    @(posedge clk) enabled ##1 ready;\n  endsequence\n  task automatic «wait_task:watch»();\n    static bit «actual:static_arg»;\n    @«direct:done» «direct_write:state» = 1'b1;\n    @(«parens:done» iff «guard:allow») «conditional_write:state» = 1'b0;\n    @(«selected:gated»(.«named:enabled»(«actual_use:static_arg»))) «named_write:state» = 1'b1;\n    wait(«lhs:done».«trigger:triggered» || «rhs:gated»(.«named_wait:enabled»(«wait_actual:active»)).«triggered:triggered»);\n  endtask\n  initial watch();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "selected",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "actual_use",
+        "definition": [
+          "actual"
+        ]
+      }
+    ],
+    "defects": [
+      "S044"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "sequence-triggered-automatic-actual",
+    "lrm": "9.4.4",
+    "files": {
+      "top.sv": "module top(input logic «clk:clk», «a:active», «b:ready», «allow:allow»);\n  logic «s:state»;\n  sequence «plain:done»;\n    @(posedge «clock:clk») «a_use:active» ##1 «b_use:ready»;\n  endsequence : «close:done»\n  sequence «param:gated»(bit «formal:enabled»);\n    @(posedge clk) enabled ##1 ready;\n  endsequence\n  task automatic «wait_task:watch»();\n    bit automatic_arg;\n    @«direct:done» «direct_write:state» = 1'b1;\n    @(«parens:done» iff «guard:allow») «conditional_write:state» = 1'b0;\n    @(«selected:gated»(.«named:enabled»(«event_actual:active»))) «named_write:state» = 1'b1;\n    wait(«lhs:done».«trigger:triggered» || «rhs:gated»(.«named_wait:enabled»(automatic_arg)).«triggered:triggered»);\n  endtask\n  initial watch();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S044"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "checker-nested",
+    "lrm": "17.2–17.3",
+    "files": {
+      "top.sv": "checker «parent:outer»(bit «port:req»);\n  bit «state:state»;\n  checker «child:inner»(bit «formal:value»);\n    initial assert(«read:state» && «port_use:req» && «arg_use:value»);\n  endchecker : «end_inner:inner»\n  «nested_type:inner» u(«actual:req»);\nendchecker\nmodule top;\n  «outer_type:outer» u(1);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "arg_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "end_inner",
+        "definition": [
+          "child"
+        ]
+      },
+      {
+        "at": "nested_type",
+        "definition": [
+          "child"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "outer_type",
+        "definition": [
+          "parent"
+        ]
+      }
+    ],
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "checker-nested-no-build",
+    "lrm": "17.2–17.3",
+    "files": {
+      "top.sv": "checker «parent:outer»(bit «port:req»);\n  bit «state:state»;\n  checker «child:inner»(bit «formal:value»);\n    initial assert(«read:state» && «port_use:req» && «arg_use:value»);\n  endchecker : «end_inner:inner»\n  «nested_type:inner» u(«actual:req»);\nendchecker\nmodule top;\n  «outer_type:outer» u(1);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "port_use",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "arg_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "end_inner",
+        "definition": [
+          "child"
+        ]
+      },
+      {
+        "at": "nested_type",
+        "definition": [
+          "child"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "outer_type",
+        "definition": [
+          "parent"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "checker-argument-port-array-imported",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker «type:monitor»(input bit «a:active», output bit «q:done»);\n    always_comb «write:done» = «read:active»;\n  endchecker\nendpackage\nmodule top(input bit «signal:active», output wire [1:0] «result:result»);\n  import p::*;\n  «used_type:monitor» u[2](.«named_in:active»(«actual:active»), .«named_out:done»(«actual_out:result»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "used_type",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "named_in",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_out",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "actual_out",
+        "definition": [
+          "result"
+        ]
+      }
+    ],
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "checker-argument-port-array-imported-no-build",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker «type:monitor»(input bit «a:active», output bit «q:done»);\n    always_comb «write:done» = «read:active»;\n  endchecker\nendpackage\nmodule top(input bit «signal:active», output wire [1:0] «result:result»);\n  import p::*;\n  «used_type:monitor» u[2](.«named_in:active»(«actual:active»), .«named_out:done»(«actual_out:result»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "used_type",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "named_in",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_out",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "actual_out",
+        "definition": [
+          "result"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "checker-argument-port-scalar-qualified",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker «type:monitor»(input bit «a:active», output bit «q:done»);\n    always_comb «write:done» = «read:active»;\n  endchecker\nendpackage\nmodule top(input bit «signal:active», output wire «result:result»);\n  p::«used_type:monitor» u(.«named_in:active»(«actual:active»), .«named_out:done»(«actual_out:result»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "used_type",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "named_in",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_out",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "actual_out",
+        "definition": [
+          "result"
+        ]
+      }
+    ],
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "checker-argument-port-scalar-qualified-no-build",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker «type:monitor»(input bit «a:active», output bit «q:done»);\n    always_comb «write:done» = «read:active»;\n  endchecker\nendpackage\nmodule top(input bit «signal:active», output wire «result:result»);\n  p::«used_type:monitor» u(.«named_in:active»(«actual:active»), .«named_out:done»(«actual_out:result»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "used_type",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "named_in",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_out",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "actual_out",
+        "definition": [
+          "result"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "checker-nested-child",
+    "lrm": "17.2–17.3",
+    "files": {
+      "top.sv": "checker «parent:outer»(bit «port:req»);\n  bit «state:state»;\n  checker «child:inner»(bit «formal:value»);\n    initial assert(«read:state» && «port_use:req» && «arg_use:value»);\n  endchecker : «end_inner:inner»\n  «nested_type:inner» u(«actual:req»);\nendchecker\nmodule top;\n  «outer_type:outer» u(1);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "child",
+        "newName": "watch_child",
+        "edits": {
+          "child": "watch_child",
+          "end_inner": "watch_child",
+          "nested_type": "watch_child"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "header-checker-positional",
+    "lrm": "17.2–17.3; A.1.8; A.4.1.4",
+    "files": {
+      "top.sv": "checker «c:verify»(input logic «i:sample», output logic «o:captured»);\n  always_comb «body:captured» = «read:sample»;\nendchecker\nmodule top(input logic «signal:d»);\n  logic «sink:q»;\n  «use:verify» «inst:u»(«in:d», «out:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "c"
+        ]
+      },
+      {
+        "at": "in",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "out",
+        "definition": [
+          "sink"
+        ]
+      },
+      {
+        "at": "body",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "i"
+        ]
+      }
+    ],
+    "defects": [
+      "S045",
+      "S047"
+    ]
+  },
+  {
+    "id": "header-checker-positional-no-build",
+    "lrm": "17.2–17.3; A.1.8; A.4.1.4",
+    "files": {
+      "top.sv": "checker «c:verify»(input logic «i:sample», output logic «o:captured»);\n  always_comb «body:captured» = «read:sample»;\nendchecker\nmodule top(input logic «signal:d»);\n  logic «sink:q»;\n  «use:verify» «inst:u»(«in:d», «out:q»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "c"
+        ]
+      },
+      {
+        "at": "in",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "out",
+        "definition": [
+          "sink"
+        ]
+      },
+      {
+        "at": "body",
+        "definition": [
+          "o"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "i"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "defects": [
+      "S045",
+      "S047"
+    ]
+  },
+  {
+    "id": "header-checker-named-control",
+    "lrm": "17.2–17.3; A.4.1.4",
+    "files": {
+      "top.sv": "checker «c:verify»(input logic «i:sample», output logic «o:captured»);\n  always_comb «body:captured» = «read:sample»;\nendchecker\nmodule top(input logic «signal:d»);\n  logic «sink:q»;\n  «use:verify» «inst:u»(.«named_in:sample»(«in:d»), .«named_out:captured»(«out:q»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "c"
+        ]
+      },
+      {
+        "at": "in",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "out",
+        "definition": [
+          "sink"
+        ]
+      },
+      {
+        "at": "named_in",
+        "definition": [
+          "i"
+        ]
+      },
+      {
+        "at": "named_out",
+        "definition": [
+          "o"
+        ]
+      }
+    ],
+    "defects": [
+      "S045",
+      "S047"
+    ]
+  },
+  {
+    "id": "header-checker-positional-i",
+    "files": {
+      "top.sv": "checker «c:verify»(input logic «i:sample», output logic «o:captured»);\n  always_comb «body:captured» = «read:sample»;\nendchecker\nmodule top(input logic «signal:d»);\n  logic «sink:q»;\n  «use:verify» «inst:u»(«in:d», «out:q»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "i",
+        "newName": "input_value",
+        "edits": {
+          "i": "input_value",
+          "read": "input_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S045"
+    ]
+  },
+  {
+    "id": "items-complex-checker-window",
+    "lrm": "17.9; 17.4; A.1.8",
+    "files": {
+      "top.sv": "package policy;\n  typedef enum {«none:NEVER», «activity:TRACE»} «kind:mode_t»;\n  checker «type:window»(logic «valid:valid», untyped «enter:begin_seen», untyped «quit:end_seen»,\n                        event «c:sample_clock»=$inferred_clock, logic «r:stop»=$inferred_disable,\n                        string «text:reason»=\"data invalid\", «mode_type:mode_t» «mode:reporting»=«def:TRACE»);\n    default clocking @«clk:sample_clock»;\n    endclocking\n    default disable iff («off:stop»);\n    bit «active:inside_window»=0, «pending:advance»=0;\n    function automatic bit «choose:update_state»(bit current, bit arrived, bit departed);\n      return arrived || (current && !departed);\n    endfunction\n    always_comb «target:advance» = «call:update_state»(inside_window, «open:begin_seen», «close:end_seen»);\n    always_ff @sample_clock «write:inside_window» <= «read:advance»;\n    property «property:maintain»;\n      «p_open:begin_seen» && !«p_active:inside_window» |=> «p_valid:valid»[+] ##0 «p_end:end_seen»;\n    endproperty\n    «assertion:hold_value»: assert property («p_use:maintain») else $error(\"%s\", «message:reason»);\n    if («mode_in:reporting» != «none_use:NEVER») begin : coverage\n      cover property (begin_seen && !inside_window);\n    end\n  endchecker\nendpackage\nmodule top(input logic «clk_d:clk», «rst_d:rst», «start_d:s», «end_d:e», «value_d:v»);\n  default clocking @(posedge clk); endclocking\n  default disable iff rst;\n  policy::«use:window» u(«act:v», «start:s», «stop:e»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "mode_type",
+        "definition": [
+          "kind"
+        ]
+      },
+      {
+        "at": "def",
+        "definition": [
+          "activity"
+        ]
+      },
+      {
+        "at": "clk",
+        "definition": [
+          "c"
+        ]
+      },
+      {
+        "at": "off",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "target",
+        "definition": [
+          "pending"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "choose"
+        ]
+      },
+      {
+        "at": "open",
+        "definition": [
+          "enter"
+        ]
+      },
+      {
+        "at": "close",
+        "definition": [
+          "quit"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "active"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "pending"
+        ]
+      },
+      {
+        "at": "p_open",
+        "definition": [
+          "enter"
+        ]
+      },
+      {
+        "at": "p_active",
+        "definition": [
+          "active"
+        ]
+      },
+      {
+        "at": "p_valid",
+        "definition": [
+          "valid"
+        ]
+      },
+      {
+        "at": "p_end",
+        "definition": [
+          "quit"
+        ]
+      },
+      {
+        "at": "p_use",
+        "definition": [
+          "property"
+        ]
+      },
+      {
+        "at": "message",
+        "definition": [
+          "text"
+        ]
+      },
+      {
+        "at": "mode_in",
+        "definition": [
+          "mode"
+        ]
+      },
+      {
+        "at": "none_use",
+        "definition": [
+          "none"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "act",
+        "definition": [
+          "value_d"
+        ]
+      },
+      {
+        "at": "start",
+        "definition": [
+          "start_d"
+        ]
+      },
+      {
+        "at": "stop",
+        "definition": [
+          "end_d"
+        ]
+      }
+    ],
+    "defects": [
+      "S045",
+      "S047"
+    ]
+  },
+  {
+    "id": "items-complex-checker-window-no-build",
+    "lrm": "17.9; 17.4; A.1.8",
+    "files": {
+      "top.sv": "package policy;\n  typedef enum {«none:NEVER», «activity:TRACE»} «kind:mode_t»;\n  checker «type:window»(logic «valid:valid», untyped «enter:begin_seen», untyped «quit:end_seen»,\n                        event «c:sample_clock»=$inferred_clock, logic «r:stop»=$inferred_disable,\n                        string «text:reason»=\"data invalid\", «mode_type:mode_t» «mode:reporting»=«def:TRACE»);\n    default clocking @«clk:sample_clock»;\n    endclocking\n    default disable iff («off:stop»);\n    bit «active:inside_window»=0, «pending:advance»=0;\n    function automatic bit «choose:update_state»(bit current, bit arrived, bit departed);\n      return arrived || (current && !departed);\n    endfunction\n    always_comb «target:advance» = «call:update_state»(inside_window, «open:begin_seen», «close:end_seen»);\n    always_ff @sample_clock «write:inside_window» <= «read:advance»;\n    property «property:maintain»;\n      «p_open:begin_seen» && !«p_active:inside_window» |=> «p_valid:valid»[+] ##0 «p_end:end_seen»;\n    endproperty\n    «assertion:hold_value»: assert property («p_use:maintain») else $error(\"%s\", «message:reason»);\n    if («mode_in:reporting» != «none_use:NEVER») begin : coverage\n      cover property (begin_seen && !inside_window);\n    end\n  endchecker\nendpackage\nmodule top(input logic «clk_d:clk», «rst_d:rst», «start_d:s», «end_d:e», «value_d:v»);\n  default clocking @(posedge clk); endclocking\n  default disable iff rst;\n  policy::«use:window» u(«act:v», «start:s», «stop:e»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "mode_type",
+        "definition": [
+          "kind"
+        ]
+      },
+      {
+        "at": "def",
+        "definition": [
+          "activity"
+        ]
+      },
+      {
+        "at": "clk",
+        "definition": [
+          "c"
+        ]
+      },
+      {
+        "at": "off",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "target",
+        "definition": [
+          "pending"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "choose"
+        ]
+      },
+      {
+        "at": "open",
+        "definition": [
+          "enter"
+        ]
+      },
+      {
+        "at": "close",
+        "definition": [
+          "quit"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "active"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "pending"
+        ]
+      },
+      {
+        "at": "p_open",
+        "definition": [
+          "enter"
+        ]
+      },
+      {
+        "at": "p_active",
+        "definition": [
+          "active"
+        ]
+      },
+      {
+        "at": "p_valid",
+        "definition": [
+          "valid"
+        ]
+      },
+      {
+        "at": "p_end",
+        "definition": [
+          "quit"
+        ]
+      },
+      {
+        "at": "p_use",
+        "definition": [
+          "property"
+        ]
+      },
+      {
+        "at": "message",
+        "definition": [
+          "text"
+        ]
+      },
+      {
+        "at": "mode_in",
+        "definition": [
+          "mode"
+        ]
+      },
+      {
+        "at": "none_use",
+        "definition": [
+          "none"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "act",
+        "definition": [
+          "value_d"
+        ]
+      },
+      {
+        "at": "start",
+        "definition": [
+          "start_d"
+        ]
+      },
+      {
+        "at": "stop",
+        "definition": [
+          "end_d"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "defects": [
+      "S045",
+      "S047"
+    ]
+  },
+  {
+    "id": "checker-static-output-named",
+    "lrm": "17.2,17.3",
+    "files": {
+      "top.sv": "checker «chk:count_if»(input logic «flag:enable», event «clk:clock», output int «ctr:count»=0);\n default clocking @«ev:clock»; endclocking\n always_ff @clock if («en_use:enable») «write:count» <= count+1;\nendchecker\nmodule top(input logic clk,en, output int measured);\n count_if c(.«formal:enable»(en), .clock(posedge clk), .«form_count:count»(measured));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ev",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "en_use",
+        "definition": [
+          "flag"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "ctr"
+        ]
+      },
+      {
+        "at": "formal",
+        "definition": [
+          "flag"
+        ],
+        "completion": {
+          "enable": true
+        }
+      },
+      {
+        "at": "form_count",
+        "definition": [
+          "ctr"
+        ],
+        "completion": {
+          "count": true
+        }
+      }
+    ],
+    "defects": [
+      "S047"
+    ]
+  },
+  {
+    "id": "checker-nested-procedural",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n checker «decl:guard»(input logic «formal:accepted», event clock);\n  assert property (@clock accepted);\n endchecker\nendpackage\nmodule top(input logic clk,en);\n always @(posedge clk) begin\n  automatic logic «signal:value» = en;\n  p::«chk_use:guard» inst(.«label:accepted»(«actual:value»), .clock(posedge clk));\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "chk_use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ],
+        "completion": {
+          "accepted": true
+        }
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      }
+    ],
+    "defects": [
+      "S047"
+    ]
+  },
+  {
+    "id": "checker-bind-instance",
+    "lrm": "17.3; 23.11",
+    "files": {
+      "top.sv": "package p;\n  checker «type:tap»(bit «formal:flag»);\n    initial assert(«read:flag»);\n  endchecker\nendpackage\nmodule «target:leaf»(input bit «signal:active»);\nendmodule\nmodule top(input bit enable);\n  leaf «inst:dut»(enable);\n  bind «bind_target:dut» p::«use:tap» u(.«named:flag»(«actual:active»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "bind_target",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      }
+    ],
+    "defects": [
+      "S047"
+    ]
+  },
+  {
+    "id": "checker-bind-instance-no-build",
+    "lrm": "17.3; 23.11",
+    "files": {
+      "top.sv": "package p;\n  checker «type:tap»(bit «formal:flag»);\n    initial assert(«read:flag»);\n  endchecker\nendpackage\nmodule «target:leaf»(input bit «signal:active»);\nendmodule\nmodule top(input bit enable);\n  leaf «inst:dut»(enable);\n  bind «bind_target:dut» p::«use:tap» u(.«named:flag»(«actual:active»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "bind_target",
+        "definition": [
+          "inst"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S047"
+    ]
+  },
+  {
+    "id": "checker-coverage-signal-actual",
+    "lrm": "17.6",
+    "files": {
+      "top.sv": "checker sample_direct(bit «formal:enable», event tick);\n  covergroup «cg:state_cg» @tick;\n    coverpoint «point:enable»;\n  endgroup\n  «cg_ref:state_cg» coverage = new;\nendchecker\nmodule top(input bit «actual:enable», clk);\n  sample_direct u(.«named:enable»(«actual_ref:enable»), .tick(clk));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "point",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "cg_ref",
+        "definition": [
+          "cg"
+        ]
+      },
+      {
+        "at": "actual_ref",
+        "definition": [
+          "actual"
+        ]
+      }
+    ],
+    "defects": [
+      "S047",
+      "S050"
+    ]
+  },
+  {
+    "id": "checker-coverage-signal-actual-no-build",
+    "lrm": "17.6",
+    "files": {
+      "top.sv": "checker sample_direct(bit «formal:enable», event tick);\n  covergroup «cg:state_cg» @tick;\n    coverpoint «point:enable»;\n  endgroup\n  «cg_ref:state_cg» coverage = new;\nendchecker\nmodule top(input bit «actual:enable», clk);\n  sample_direct u(.«named:enable»(«actual_ref:enable»), .tick(clk));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "point",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "cg_ref",
+        "definition": [
+          "cg"
+        ]
+      },
+      {
+        "at": "actual_ref",
+        "definition": [
+          "actual"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S047",
+      "S050"
+    ]
+  },
+  {
+    "id": "checker-bind-instance-formal",
+    "lrm": "17.3; 23.11",
+    "files": {
+      "top.sv": "package p;\n  checker «type:tap»(bit «formal:flag»);\n    initial assert(«read:flag»);\n  endchecker\nendpackage\nmodule «target:leaf»(input bit «signal:active»);\nendmodule\nmodule top(input bit enable);\n  leaf «inst:dut»(enable);\n  bind «bind_target:dut» p::«use:tap» u(.«named:flag»(«actual:active»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "enabled",
+        "edits": {
+          "formal": "enabled",
+          "read": "enabled",
+          "named": "enabled"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S047"
+    ]
+  },
+  {
+    "id": "checker-coverage-signal-actual-formal",
+    "lrm": "17.6",
+    "files": {
+      "top.sv": "checker sample_direct(bit «formal:enable», event tick);\n  covergroup «cg:state_cg» @tick;\n    coverpoint «point:enable»;\n  endgroup\n  «cg_ref:state_cg» coverage = new;\nendchecker\nmodule top(input bit «actual:enable», clk);\n  sample_direct u(.«named:enable»(«actual_ref:enable»), .tick(clk));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "monitored",
+        "edits": {
+          "formal": "monitored",
+          "point": "monitored",
+          "named": "monitored"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S047",
+      "S050"
+    ]
+  },
+  {
+    "id": "checker-coverage-signal-actual-actual",
+    "lrm": "17.6",
+    "files": {
+      "top.sv": "checker sample_direct(bit «formal:enable», event tick);\n  covergroup «cg:state_cg» @tick;\n    coverpoint «point:enable»;\n  endgroup\n  «cg_ref:state_cg» coverage = new;\nendchecker\nmodule top(input bit «actual:enable», clk);\n  sample_direct u(.«named:enable»(«actual_ref:enable»), .tick(clk));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "actual",
+        "newName": "input_value",
+        "edits": {
+          "actual": "input_value",
+          "actual_ref": "input_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S047",
+      "S050"
+    ]
+  },
+  {
+    "id": "checker-argument-port-array-qualified",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker «type:monitor»(input bit «a:active», output bit «q:done»);\n    always_comb «write:done» = «read:active»;\n  endchecker\nendpackage\nmodule top(input bit «signal:active», output wire [1:0] «result:result»);\n  p::«used_type:monitor» u[2](.«named_in:active»(«actual:active»), .«named_out:done»(«actual_out:result»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "used_type",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "named_in",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_out",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "actual_out",
+        "definition": [
+          "result"
+        ]
+      }
+    ],
+    "defects": [
+      "S049"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "checker-argument-port-array-qualified-no-build",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker «type:monitor»(input bit «a:active», output bit «q:done»);\n    always_comb «write:done» = «read:active»;\n  endchecker\nendpackage\nmodule top(input bit «signal:active», output wire [1:0] «result:result»);\n  p::«used_type:monitor» u[2](.«named_in:active»(«actual:active»), .«named_out:done»(«actual_out:result»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "write",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "used_type",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "named_in",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "named_out",
+        "definition": [
+          "q"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "actual_out",
+        "definition": [
+          "result"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S049"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "checker-argument-port-array-qualified-positional",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker «type:monitor»(input bit «a:active», output bit «q:done»);\n    always_comb «write:done» = «read:active»;\n  endchecker\nendpackage\nmodule top(input bit «signal:active», output wire [1:0] «result:result»);\n  p::«used_type:monitor» u[2](«actual:active», «actual_out:result»);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S049"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "checker-input-array-qualified",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker monitor(bit req); initial assert(req); endchecker\nendpackage\nmodule top(input bit req);\n  p::monitor u[2](req);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S049"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "checker-input-array-qualified-range",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker monitor(bit req); initial assert(req); endchecker\nendpackage\nmodule top(input bit req);\n  p::monitor u[1:0](req);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S049"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "checker-input-array-imported",
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  checker monitor(bit req); initial assert(req); endchecker\nendpackage\nmodule top(input bit req);\n  import p::*;\n  monitor u[2](req);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S049"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "checker-clock-required-when-missing",
+    "lrm": "17.4",
+    "files": {
+      "top.sv": "checker context_probe(bit «input:req», event «clock:clock» = $inferred_clock,\n                      bit «reset:reset» = $inferred_disable);\n  assert property (@«clock_use:clock» disable iff («reset_use:reset») «input_use:req» |=> req);\nendchecker\nmodule top(input bit clk, rst, «signal:valid»);\n  default disable iff (rst);\n    «type:context_probe» u(«actual:valid»);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": [
+        "no inferred clock in this context"
+      ]
+    }
+  },
+  {
+    "id": "checker-clock-explicit",
+    "lrm": "17.4",
+    "files": {
+      "top.sv": "checker context_probe(bit «input:req», event «clock:clock» = $inferred_clock,\n                      bit «reset:reset» = $inferred_disable);\n  assert property (@«clock_use:clock» disable iff («reset_use:reset») «input_use:req» |=> req);\nendchecker\nmodule top(input bit clk, rst, «signal:valid»);\n  default disable iff (rst);\n    «type:context_probe» u(«actual:valid», posedge clk, rst);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S043"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "assertion-and-let-callable-arguments",
+    "lrm": "11.12,16.8–16.12",
+    "defects": [
+      "S040",
+      "S041"
+    ],
+    "files": {
+      "top.sv": "module top(input logic clk, sig, output wire y);\n property p(logic «pTrigger:trigger», logic «pExpected:expected»);\n  @(posedge «pReadTrigger:trigger») «pReadExpected:expected»;\n endproperty\n sequence s(logic «sTrigger:trigger», logic «sExpected:expected»);\n  @(posedge «sReadTrigger:trigger») «sReadExpected:expected»;\n endsequence\n let invert(logic «letFormal:value») = !«letRead:value»;\n assert property(p(.«pNamedExpected:expected»(«pValue:sig»), .«pNamedTrigger:trigger»(«pClock:clk»)));\n assert property(s(.«sNamedExpected:expected»(«sValue:sig»), .«sNamedTrigger:trigger»(«sClock:clk»)));\n assign y = invert(«letValue:sig»);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    },
+    "queries": [
+      {
+        "at": "pNamedTrigger",
+        "definition": [
+          "pTrigger"
+        ],
+        "references": [
+          "pReadTrigger",
+          "pNamedTrigger"
+        ],
+        "highlights": [
+          "pTrigger",
+          "pReadTrigger",
+          "pNamedTrigger"
+        ]
+      },
+      {
+        "at": "pClock",
+        "signature": "property p(logic trigger, logic expected)",
+        "activeParameter": 0,
+        "inlayHints": []
+      },
+      {
+        "at": "pNamedExpected",
+        "definition": [
+          "pExpected"
+        ],
+        "references": [
+          "pReadExpected",
+          "pNamedExpected"
+        ],
+        "highlights": [
+          "pExpected",
+          "pReadExpected",
+          "pNamedExpected"
+        ]
+      },
+      {
+        "at": "pValue",
+        "signature": "property p(logic trigger, logic expected)",
+        "activeParameter": 1,
+        "inlayHints": []
+      },
+      {
+        "at": "sNamedTrigger",
+        "definition": [
+          "sTrigger"
+        ],
+        "references": [
+          "sReadTrigger",
+          "sNamedTrigger"
+        ],
+        "highlights": [
+          "sTrigger",
+          "sReadTrigger",
+          "sNamedTrigger"
+        ]
+      },
+      {
+        "at": "sClock",
+        "signature": "sequence s(logic trigger, logic expected)",
+        "activeParameter": 0,
+        "inlayHints": []
+      },
+      {
+        "at": "sNamedExpected",
+        "definition": [
+          "sExpected"
+        ],
+        "references": [
+          "sReadExpected",
+          "sNamedExpected"
+        ],
+        "highlights": [
+          "sExpected",
+          "sReadExpected",
+          "sNamedExpected"
+        ]
+      },
+      {
+        "at": "sValue",
+        "signature": "sequence s(logic trigger, logic expected)",
+        "activeParameter": 1,
+        "inlayHints": []
+      },
+      {
+        "at": "letValue",
+        "signature": "let invert(logic value)",
+        "activeParameter": 0,
+        "inlayHints": [
+          "value:"
+        ]
+      }
+    ],
+    "settings": {
+      "inlayHints": {
+        "funcArgNames": 1
+      }
+    }
+  },
+  {
+    "id": "assertion-and-let-callable-arguments-no-build",
+    "lrm": "11.12,16.8–16.12",
+    "defects": [
+      "S040",
+      "S041"
+    ],
+    "files": {
+      "top.sv": "module top(input logic clk, sig, output wire y);\n property p(logic «pTrigger:trigger», logic «pExpected:expected»);\n  @(posedge «pReadTrigger:trigger») «pReadExpected:expected»;\n endproperty\n sequence s(logic «sTrigger:trigger», logic «sExpected:expected»);\n  @(posedge «sReadTrigger:trigger») «sReadExpected:expected»;\n endsequence\n let invert(logic «letFormal:value») = !«letRead:value»;\n assert property(p(.«pNamedExpected:expected»(«pValue:sig»), .«pNamedTrigger:trigger»(«pClock:clk»)));\n assert property(s(.«sNamedExpected:expected»(«sValue:sig»), .«sNamedTrigger:trigger»(«sClock:clk»)));\n assign y = invert(«letValue:sig»);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    },
+    "queries": [
+      {
+        "at": "pNamedTrigger",
+        "definition": [
+          "pTrigger"
+        ],
+        "references": [
+          "pReadTrigger",
+          "pNamedTrigger"
+        ],
+        "highlights": [
+          "pTrigger",
+          "pReadTrigger",
+          "pNamedTrigger"
+        ]
+      },
+      {
+        "at": "pClock",
+        "signature": "property p(logic trigger, logic expected)",
+        "activeParameter": 0,
+        "inlayHints": []
+      },
+      {
+        "at": "pNamedExpected",
+        "definition": [
+          "pExpected"
+        ],
+        "references": [
+          "pReadExpected",
+          "pNamedExpected"
+        ],
+        "highlights": [
+          "pExpected",
+          "pReadExpected",
+          "pNamedExpected"
+        ]
+      },
+      {
+        "at": "pValue",
+        "signature": "property p(logic trigger, logic expected)",
+        "activeParameter": 1,
+        "inlayHints": []
+      },
+      {
+        "at": "sNamedTrigger",
+        "definition": [
+          "sTrigger"
+        ],
+        "references": [
+          "sReadTrigger",
+          "sNamedTrigger"
+        ],
+        "highlights": [
+          "sTrigger",
+          "sReadTrigger",
+          "sNamedTrigger"
+        ]
+      },
+      {
+        "at": "sClock",
+        "signature": "sequence s(logic trigger, logic expected)",
+        "activeParameter": 0,
+        "inlayHints": []
+      },
+      {
+        "at": "sNamedExpected",
+        "definition": [
+          "sExpected"
+        ],
+        "references": [
+          "sReadExpected",
+          "sNamedExpected"
+        ],
+        "highlights": [
+          "sExpected",
+          "sReadExpected",
+          "sNamedExpected"
+        ]
+      },
+      {
+        "at": "sValue",
+        "signature": "sequence s(logic trigger, logic expected)",
+        "activeParameter": 1,
+        "inlayHints": []
+      },
+      {
+        "at": "letValue",
+        "signature": "let invert(logic value)",
+        "activeParameter": 0,
+        "inlayHints": [
+          "value:"
+        ]
+      }
+    ],
+    "settings": {
+      "inlayHints": {
+        "funcArgNames": 1
+      }
+    }
+  },
+  {
+    "id": "checker-named-connection",
+    "lrm": "17.3",
+    "defects": [
+      "S045",
+      "S046",
+      "S047"
+    ],
+    "files": {
+      "top.sv": "checker «ck:check_edge»(input logic clk, «formal:signal»);\n assert property (@(posedge clk) «predicate:signal»);\nendchecker\nchecker check_unused(input logic clk, signal);\n assert property (@(posedge clk) signal);\nendchecker\nmodule m(input logic clk, «wire:signal»);\n «ck_use:check_edge» u(.clk(clk), .«label:signal»(«actual:signal»));\nendmodule\n"
+    },
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    },
+    "forbiddenDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_edge'"
+      ]
+    },
+    "expectedDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_unused'"
+      ]
+    },
+    "queries": [
+      {
+        "at": "ck_use",
+        "definition": [
+          "ck"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ],
+        "hover": [
+          "signal"
+        ],
+        "completion": {
+          "signal": true
+        }
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "wire"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "predicate",
+          "label"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checker-qualified-connection",
+    "lrm": "17.3",
+    "defects": [
+      "S045",
+      "S046",
+      "S047"
+    ],
+    "files": {
+      "top.sv": "package checks;\nchecker «ck:check_edge»(input logic clk, «formal:signal»);\n assert property (@(posedge clk) «predicate:signal»);\nendchecker\nendpackage\nchecker check_unused(input logic clk, signal);\n assert property (@(posedge clk) signal);\nendchecker\nmodule m(input logic clk, «wire:signal»);\n checks::«ck_use:check_edge» u(.clk(clk), .«label:signal»(«actual:signal»));\nendmodule\n"
+    },
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    },
+    "forbiddenDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_edge'"
+      ]
+    },
+    "expectedDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_unused'"
+      ]
+    },
+    "queries": [
+      {
+        "at": "ck_use",
+        "definition": [
+          "ck"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ],
+        "hover": [
+          "signal"
+        ],
+        "completion": {
+          "signal": true
+        }
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "wire"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "predicate",
+          "label"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checker-implicit-connection",
+    "lrm": "17.3",
+    "defects": [
+      "S045",
+      "S046",
+      "S048"
+    ],
+    "files": {
+      "top.sv": "checker «ck:check_edge»(input logic clk, «formal:signal»);\n assert property (@(posedge clk) «predicate:signal»);\nendchecker\nchecker check_unused(input logic clk, signal);\n assert property (@(posedge clk) signal);\nendchecker\nmodule m(input logic clk, «wire:signal»);\n «ck_use:check_edge» u(.clk, .«connected:signal»);\nendmodule\n"
+    },
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    },
+    "forbiddenDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_edge'"
+      ]
+    },
+    "expectedDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_unused'"
+      ]
+    },
+    "queries": [
+      {
+        "at": "ck_use",
+        "definition": [
+          "ck"
+        ]
+      },
+      {
+        "at": "connected",
+        "definition": [
+          "wire",
+          "formal"
+        ]
+      },
+      {
+        "at": "wire",
+        "references": [
+          "connected"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "predicate",
+          "connected"
+        ]
+      },
+      {
+        "at": "formal",
+        "newName": "sampled",
+        "edits": {
+          "formal": "sampled",
+          "predicate": "sampled",
+          "connected": "sampled(signal)"
+        },
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "checker-named-connection-no-build",
+    "lrm": "17.3",
+    "defects": [
+      "S045",
+      "S046",
+      "S047"
+    ],
+    "files": {
+      "top.sv": "checker «ck:check_edge»(input logic clk, «formal:signal»);\n assert property (@(posedge clk) «predicate:signal»);\nendchecker\nchecker check_unused(input logic clk, signal);\n assert property (@(posedge clk) signal);\nendchecker\nmodule m(input logic clk, «wire:signal»);\n «ck_use:check_edge» u(.clk(clk), .«label:signal»(«actual:signal»));\nendmodule\n"
+    },
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    },
+    "forbiddenDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_edge'"
+      ]
+    },
+    "expectedDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_unused'"
+      ]
+    },
+    "queries": [
+      {
+        "at": "ck_use",
+        "definition": [
+          "ck"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ],
+        "hover": [
+          "signal"
+        ],
+        "completion": {
+          "signal": true
+        }
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "wire"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "predicate",
+          "label"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checker-qualified-connection-no-build",
+    "lrm": "17.3",
+    "defects": [
+      "S045",
+      "S046",
+      "S047"
+    ],
+    "files": {
+      "top.sv": "package checks;\nchecker «ck:check_edge»(input logic clk, «formal:signal»);\n assert property (@(posedge clk) «predicate:signal»);\nendchecker\nendpackage\nchecker check_unused(input logic clk, signal);\n assert property (@(posedge clk) signal);\nendchecker\nmodule m(input logic clk, «wire:signal»);\n checks::«ck_use:check_edge» u(.clk(clk), .«label:signal»(«actual:signal»));\nendmodule\n"
+    },
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    },
+    "forbiddenDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_edge'"
+      ]
+    },
+    "expectedDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_unused'"
+      ]
+    },
+    "queries": [
+      {
+        "at": "ck_use",
+        "definition": [
+          "ck"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "formal"
+        ],
+        "hover": [
+          "signal"
+        ],
+        "completion": {
+          "signal": true
+        }
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "wire"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "predicate",
+          "label"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checker-implicit-connection-no-build",
+    "lrm": "17.3",
+    "defects": [
+      "S045",
+      "S046",
+      "S048"
+    ],
+    "files": {
+      "top.sv": "checker «ck:check_edge»(input logic clk, «formal:signal»);\n assert property (@(posedge clk) «predicate:signal»);\nendchecker\nchecker check_unused(input logic clk, signal);\n assert property (@(posedge clk) signal);\nendchecker\nmodule m(input logic clk, «wire:signal»);\n «ck_use:check_edge» u(.clk, .«connected:signal»);\nendmodule\n"
+    },
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    },
+    "forbiddenDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_edge'"
+      ]
+    },
+    "expectedDiagnostics": {
+      "top.sv": [
+        "unused checker 'check_unused'"
+      ]
+    },
+    "queries": [
+      {
+        "at": "ck_use",
+        "definition": [
+          "ck"
+        ]
+      },
+      {
+        "at": "connected",
+        "definition": [
+          "wire",
+          "formal"
+        ]
+      },
+      {
+        "at": "wire",
+        "references": [
+          "connected"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "predicate",
+          "connected"
+        ]
+      },
+      {
+        "at": "formal",
+        "newName": "sampled",
+        "edits": {
+          "formal": "sampled",
+          "predicate": "sampled",
+          "connected": "sampled(signal)"
+        },
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "checker-qualified-procedural-array-and-data-declaration",
+    "defects": [
+      "S049"
+    ],
+    "lrm": "17.3",
+    "files": {
+      "top.sv": "package p;\n  typedef logic [7:0] «word_type:Word»;\n  checker monitor(bit req); initial assert(req); endchecker\nendpackage\nmodule top(input bit req);\n  initial begin\n    p::«word_use:Word» «decl:words»[2];\n    p::monitor checks[1:0](req);\n    $display(«use:words»[0]);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "word_use",
+        "definition": [
+          "word_type"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  }
+]

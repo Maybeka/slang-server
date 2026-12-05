@@ -1,0 +1,1752 @@
+[
+  {
+    "id": "identifiers-dotted-and-nested-collision",
+    "lrm": "23.6 hierarchical_identifier instance_identifier hierarchical_variable_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  int «field_a:status» = 4;\nendmodule\nmodule mid;\n  leaf «nested:b»();\nendmodule\nmodule top;\n  leaf «flat:\\a.b» ();\n  mid «branch:a»();\n  initial $display(«use_flat:\\a.b» .«flat_tail:status»,\n                   «use_branch:a».«use_nested:b».«nested_tail:status»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use_flat",
+        "definition": [
+          "flat"
+        ]
+      },
+      {
+        "at": "flat_tail",
+        "definition": [
+          "field_a"
+        ]
+      },
+      {
+        "at": "use_branch",
+        "definition": [
+          "branch"
+        ]
+      },
+      {
+        "at": "use_nested",
+        "definition": [
+          "nested"
+        ]
+      },
+      {
+        "at": "nested_tail",
+        "definition": [
+          "field_a"
+        ]
+      }
+    ],
+    "defects": [
+      "L02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-dotted-and-nested-collision-no-build",
+    "lrm": "23.6 hierarchical_identifier instance_identifier hierarchical_variable_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  int «field_a:status» = 4;\nendmodule\nmodule mid;\n  leaf «nested:b»();\nendmodule\nmodule top;\n  leaf «flat:\\a.b» ();\n  mid «branch:a»();\n  initial $display(«use_flat:\\a.b» .«flat_tail:status»,\n                   «use_branch:a».«use_nested:b».«nested_tail:status»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use_flat",
+        "definition": [
+          "flat"
+        ]
+      },
+      {
+        "at": "flat_tail",
+        "definition": [
+          "field_a"
+        ]
+      },
+      {
+        "at": "use_branch",
+        "definition": [
+          "branch"
+        ]
+      },
+      {
+        "at": "use_nested",
+        "definition": [
+          "nested"
+        ]
+      },
+      {
+        "at": "nested_tail",
+        "definition": [
+          "field_a"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-keyword-instance-and-task",
+    "lrm": "23.6 task_identifier function_identifier hierarchical_tf_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  int «d_field:status»;\n  task «d_task:\\task» (input int «d_arg:\\arg.0» ); status = «a_ref:\\arg.0» ; endtask\n  function int «d_fun:\\return» ();\n    return «read:status»;\n  endfunction\nendmodule\nmodule top;\n  leaf «d_inst:\\module» ();\n  int actual;\n  initial begin\n    «i_task:\\module» .«use_task:\\task» (.«label:\\arg.0» (5));\n    actual = «i_func:\\module» .«use_func:\\return» ();\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "a_ref",
+        "definition": [
+          "d_arg"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "d_field"
+        ]
+      },
+      {
+        "at": "i_task",
+        "definition": [
+          "d_inst"
+        ]
+      },
+      {
+        "at": "use_task",
+        "definition": [
+          "d_task"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "d_arg"
+        ]
+      },
+      {
+        "at": "i_func",
+        "definition": [
+          "d_inst"
+        ]
+      },
+      {
+        "at": "use_func",
+        "definition": [
+          "d_fun"
+        ]
+      }
+    ],
+    "defects": [
+      "L02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-keyword-instance-and-task-no-build",
+    "lrm": "23.6 task_identifier function_identifier hierarchical_tf_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  int «d_field:status»;\n  task «d_task:\\task» (input int «d_arg:\\arg.0» ); status = «a_ref:\\arg.0» ; endtask\n  function int «d_fun:\\return» ();\n    return «read:status»;\n  endfunction\nendmodule\nmodule top;\n  leaf «d_inst:\\module» ();\n  int actual;\n  initial begin\n    «i_task:\\module» .«use_task:\\task» (.«label:\\arg.0» (5));\n    actual = «i_func:\\module» .«use_func:\\return» ();\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "a_ref",
+        "definition": [
+          "d_arg"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "d_field"
+        ]
+      },
+      {
+        "at": "i_task",
+        "definition": [
+          "d_inst"
+        ]
+      },
+      {
+        "at": "use_task",
+        "definition": [
+          "d_task"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "d_arg"
+        ]
+      },
+      {
+        "at": "i_func",
+        "definition": [
+          "d_inst"
+        ]
+      },
+      {
+        "at": "use_func",
+        "definition": [
+          "d_fun"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-hierarchy-escaped-generate-array",
+    "lrm": "23.6 hierarchical_identifier generate_block_identifier genvar_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter bit ENABLE=1);\n  for (genvar «d_index:\\lane.ix» = 0; «short_ix:\\lane.ix» < 2; «inc_ix:\\lane.ix» ++) begin : «d_block:\\if.lane»\n    localparam int «d_param:\\WIDTH» = «body_ix:\\lane.ix» + 1;\n    wire [WIDTH-1:0] «d_net:\\signal.data» ;\n    assign «use_net:\\signal.data» = '1;\n  end\nendmodule\nmodule top;\n  leaf d();\n  initial $display(d.«first:\\if.lane» [1].«target_param:\\WIDTH» ,\n                   d.«second:\\if.lane» [0].«target_net:\\signal.data» );\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "short_ix",
+        "definition": [
+          "d_index"
+        ]
+      },
+      {
+        "at": "inc_ix",
+        "definition": [
+          "d_index"
+        ]
+      },
+      {
+        "at": "body_ix",
+        "definition": [
+          "d_index"
+        ]
+      },
+      {
+        "at": "use_net",
+        "definition": [
+          "d_net"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "d_block"
+        ]
+      },
+      {
+        "at": "second",
+        "definition": [
+          "d_block"
+        ]
+      },
+      {
+        "at": "target_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "target_net",
+        "definition": [
+          "d_net"
+        ]
+      }
+    ],
+    "defects": [
+      "L02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-hierarchy-escaped-generate-array-no-build",
+    "lrm": "23.6 hierarchical_identifier generate_block_identifier genvar_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter bit ENABLE=1);\n  for (genvar «d_index:\\lane.ix» = 0; «short_ix:\\lane.ix» < 2; «inc_ix:\\lane.ix» ++) begin : «d_block:\\if.lane»\n    localparam int «d_param:\\WIDTH» = «body_ix:\\lane.ix» + 1;\n    wire [WIDTH-1:0] «d_net:\\signal.data» ;\n    assign «use_net:\\signal.data» = '1;\n  end\nendmodule\nmodule top;\n  leaf d();\n  initial $display(d.«first:\\if.lane» [1].«target_param:\\WIDTH» ,\n                   d.«second:\\if.lane» [0].«target_net:\\signal.data» );\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "short_ix",
+        "definition": [
+          "d_index"
+        ]
+      },
+      {
+        "at": "inc_ix",
+        "definition": [
+          "d_index"
+        ]
+      },
+      {
+        "at": "body_ix",
+        "definition": [
+          "d_index"
+        ]
+      },
+      {
+        "at": "use_net",
+        "definition": [
+          "d_net"
+        ]
+      },
+      {
+        "at": "first",
+        "definition": [
+          "d_block"
+        ]
+      },
+      {
+        "at": "second",
+        "definition": [
+          "d_block"
+        ]
+      },
+      {
+        "at": "target_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "target_net",
+        "definition": [
+          "d_net"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L02"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-named-port-and-parameter",
+    "lrm": "23.3 parameter_identifier port_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter int «d_param:\\select.mode» = 0)(\n  input wire «d_in:\\input» ,\n  output wire «d_out:\\output.signal» ,\n  inout wire «d_io:\\shared.signal» \n);\n  assign «u_out:\\output.signal» = «u_in:\\input» ;\n  assign «u_io:\\shared.signal» = «u_param:\\select.mode» ? «u_in2:\\input» : 1'bz;\nendmodule\nmodule top;\n  wire «in_var:source» = 1'b1;\n  wire driven;\n  wire shared;\n  leaf #(.«arg_param:\\select.mode» (1)) u(\n    .«arg_in:\\input» («in_ref:source»),\n    .«arg_out:\\output.signal» (driven),\n    .«arg_io:\\shared.signal» (shared)\n  );\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "u_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "arg_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "arg_in",
+        "definition": [
+          "d_in"
+        ]
+      },
+      {
+        "at": "arg_out",
+        "definition": [
+          "d_out"
+        ]
+      },
+      {
+        "at": "arg_io",
+        "definition": [
+          "d_io"
+        ]
+      },
+      {
+        "at": "in_ref",
+        "definition": [
+          "in_var"
+        ]
+      }
+    ],
+    "defects": [
+      "L03"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-named-port-and-parameter-no-build",
+    "lrm": "23.3 parameter_identifier port_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter int «d_param:\\select.mode» = 0)(\n  input wire «d_in:\\input» ,\n  output wire «d_out:\\output.signal» ,\n  inout wire «d_io:\\shared.signal» \n);\n  assign «u_out:\\output.signal» = «u_in:\\input» ;\n  assign «u_io:\\shared.signal» = «u_param:\\select.mode» ? «u_in2:\\input» : 1'bz;\nendmodule\nmodule top;\n  wire «in_var:source» = 1'b1;\n  wire driven;\n  wire shared;\n  leaf #(.«arg_param:\\select.mode» (1)) u(\n    .«arg_in:\\input» («in_ref:source»),\n    .«arg_out:\\output.signal» (driven),\n    .«arg_io:\\shared.signal» (shared)\n  );\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "u_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "arg_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "arg_in",
+        "definition": [
+          "d_in"
+        ]
+      },
+      {
+        "at": "arg_out",
+        "definition": [
+          "d_out"
+        ]
+      },
+      {
+        "at": "arg_io",
+        "definition": [
+          "d_io"
+        ]
+      },
+      {
+        "at": "in_ref",
+        "definition": [
+          "in_var"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L03"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-named-port-and-parameter-plain",
+    "lrm": "23.3 parameter_identifier port_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter int «d_param:plain_select_mode» = 0)(\n  input wire «d_in:plain_input» ,\n  output wire «d_out:plain_output_signal» ,\n  inout wire «d_io:plain_shared_signal» \n);\n  assign «u_out:plain_output_signal» = «u_in:plain_input» ;\n  assign «u_io:plain_shared_signal» = «u_param:plain_select_mode» ? «u_in2:plain_input» : 1'bz;\nendmodule\nmodule top;\n  wire «in_var:source» = 1'b1;\n  wire driven;\n  wire shared;\n  leaf #(.«arg_param:plain_select_mode» (1)) u(\n    .«arg_in:plain_input» («in_ref:source»),\n    .«arg_out:plain_output_signal» (driven),\n    .«arg_io:plain_shared_signal» (shared)\n  );\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "u_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "arg_param",
+        "definition": [
+          "d_param"
+        ]
+      },
+      {
+        "at": "arg_in",
+        "definition": [
+          "d_in"
+        ]
+      },
+      {
+        "at": "arg_out",
+        "definition": [
+          "d_out"
+        ]
+      },
+      {
+        "at": "arg_io",
+        "definition": [
+          "d_io"
+        ]
+      },
+      {
+        "at": "in_ref",
+        "definition": [
+          "in_var"
+        ]
+      }
+    ],
+    "defects": [
+      "L03"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-interface-modport-clocking",
+    "lrm": "25.5 interface_identifier modport_identifier clocking_identifier signal_identifier",
+    "files": {
+      "top.sv": "interface «it:\\bus.if» (input logic clk);\n  logic «d_line:\\signal.line» ;\n  clocking «d_cb:\\clocking» @(posedge clk);\n    input «cb_line:\\signal.line» ;\n  endclocking\n  modport «m:\\read.mode» (input «u_line:\\signal.line» , clocking «u_cb:\\clocking» );\nendinterface\nmodule consumer(«port_it:\\bus.if» .«port_mod:\\read.mode» «p:\\if.port» );\n  initial $display(«link_p:\\if.port» .«link_signal:\\signal.line» );\nendmodule\nmodule top;\n  logic clk;\n  «it_use:\\bus.if» «it_instance:bus»(clk);\n  consumer monitor(bus);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port_it",
+        "definition": [
+          "it"
+        ]
+      },
+      {
+        "at": "port_mod",
+        "definition": [
+          "m"
+        ]
+      },
+      {
+        "at": "it_use",
+        "definition": [
+          "it"
+        ]
+      }
+    ],
+    "defects": [
+      "L03"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-interface-modport-clocking-no-build",
+    "lrm": "25.5 interface_identifier modport_identifier clocking_identifier signal_identifier",
+    "files": {
+      "top.sv": "interface «it:\\bus.if» (input logic clk);\n  logic «d_line:\\signal.line» ;\n  clocking «d_cb:\\clocking» @(posedge clk);\n    input «cb_line:\\signal.line» ;\n  endclocking\n  modport «m:\\read.mode» (input «u_line:\\signal.line» , clocking «u_cb:\\clocking» );\nendinterface\nmodule consumer(«port_it:\\bus.if» .«port_mod:\\read.mode» «p:\\if.port» );\n  initial $display(«link_p:\\if.port» .«link_signal:\\signal.line» );\nendmodule\nmodule top;\n  logic clk;\n  «it_use:\\bus.if» «it_instance:bus»(clk);\n  consumer monitor(bus);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port_it",
+        "definition": [
+          "it"
+        ]
+      },
+      {
+        "at": "port_mod",
+        "definition": [
+          "m"
+        ]
+      },
+      {
+        "at": "it_use",
+        "definition": [
+          "it"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "L03"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-interface-modport-clocking-plain",
+    "lrm": "25.5 interface_identifier modport_identifier clocking_identifier signal_identifier",
+    "files": {
+      "top.sv": "interface «it:plain_bus_if» (input logic clk);\n  logic «d_line:plain_signal_line» ;\n  clocking «d_cb:plain_clocking» @(posedge clk);\n    input «cb_line:plain_signal_line» ;\n  endclocking\n  modport «m:plain_read_mode» (input «u_line:plain_signal_line» , clocking «u_cb:plain_clocking» );\nendinterface\nmodule consumer(«port_it:plain_bus_if» .«port_mod:plain_read_mode» «p:plain_if_port» );\n  initial $display(«link_p:plain_if_port» .«link_signal:plain_signal_line» );\nendmodule\nmodule top;\n  logic clk;\n  «it_use:plain_bus_if» «it_instance:bus»(clk);\n  consumer monitor(bus);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port_it",
+        "definition": [
+          "it"
+        ]
+      },
+      {
+        "at": "port_mod",
+        "definition": [
+          "m"
+        ]
+      },
+      {
+        "at": "it_use",
+        "definition": [
+          "it"
+        ]
+      }
+    ],
+    "defects": [
+      "L03"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-dotted-and-nested-collision-flat",
+    "lrm": "23.6 hierarchical_identifier instance_identifier hierarchical_variable_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  int «field_a:status» = 4;\nendmodule\nmodule mid;\n  leaf «nested:b»();\nendmodule\nmodule top;\n  leaf «flat:\\a.b» ();\n  mid «branch:a»();\n  initial $display(«use_flat:\\a.b» .«flat_tail:status»,\n                   «use_branch:a».«use_nested:b».«nested_tail:status»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "flat",
+        "newName": "flat_r",
+        "edits": {
+          "flat": "flat_r",
+          "use_flat": "flat_r"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "flat",
+        "newName": "flat_r",
+        "edits": {
+          "flat": "flat_r",
+          "use_flat": "flat_r"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "flat",
+        "includeDeclaration": true,
+        "references": [
+          "flat",
+          "use_flat"
+        ]
+      },
+      {
+        "at": "flat",
+        "includeDeclaration": true,
+        "references": [
+          "flat",
+          "use_flat"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-dotted-field-and-hierarchy-d_dotted",
+    "lrm": "23.6 hierarchical_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  typedef struct packed { int «d_field:part»; } packet;\n  packet «d_packet:field»;\n  int «d_dotted:\\field.part»  = 5;\n  int «d_array:\\buffer.items» [2];\nendmodule\nmodule top;\n  leaf «inst:u»();\n  initial $display(u.«use_dotted:\\field.part» , u.«use_packet:field».«use_part:part»,\n                   u.«use_array:\\buffer.items» [0]);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_dotted",
+        "newName": "data_r",
+        "edits": {
+          "d_dotted": "data_r",
+          "use_dotted": "data_r"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_dotted",
+        "newName": "data_r",
+        "edits": {
+          "d_dotted": "data_r",
+          "use_dotted": "data_r"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_dotted",
+        "includeDeclaration": true,
+        "references": [
+          "d_dotted",
+          "use_dotted"
+        ]
+      },
+      {
+        "at": "d_dotted",
+        "includeDeclaration": true,
+        "references": [
+          "d_dotted",
+          "use_dotted"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-dotted-field-and-hierarchy-d_packet",
+    "lrm": "23.6 hierarchical_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  typedef struct packed { int «d_field:part»; } packet;\n  packet «d_packet:field»;\n  int «d_dotted:\\field.part»  = 5;\n  int «d_array:\\buffer.items» [2];\nendmodule\nmodule top;\n  leaf «inst:u»();\n  initial $display(u.«use_dotted:\\field.part» , u.«use_packet:field».«use_part:part»,\n                   u.«use_array:\\buffer.items» [0]);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_packet",
+        "newName": "\\renamed.pack",
+        "edits": {
+          "d_packet": "\\renamed.pack ",
+          "use_packet": "\\renamed.pack "
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L05"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-keyword-instance-and-task-d_inst",
+    "lrm": "23.6 task_identifier function_identifier hierarchical_tf_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  int «d_field:status»;\n  task «d_task:\\task» (input int «d_arg:\\arg.0» ); status = «a_ref:\\arg.0» ; endtask\n  function int «d_fun:\\return» ();\n    return «read:status»;\n  endfunction\nendmodule\nmodule top;\n  leaf «d_inst:\\module» ();\n  int actual;\n  initial begin\n    «i_task:\\module» .«use_task:\\task» (.«label:\\arg.0» (5));\n    actual = «i_func:\\module» .«use_func:\\return» ();\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_inst",
+        "newName": "unit_instance",
+        "edits": {
+          "d_inst": "unit_instance",
+          "i_task": "unit_instance",
+          "i_func": "unit_instance"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_inst",
+        "newName": "unit_instance",
+        "edits": {
+          "d_inst": "unit_instance",
+          "i_task": "unit_instance",
+          "i_func": "unit_instance"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_inst",
+        "includeDeclaration": true,
+        "references": [
+          "d_inst",
+          "i_task",
+          "i_func"
+        ]
+      },
+      {
+        "at": "d_inst",
+        "includeDeclaration": true,
+        "references": [
+          "d_inst",
+          "i_task",
+          "i_func"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-keyword-instance-and-task-d_arg",
+    "lrm": "23.6 task_identifier function_identifier hierarchical_tf_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  int «d_field:status»;\n  task «d_task:\\task» (input int «d_arg:\\arg.0» ); status = «a_ref:\\arg.0» ; endtask\n  function int «d_fun:\\return» ();\n    return «read:status»;\n  endfunction\nendmodule\nmodule top;\n  leaf «d_inst:\\module» ();\n  int actual;\n  initial begin\n    «i_task:\\module» .«use_task:\\task» (.«label:\\arg.0» (5));\n    actual = «i_func:\\module» .«use_func:\\return» ();\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_arg",
+        "newName": "renamed_arg",
+        "edits": {
+          "d_arg": "renamed_arg",
+          "a_ref": "renamed_arg",
+          "label": "renamed_arg"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_arg",
+        "newName": "renamed_arg",
+        "edits": {
+          "d_arg": "renamed_arg",
+          "a_ref": "renamed_arg",
+          "label": "renamed_arg"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_arg",
+        "includeDeclaration": true,
+        "references": [
+          "d_arg",
+          "a_ref",
+          "label"
+        ]
+      },
+      {
+        "at": "d_arg",
+        "includeDeclaration": true,
+        "references": [
+          "d_arg",
+          "a_ref",
+          "label"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-named-port-and-parameter-d_param",
+    "lrm": "23.3 parameter_identifier port_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter int «d_param:\\select.mode» = 0)(\n  input wire «d_in:\\input» ,\n  output wire «d_out:\\output.signal» ,\n  inout wire «d_io:\\shared.signal» \n);\n  assign «u_out:\\output.signal» = «u_in:\\input» ;\n  assign «u_io:\\shared.signal» = «u_param:\\select.mode» ? «u_in2:\\input» : 1'bz;\nendmodule\nmodule top;\n  wire «in_var:source» = 1'b1;\n  wire driven;\n  wire shared;\n  leaf #(.«arg_param:\\select.mode» (1)) u(\n    .«arg_in:\\input» («in_ref:source»),\n    .«arg_out:\\output.signal» (driven),\n    .«arg_io:\\shared.signal» (shared)\n  );\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_param",
+        "newName": "mode_choice",
+        "edits": {
+          "d_param": "mode_choice",
+          "u_param": "mode_choice",
+          "arg_param": "mode_choice"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_param",
+        "newName": "mode_choice",
+        "edits": {
+          "d_param": "mode_choice",
+          "u_param": "mode_choice",
+          "arg_param": "mode_choice"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_param",
+        "includeDeclaration": true,
+        "references": [
+          "d_param",
+          "u_param",
+          "arg_param"
+        ]
+      },
+      {
+        "at": "d_param",
+        "includeDeclaration": true,
+        "references": [
+          "d_param",
+          "u_param",
+          "arg_param"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-named-port-and-parameter-d_in",
+    "lrm": "23.3 parameter_identifier port_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter int «d_param:\\select.mode» = 0)(\n  input wire «d_in:\\input» ,\n  output wire «d_out:\\output.signal» ,\n  inout wire «d_io:\\shared.signal» \n);\n  assign «u_out:\\output.signal» = «u_in:\\input» ;\n  assign «u_io:\\shared.signal» = «u_param:\\select.mode» ? «u_in2:\\input» : 1'bz;\nendmodule\nmodule top;\n  wire «in_var:source» = 1'b1;\n  wire driven;\n  wire shared;\n  leaf #(.«arg_param:\\select.mode» (1)) u(\n    .«arg_in:\\input» («in_ref:source»),\n    .«arg_out:\\output.signal» (driven),\n    .«arg_io:\\shared.signal» (shared)\n  );\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_in",
+        "newName": "new_source",
+        "edits": {
+          "d_in": "new_source",
+          "u_in": "new_source",
+          "u_in2": "new_source",
+          "arg_in": "new_source"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_in",
+        "newName": "new_source",
+        "edits": {
+          "d_in": "new_source",
+          "u_in": "new_source",
+          "u_in2": "new_source",
+          "arg_in": "new_source"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_in",
+        "includeDeclaration": true,
+        "references": [
+          "d_in",
+          "u_in",
+          "u_in2",
+          "arg_in"
+        ]
+      },
+      {
+        "at": "d_in",
+        "includeDeclaration": true,
+        "references": [
+          "d_in",
+          "u_in",
+          "u_in2",
+          "arg_in"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-named-function-arguments-left",
+    "lrm": "13.5.4 identifier function_identifier",
+    "files": {
+      "top.sv": "module top;\n  function automatic int «fn:\\call.value» (input int «left:\\arg.left» , input int «right:\\end» = 2);\n    return «rleft:\\arg.left» + «rright:\\end» ;\n  endfunction\n  localparam int «result:VALUE» = «call:\\call.value» (.«nright:\\end» (7), .«nleft:\\arg.left» (5));\n  if (VALUE != 12) $error(\"wrong binding\");\n  initial $display(«rresult:VALUE»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "left",
+        "newName": "amount",
+        "edits": {
+          "left": "amount",
+          "rleft": "amount",
+          "nleft": "amount"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "left",
+        "newName": "amount",
+        "edits": {
+          "left": "amount",
+          "rleft": "amount",
+          "nleft": "amount"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "left",
+        "includeDeclaration": true,
+        "references": [
+          "left",
+          "rleft",
+          "nleft"
+        ]
+      },
+      {
+        "at": "left",
+        "includeDeclaration": true,
+        "references": [
+          "left",
+          "rleft",
+          "nleft"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-package-class-and-member-d_fn",
+    "lrm": "8.23 26.3 package_identifier package_scope ps_class_identifier ps_parameter_identifier class_variable_identifier class_identifier method_identifier type_identifier",
+    "files": {
+      "top.sv": "package «p:\\reg.bus» ;\n  localparam int «width:\\count.0» = 5;\n  typedef logic [7:0] «tipo:\\byte.t» ;\n  class «c:\\class» ;\n    «u_type:\\byte.t» «d_field:\\virtual» ;\n    function void «d_fn:\\method.run» (int value);\n      «u_field:\\virtual» = value;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  «link_pkg:\\reg.bus» ::«link_class:\\class» obj = new();\n  «use_pkg:\\reg.bus» ::«global_type:\\byte.t» other;\n  initial begin\n    obj.«use_fn:\\method.run» («use_pkg2:\\reg.bus» ::«link_width:\\count.0» );\n    other = obj.«use_field:\\virtual» ;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_fn",
+        "newName": "update_value",
+        "edits": {
+          "d_fn": "update_value",
+          "use_fn": "update_value"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_fn",
+        "newName": "update_value",
+        "edits": {
+          "d_fn": "update_value",
+          "use_fn": "update_value"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_fn",
+        "includeDeclaration": true,
+        "references": [
+          "d_fn",
+          "use_fn"
+        ]
+      },
+      {
+        "at": "d_fn",
+        "includeDeclaration": true,
+        "references": [
+          "d_fn",
+          "use_fn"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-named-block-event-and-fork-block",
+    "lrm": "9.6 15.5 23.6 block_identifier hierarchical_block_identifier hierarchical_event_identifier",
+    "files": {
+      "top.sv": "module leaf;\n  event «d_event:\\event.tick» ;\n  initial begin : «block:\\block.name»\n    @«read_event:\\event.tick» ;\n  end : «end_block:\\block.name»\nendmodule\nmodule top;\n  leaf u();\n  initial begin\n    ->u.«trig:\\event.tick» ;\n    disable u.«disable_block:\\block.name» ;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "block",
+        "newName": "branch_block",
+        "edits": {
+          "block": "branch_block",
+          "end_block": "branch_block",
+          "disable_block": "branch_block"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "block",
+        "newName": "branch_block",
+        "edits": {
+          "block": "branch_block",
+          "end_block": "branch_block",
+          "disable_block": "branch_block"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "block",
+        "includeDeclaration": true,
+        "references": [
+          "block",
+          "end_block",
+          "disable_block"
+        ]
+      },
+      {
+        "at": "block",
+        "includeDeclaration": true,
+        "references": [
+          "block",
+          "end_block",
+          "disable_block"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-hierarchy-escaped-generate-array-d_block",
+    "lrm": "23.6 hierarchical_identifier generate_block_identifier genvar_identifier",
+    "files": {
+      "top.sv": "module leaf #(parameter bit ENABLE=1);\n  for (genvar «d_index:\\lane.ix» = 0; «short_ix:\\lane.ix» < 2; «inc_ix:\\lane.ix» ++) begin : «d_block:\\if.lane»\n    localparam int «d_param:\\WIDTH» = «body_ix:\\lane.ix» + 1;\n    wire [WIDTH-1:0] «d_net:\\signal.data» ;\n    assign «use_net:\\signal.data» = '1;\n  end\nendmodule\nmodule top;\n  leaf d();\n  initial $display(d.«first:\\if.lane» [1].«target_param:\\WIDTH» ,\n                   d.«second:\\if.lane» [0].«target_net:\\signal.data» );\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_block",
+        "newName": "lane",
+        "edits": {
+          "d_block": "lane",
+          "first": "lane",
+          "second": "lane"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_block",
+        "newName": "lane",
+        "edits": {
+          "d_block": "lane",
+          "first": "lane",
+          "second": "lane"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_block",
+        "includeDeclaration": true,
+        "references": [
+          "d_block",
+          "first",
+          "second"
+        ]
+      },
+      {
+        "at": "d_block",
+        "includeDeclaration": true,
+        "references": [
+          "d_block",
+          "first",
+          "second"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "identifiers-assertion-hierarchical-d_seq",
+    "lrm": "16.9 16.13 23.6 hierarchical_property_identifier hierarchical_sequence_identifier property_identifier sequence_identifier",
+    "files": {
+      "top.sv": "module leaf(input logic clk, signal);\n  sequence «d_seq:\\seq.exp» ;\n    @(posedge clk) signal;\n  endsequence\n  property «d_prop:\\property» ;\n    «local_seq:\\seq.exp» ;\n  endproperty\nendmodule\nmodule top;\n  logic clk, signal;\n  leaf d(clk, signal);\n  assert property (d.«hier_prop:\\property» );\n  cover property (d.«hier_seq:\\seq.exp» );\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "d_seq",
+        "newName": "sequence_new",
+        "edits": {
+          "d_seq": "sequence_new",
+          "local_seq": "sequence_new",
+          "hier_seq": "sequence_new"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "d_seq",
+        "newName": "sequence_new",
+        "edits": {
+          "d_seq": "sequence_new",
+          "local_seq": "sequence_new",
+          "hier_seq": "sequence_new"
+        },
+        "characterOffset": 1,
+        "compileRename": true
+      },
+      {
+        "at": "d_seq",
+        "includeDeclaration": true,
+        "references": [
+          "d_seq",
+          "local_seq",
+          "hier_seq"
+        ]
+      },
+      {
+        "at": "d_seq",
+        "includeDeclaration": true,
+        "references": [
+          "d_seq",
+          "local_seq",
+          "hier_seq"
+        ],
+        "characterOffset": 1
+      }
+    ],
+    "defects": [
+      "L04"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "escaped-mixed-spelling",
+    "lrm": "5.6.1",
+    "files": {
+      "test.sv": "module top;\n int «escaped:\\data» = 1;\n initial $display(«plain:data», «escaped_use:\\data» );\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "plain",
+        "newName": "renamed",
+        "edits": {
+          "escaped": "renamed",
+          "plain": "renamed",
+          "escaped_use": "renamed"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "plain",
+        "newName": "module",
+        "edits": {
+          "escaped": "\\module ",
+          "plain": "\\module ",
+          "escaped_use": "\\module "
+        },
+        "compileRename": true
+      },
+      {
+        "at": "plain",
+        "newName": "\\name+plus",
+        "edits": {
+          "escaped": "\\name+plus ",
+          "plain": "\\name+plus ",
+          "escaped_use": "\\name+plus "
+        },
+        "compileRename": true
+      },
+      {
+        "at": "plain",
+        "newName": "\\a\nb",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "L05"
+    ],
+    "errors": {
+      "test.sv": []
+    }
+  },
+  {
+    "id": "unit-shared",
+    "lrm": "3.12.1",
+    "files": {
+      "first.sv": "int «outer:token»;\ntypedef logic [7:0] «alias:byte_t»;\nfunction int «routine:outer_f»(int n); return n; endfunction\n",
+      "top.sv": "module top;\n  int «inner:token»;\n  $unit::«type:byte_t» data;\n  initial begin\n    «local_use:token» = $unit::«outer_use:token»;\n    «second_local:token» = $unit::«call:outer_f»(1);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "local_use",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "second_local",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "routine"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "outer_use"
+        ]
+      },
+      {
+        "at": "inner",
+        "references": [
+          "local_use",
+          "second_local"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "includeDeclaration": true,
+        "references": [
+          "outer",
+          "outer_use"
+        ]
+      },
+      {
+        "at": "alias",
+        "references": [
+          "type"
+        ]
+      },
+      {
+        "at": "type",
+        "includeDeclaration": true,
+        "references": [
+          "alias",
+          "type"
+        ]
+      },
+      {
+        "at": "routine",
+        "references": [
+          "call"
+        ]
+      },
+      {
+        "at": "call",
+        "includeDeclaration": true,
+        "references": [
+          "routine",
+          "call"
+        ]
+      },
+      {
+        "at": "outer",
+        "newName": "unit_value",
+        "edits": [
+          "outer",
+          "outer_use"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": true,
+    "defects": [
+      "L29"
+    ],
+    "errors": {
+      "first.sv": [],
+      "top.sv": []
+    }
+  },
+  {
+    "id": "unit-shared-closed-provider",
+    "lrm": "3.12.1",
+    "files": {
+      "first.sv": "int «outer:token»;\ntypedef logic [7:0] «alias:byte_t»;\nfunction int «routine:outer_f»(int n); return n; endfunction\n",
+      "top.sv": "module top;\n  int «inner:token»;\n  $unit::«type:byte_t» data;\n  initial begin\n    «local_use:token» = $unit::«outer_use:token»;\n    «second_local:token» = $unit::«call:outer_f»(1);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "local_use",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "second_local",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "routine"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "includeDeclaration": true,
+        "references": [
+          "outer",
+          "outer_use"
+        ]
+      },
+      {
+        "at": "outer_use",
+        "newName": "unit_value",
+        "edits": [
+          "outer",
+          "outer_use"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": false,
+    "open": [
+      "top.sv"
+    ],
+    "defects": [
+      "L29"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "unit-isolated-same-name",
+    "lrm": "3.12.1; 3.13",
+    "files": {
+      "left.sv": "typedef int «left_type:word_t»;\n«left_type_unit_use:word_t» «left_unit:counter»;\nmodule left;\n  $unit::«left_type_use:word_t» data;\n  «left_type_bare:word_t» more;\n  initial data = $unit::«left_use:counter»;\nendmodule\n",
+      "right.sv": "typedef int «right_type:word_t»;\n«right_type_unit_use:word_t» «right_unit:counter»;\nmodule right;\n  $unit::«right_type_use:word_t» data;\n  «right_type_bare:word_t» more;\n  initial data = $unit::«right_use:counter»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "left_type_use",
+        "definition": [
+          "left_type"
+        ]
+      },
+      {
+        "at": "left_type_bare",
+        "definition": [
+          "left_type"
+        ]
+      },
+      {
+        "at": "left_use",
+        "definition": [
+          "left_unit"
+        ]
+      },
+      {
+        "at": "right_type_use",
+        "definition": [
+          "right_type"
+        ]
+      },
+      {
+        "at": "right_type_bare",
+        "definition": [
+          "right_type"
+        ]
+      },
+      {
+        "at": "right_use",
+        "definition": [
+          "right_unit"
+        ]
+      },
+      {
+        "at": "left_type",
+        "references": [
+          "left_type_unit_use",
+          "left_type_use",
+          "left_type_bare"
+        ]
+      },
+      {
+        "at": "right_type",
+        "references": [
+          "right_type_unit_use",
+          "right_type_use",
+          "right_type_bare"
+        ]
+      },
+      {
+        "at": "left_unit",
+        "references": [
+          "left_use"
+        ]
+      },
+      {
+        "at": "right_unit",
+        "references": [
+          "right_use"
+        ]
+      },
+      {
+        "at": "left_unit",
+        "newName": "unit_value",
+        "edits": [
+          "left_unit",
+          "left_use"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "defects": [
+      "L29"
+    ],
+    "errors": {
+      "left.sv": [],
+      "right.sv": []
+    }
+  },
+  {
+    "id": "unit-isolated-same-name-no-build",
+    "lrm": "3.12.1; 3.13",
+    "files": {
+      "left.sv": "typedef int «left_type:word_t»;\nword_t «left_unit:counter»;\nmodule left;\n  $unit::«left_type_use:word_t» data;\n  «left_type_bare:word_t» more;\n  initial data = $unit::«left_use:counter»;\nendmodule\n",
+      "right.sv": "typedef int «right_type:word_t»;\nword_t «right_unit:counter»;\nmodule right;\n  $unit::«right_type_use:word_t» data;\n  «right_type_bare:word_t» more;\n  initial data = $unit::«right_use:counter»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "left_type_use",
+        "definition": [
+          "left_type"
+        ]
+      },
+      {
+        "at": "left_type_bare",
+        "definition": [
+          "left_type"
+        ]
+      },
+      {
+        "at": "left_use",
+        "definition": [
+          "left_unit"
+        ]
+      },
+      {
+        "at": "right_type_use",
+        "definition": [
+          "right_type"
+        ]
+      },
+      {
+        "at": "right_type_bare",
+        "definition": [
+          "right_type"
+        ]
+      },
+      {
+        "at": "right_use",
+        "definition": [
+          "right_unit"
+        ]
+      },
+      {
+        "at": "left_unit",
+        "references": [
+          "left_use"
+        ]
+      },
+      {
+        "at": "right_unit",
+        "references": [
+          "right_use"
+        ]
+      }
+    ],
+    "settleDiagnostics": true,
+    "singleUnit": false,
+    "configureBuild": false,
+    "defects": [
+      "L29"
+    ],
+    "errors": {
+      "left.sv": [],
+      "right.sv": []
+    }
+  },
+  {
+    "id": "unit-shared-closed-consumer",
+    "lrm": "3.12.1",
+    "files": {
+      "first.sv": "int «outer:token»;\ntypedef logic [7:0] «alias:byte_t»;\nfunction int «routine:outer_f»(int n); return n; endfunction\n",
+      "top.sv": "module top;\n  int «inner:token»;\n  $unit::«type:byte_t» data;\n  initial begin\n    «local_use:token» = $unit::«outer_use:token»;\n    «second_local:token» = $unit::«call:outer_f»(1);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outer",
+        "references": [
+          "outer_use"
+        ]
+      },
+      {
+        "at": "alias",
+        "references": [
+          "type"
+        ]
+      },
+      {
+        "at": "routine",
+        "references": [
+          "call"
+        ]
+      },
+      {
+        "at": "outer",
+        "newName": "unit_value",
+        "edits": [
+          "outer",
+          "outer_use"
+        ],
+        "compileRename": true
+      }
+    ],
+    "settleDiagnostics": true,
+    "defects": [
+      "L29"
+    ],
+    "errors": {
+      "first.sv": []
+    },
+    "open": [
+      "first.sv"
+    ]
+  },
+  {
+    "id": "unit-shared-header-context",
+    "lrm": "3.12.1",
+    "files": {
+      "left.sv": "int «left:counter»;\nmodule left;\n  `include \"shared.svh\"\n  initial $unit::«left_use:counter»++;\nendmodule\n",
+      "right.sv": "bit «right:counter»;\nmodule right;\n  `include \"shared.svh\"\n  initial $unit::«right_use:counter»++;\nendmodule\n",
+      "shared.svh": "wire use_counter = $unit::«shared_use:counter»;\n"
+    },
+    "queries": [
+      {
+        "at": "left_use",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "right_use",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "left",
+        "references": [
+          "left_use",
+          "shared_use"
+        ]
+      },
+      {
+        "at": "right",
+        "references": [
+          "right_use",
+          "shared_use"
+        ]
+      },
+      {
+        "at": "left",
+        "newName": "unit_value",
+        "edits": {}
+      },
+      {
+        "at": "right",
+        "newName": "unit_value",
+        "edits": {}
+      }
+    ],
+    "settleDiagnostics": true,
+    "entries": [
+      "left.sv",
+      "right.sv"
+    ],
+    "singleUnit": false,
+    "open": [
+      "left.sv",
+      "right.sv"
+    ],
+    "defects": [
+      "L29"
+    ],
+    "errors": {
+      "left.sv": [],
+      "right.sv": []
+    }
+  }
+]

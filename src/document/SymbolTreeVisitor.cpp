@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "slang/parsing/Token.h"
@@ -94,6 +95,12 @@ void SymbolTreeVisitor::handleRecursive(const SyntaxNode& node, lsp::DocumentSym
     }
 
     symbol.range = toRange(node.sourceRange(), m_sourceManager);
+    // A synthesized child can anchor the syntax range after the physical name.
+    // This occurs with the implicit data type of a labeled coverpoint.
+    if (symbol.selectionRange.start < symbol.range.start)
+        symbol.range.start = symbol.selectionRange.start;
+    if (symbol.range.end < symbol.selectionRange.end)
+        symbol.range.end = symbol.selectionRange.end;
 
     if (node.getChildCount() != 0) {
         // Store the pointer to the current hierarchy level
@@ -119,8 +126,8 @@ void SymbolTreeVisitor::handleRecursive(const SyntaxNode& node, lsp::DocumentSym
 
 std::string nodeStr(const SyntaxNode& node) {
     auto ret = SyntaxPrinter().setIncludeComments(false).print(node).str();
-    // remove leading newlines
-    auto firstChar = ret.find_first_not_of("\n\r ");
+    // Ignore leading trivia when using printed text as a label or detail.
+    auto firstChar = ret.find_first_not_of(" \t\n\r\v\f");
     if (firstChar != std::string::npos) {
         ret = ret.substr(firstChar);
     }
@@ -255,17 +262,27 @@ void SymbolTreeVisitor::handle(const ProceduralBlockSyntax& node) {
     }
 }
 
-void SymbolTreeVisitor::handleStatement(const SyntaxNode& node,
+void SymbolTreeVisitor::handle(const StatementSyntax& node) {
+    if (node.label)
+        handleNamed(node, node.label->name, lsp::SymbolKind::Object);
+    else
+        visitDefault(node);
+}
+
+void SymbolTreeVisitor::handle(const BlockStatementSyntax& node) {
+    if (node.blockName)
+        handleNamed(node, node.blockName->name, lsp::SymbolKind::Object);
+    else
+        handle(static_cast<const StatementSyntax&>(node));
+}
+
+void SymbolTreeVisitor::handleStatement(const StatementSyntax& node,
                                         const slang::parsing::Token& keyword) {
-    lsp::DocumentSymbol symbol{.kind = lsp::SymbolKind::Object};
-    bool ok = extractRange(keyword, symbol);
-    if (ok) {
-        handleRecursive(node, symbol);
-    }
+    handleNamed(node, node.label ? node.label->name : keyword, lsp::SymbolKind::Object);
 }
 
 void SymbolTreeVisitor::handle(const ConditionalStatementSyntax& node) {
-    if (node.parent && node.parent->kind == SyntaxKind::ElseClause) {
+    if (!node.label && node.parent && node.parent->kind == SyntaxKind::ElseClause) {
         visitDefault(node);
         return;
     }
@@ -295,27 +312,154 @@ void SymbolTreeVisitor::handle(const CaseStatementSyntax& node) {
     handleStatement(node, node.caseKeyword);
 }
 
-void SymbolTreeVisitor::handle(const FunctionDeclarationSyntax& node) {
-    if (node.getFirstToken().location().buffer() != m_buffer) {
+void SymbolTreeVisitor::handleNamed(const SyntaxNode& node, const slang::parsing::Token& name,
+                                    lsp::SymbolKind kind, std::optional<std::string> detail) {
+    lsp::DocumentSymbol symbol{.detail = std::move(detail), .kind = kind};
+    if (extractRange(name, symbol))
+        handleRecursive(node, symbol);
+    else
+        visitDefault(node);
+}
+
+void SymbolTreeVisitor::handleNamedItems(const SyntaxNode& declaration, const auto& items,
+                                         lsp::SymbolKind kind) {
+    for (auto* item : items)
+        handleNamed(items.size() == 1 ? declaration : static_cast<const SyntaxNode&>(*item),
+                    item->name, kind);
+}
+
+void SymbolTreeVisitor::handleSubroutine(const SyntaxNode& node,
+                                        const FunctionPrototypeSyntax& prototype,
+                                        std::optional<std::string> detail) {
+    if (!prototype.name || node.getFirstToken().location().buffer() != m_buffer) {
         visitDefault(node);
         return;
     }
-    if (node.prototype) {
-        // Target the whole NameSyntax node, as it could be a hierarchical
-        // identifier of many Tokens
-        const NameSyntax* name_syntax = node.prototype->name;
 
-        if (name_syntax) {
-            lsp::DocumentSymbol symbol{
-                .name = name_syntax->toString(),
-                .kind = lsp::SymbolKind::Function,
-                .range = toRange(name_syntax->sourceRange(), m_sourceManager),
-            };
-            symbol.selectionRange = symbol.range;
-
-            handleRecursive(node, symbol);
-        }
+    auto& name = *prototype.name;
+    lsp::DocumentSymbol symbol{.detail = std::move(detail), .kind = lsp::SymbolKind::Function};
+    if (!extractRange(name.getLastToken(), symbol)) {
+        visitDefault(node);
+        return;
     }
+    if (name.kind == SyntaxKind::ScopedName) {
+        // Preserve qualified names and their selection while keeping source trivia out of the label.
+        symbol.name = nodeStr(name);
+        symbol.selectionRange = toRange(name.sourceRange(), m_sourceManager);
+    }
+    handleRecursive(node, symbol);
+}
+
+void SymbolTreeVisitor::handle(const FunctionDeclarationSyntax& node) {
+    if (node.prototype) {
+        handleSubroutine(node, *node.prototype);
+    }
+}
+
+void SymbolTreeVisitor::handle(const DPIImportSyntax& node) {
+    handleSubroutine(node, *node.method, nodeStr(node));
+}
+
+void SymbolTreeVisitor::handle(const DPIExportSyntax& node) {
+    // A written C alias declares a second name. The SV name refers to the existing subroutine.
+    if (node.c_identifier)
+        handleNamed(node, node.c_identifier, lsp::SymbolKind::Function, nodeStr(node));
+}
+
+void SymbolTreeVisitor::handle(const CheckerDeclarationSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Class);
+}
+
+void SymbolTreeVisitor::handle(const ClockingDeclarationSyntax& node) {
+    if (node.blockName)
+        handleNamed(node, node.blockName, lsp::SymbolKind::Object);
+    else
+        handle(static_cast<const MemberSyntax&>(node));
+}
+
+void SymbolTreeVisitor::handle(const ClockingItemSyntax& node) {
+    handleNamedItems(node, node.decls, lsp::SymbolKind::Variable);
+}
+
+void SymbolTreeVisitor::handle(const PropertyDeclarationSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Property);
+}
+
+void SymbolTreeVisitor::handle(const SequenceDeclarationSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Function);
+}
+
+void SymbolTreeVisitor::handle(const LetDeclarationSyntax& node) {
+    handleNamed(node, node.identifier, lsp::SymbolKind::Function);
+}
+
+void SymbolTreeVisitor::handle(const ImmediateAssertionStatementSyntax& node) {
+    if (node.label && (!node.parent || node.parent->kind != SyntaxKind::ImmediateAssertionMember))
+        handleNamed(node, node.label->name, lsp::SymbolKind::Event);
+    else
+        visitDefault(node);
+}
+
+void SymbolTreeVisitor::handle(const ConcurrentAssertionStatementSyntax& node) {
+    if (node.label && (!node.parent || node.parent->kind != SyntaxKind::ConcurrentAssertionMember))
+        handleNamed(node, node.label->name, lsp::SymbolKind::Event);
+    else
+        visitDefault(node);
+}
+
+void SymbolTreeVisitor::handle(const CovergroupDeclarationSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Class);
+}
+
+void SymbolTreeVisitor::handle(const CoverpointSyntax& node) {
+    if (node.label)
+        handleNamed(node, node.label->name, lsp::SymbolKind::Field);
+    else
+        visitDefault(node);
+}
+
+void SymbolTreeVisitor::handle(const CoverageBinsSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Field);
+}
+
+void SymbolTreeVisitor::handle(const BinsSelectionSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Field);
+}
+
+void SymbolTreeVisitor::handle(const ConstraintDeclarationSyntax& node) {
+    handleNamed(node, node.name->getLastToken(), lsp::SymbolKind::Object);
+}
+
+void SymbolTreeVisitor::handle(const ConstraintPrototypeSyntax& node) {
+    handleNamed(node, node.name->getLastToken(), lsp::SymbolKind::Object);
+}
+
+void SymbolTreeVisitor::handle(const ProductionSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Function);
+}
+
+void SymbolTreeVisitor::handle(const RandSequenceStatementSyntax& node) {
+    handleStatement(node, node.randsequence);
+}
+
+void SymbolTreeVisitor::handle(const UdpDeclarationSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Module);
+}
+
+void SymbolTreeVisitor::handle(const ExternUdpDeclSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Module);
+}
+
+void SymbolTreeVisitor::handle(const ModportDeclarationSyntax& node) {
+    handleNamedItems(node, node.items, lsp::SymbolKind::Interface);
+}
+
+void SymbolTreeVisitor::handle(const SpecparamDeclarationSyntax& node) {
+    handleNamedItems(node, node.declarators, lsp::SymbolKind::Constant);
+}
+
+void SymbolTreeVisitor::handle(const ConfigDeclarationSyntax& node) {
+    handleNamed(node, node.name, lsp::SymbolKind::Object);
 }
 
 void SymbolTreeVisitor::handle(const NetDeclarationSyntax& node) {

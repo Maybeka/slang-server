@@ -5,6 +5,7 @@
 #include "diagnostics/DiagnosticSnapshotCodec.h"
 #include "document/FrozenSourceRegistry.h"
 #include "document/ShallowAnalysis.h"
+#include "lsp/PositionEncoding.h"
 #include "util/Converters.h"
 #include "util/SlangExtensions.h"
 #include <array>
@@ -604,6 +605,7 @@ DiagnosticJobOutput executeJob(DecodedDiagnosticJob& job,
 
     SlangLspClient client;
     client.capabilities.utf8Positions = metadata.utf8Positions;
+    lsp::PositionEncodingScope encoding(metadata.utf8Positions);
     auto rendered = std::make_shared<ServerDiagClient>(sm, client);
     rendered->disableDestructorPublication();
     std::unordered_map<URI, URI> targetUris;

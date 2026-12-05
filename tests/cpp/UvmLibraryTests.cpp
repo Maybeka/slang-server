@@ -10569,9 +10569,11 @@ TEST_CASE("Assignment pattern type keys certify their original dependencies",
     config.flagsByFile = std::vector<Config::FlagSource>{
         {(files.root / "server.json").string(),
          std::string("--single-unit --threads 1 --top top") + (full ? " -G Q=2" : "")}};
-    const auto key = mode == "external" ? "type(mutable_keys::key)" :
-                     mode == "fixed" ? "type(fixed_keys::key)" :
-                     mode == "fixed-alias" ? "key_t" : "type(narrow)";
+    const auto key = mode == "fixed-alias" ? "key_t" : "pattern_key_t";
+    const auto keyType = mode == "external" ? "type(mutable_keys::key)" :
+                         mode == "fixed" ? "type(fixed_keys::key)" : "type(narrow)";
+    const std::string keyDeclaration = mode == "member" || mode == "fixed-alias" ? "" :
+        fmt::format("  typedef {} pattern_key_t;\n", keyType);
     const std::string setters = mode == "member" ? "first:32\'h5a, second:0" :
                                 std::string(key) + ":32\'h5a, default:0";
     files.write(files.root / "fixed.sv", std::string(R"(
@@ -10580,7 +10582,7 @@ module stable(output logic[95:0] y);
   import fixed_keys::key_t;
   typedef struct packed {int first; longint second;} pair_t;
   int narrow;
-  pair_t value='{)") + setters + R"(};
+)") + keyDeclaration + "  pair_t value='{" + setters + R"(};
   initial y=value;
 endmodule
 )");
@@ -10643,9 +10645,15 @@ endmodule
             CHECK_FALSE(current->prepareInstanceBodyReuse(body,&reason));
             CHECK_FALSE(reason.empty());
         }
-        if (edit) CHECK(current->isImportedInstanceBody(body)==reusable);
+        const bool imported = current->isImportedInstanceBody(body);
         current->offerInstanceBodies(current);
-        CHECK((cache->status().publications>0)==reusable);
+        const bool published = cache->status().publications > 0;
+        std::string_view unexpectedDecline;
+        if (reusable && ((edit && !imported) || !published))
+            (void)current->prepareInstanceBodyReuse(body, &unexpectedDecline);
+        CAPTURE(unexpectedDecline);
+        if (edit) CHECK(imported == reusable);
+        CHECK(published == reusable);
     }
     if (full) CHECK(cache->status().compactPublications==0);
 }

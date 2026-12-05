@@ -1144,7 +1144,12 @@ TEST_CASE("Package queries retain full context for generic and out-of-block meth
                 server.getDocHover({.textDocument = {.uri = header.m_uri},
                                     .position = header.before("field").getPosition()}));
             CAPTURE(enabled, scenario.header, hover);
-            // Match the existing full-context result, including unresolved generic positions.
+            // The two workspaces have different roots. Compare link targets within the workspace.
+            const auto rootUri = URI::fromFile(workspace.root).str() + "/";
+            for (size_t offset = 0; (offset = hover.find(rootUri, offset)) != std::string::npos;) {
+                hover.replace(offset, rootUri.size(), "file:///workspace/");
+                offset += std::string_view("file:///workspace/").size();
+            }
             if (reference)
                 CHECK(hover == *reference);
             else

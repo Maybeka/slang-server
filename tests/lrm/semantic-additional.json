@@ -1,0 +1,1499 @@
+[
+  {
+    "id": "class-call-hierarchy-control",
+    "lrm": "8.6,8.20",
+    "files": {
+      "top.sv": "package pkg;\n class Helper;\n  function int «convert:f»(int x); return x+1; endfunction\n  function int «caller:run»(int x); return «invoke_f:f»(x); endfunction\n endclass\nendpackage\nmodule top;\n pkg::Helper h=new;\n function int «entry:dispatch»(int x); return h.«invoke_run:run»(x); endfunction\n initial $display(dispatch(5));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "caller",
+        "callHierarchy": {
+          "name": "run",
+          "selection": "caller",
+          "incoming": [
+            {
+              "name": "dispatch",
+              "selection": "entry",
+              "ranges": [
+                "invoke_run"
+              ]
+            }
+          ],
+          "outgoing": [
+            {
+              "name": "f",
+              "selection": "convert",
+              "ranges": [
+                "invoke_f"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "at": "entry",
+        "callHierarchy": {
+          "name": "dispatch",
+          "selection": "entry",
+          "outgoing": [
+            {
+              "name": "run",
+              "selection": "caller",
+              "ranges": [
+                "invoke_run"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "defects": [
+      "S081"
+    ]
+  },
+  {
+    "id": "a10-31-covergroup-with-type-legal",
+    "lrm": "A.10#31",
+    "files": {
+      "top.sv": "module host;\nbit[1:0] x; chandle label;\n     covergroup cg; coverpoint x { bins picked[] = {[0:3]} with (item > 0); } endgroup\n     cg handle = new;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S082"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-31-covergroup-with-type-invalid",
+    "lrm": "A.10#31",
+    "files": {
+      "top.sv": "module host;\nbit[1:0] x; chandle label;\n     covergroup cg; coverpoint x { bins picked[] = {[0:3]} with («bad:label»); } endgroup\n     cg handle = new;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S082"
+    ],
+    "errors": {
+      "top.sv": [
+        "coverage bin 'with' expression type 'chandle' is not assignment compatible with an integral type"
+      ]
+    },
+    "diagnosticAnchors": {
+      "bad": "coverage bin 'with' expression type 'chandle' is not assignment compatible with an integral type"
+    },
+    "cliErrors": [
+      "CoverageWithIntegral"
+    ]
+  },
+  {
+    "id": "a10-33-covergroup-bound-variable-legal",
+    "lrm": "A.10#33",
+    "files": {
+      "top.sv": "module host(input int source_limit);\n     bit[1:0] x; localparam int bin_limit=2;\n     covergroup cg; coverpoint x { bins picked[] = {[0:bin_limit]}; } endgroup\n     cg handle = new; endmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S083"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-33-covergroup-bound-variable-invalid",
+    "lrm": "A.10#33",
+    "files": {
+      "top.sv": "module host(input int source_limit);\n     bit[1:0] x; int bin_limit=source_limit;\n     covergroup cg; coverpoint x { bins picked[] = {[0:«bad:bin_limit»]}; } endgroup\n     cg handle = new; endmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S083"
+    ],
+    "errors": {
+      "top.sv": [
+        "reference to 'bin_limit' in a coverage bin range must be constant or a non-ref covergroup argument"
+      ]
+    },
+    "diagnosticAnchors": {
+      "bad": "reference to 'bin_limit' in a coverage bin range must be constant or a non-ref covergroup argument"
+    },
+    "cliErrors": [
+      "CoverageNonConstantReference"
+    ]
+  },
+  {
+    "id": "a10-35-checker-generate-item-legal",
+    "lrm": "A.10#35",
+    "files": {
+      "top.sv": "checker observe(input logic clk);\n     if(1) begin always_ff @(posedge clk) assert(1); end endchecker\n     module top(input clk); observe i(clk); endmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S084"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-35-checker-generate-item-invalid",
+    "lrm": "A.10#35",
+    "files": {
+      "top.sv": "module leaf; endmodule checker observe(input logic clk);\n     if(1) begin leaf instance_a(); end endchecker\n     module top(input clk); observe i(clk); endmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      },
+      {
+        "at": "recovery_use",
+        "hover": [
+          "AUDIT_MARKER",
+          "13"
+        ]
+      }
+    ],
+    "defects": [
+      "S084"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot instantiate a module in a checker"
+      ]
+    },
+    "cliErrors": [
+      "InvalidInstanceForParent"
+    ]
+  },
+  {
+    "id": "a10-35-checker-generate-item-invalid-no-build",
+    "lrm": "A.10#35",
+    "files": {
+      "top.sv": "module leaf; endmodule checker observe(input logic clk);\n     if(1) begin leaf instance_a(); end endchecker\n     module top(input clk); observe i(clk); endmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      },
+      {
+        "at": "recovery_use",
+        "hover": [
+          "AUDIT_MARKER",
+          "13"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S084"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot instantiate a module in a checker"
+      ]
+    },
+    "cliErrors": [
+      "InvalidInstanceForParent"
+    ]
+  },
+  {
+    "id": "a10-42-optional-parentheses-legal",
+    "lrm": "A.10#42",
+    "files": {
+      "top.sv": "module host;\ntask automatic «decl:work»(); endtask\n     initial «use:work»;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S085"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-42-optional-parentheses-invalid",
+    "lrm": "A.10#42",
+    "files": {
+      "top.sv": "module host;\nfunction automatic int work(); return 2; endfunction\n     initial $display(work);\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S085"
+    ],
+    "errors": {
+      "top.sv": [
+        "parentheses are required when invoking function 'work'"
+      ]
+    }
+  },
+  {
+    "id": "a10-42-direct-recursive-method-legal",
+    "lrm": "A.10#42",
+    "files": {
+      "top.sv": "class C; function automatic int «decl:work»(); return this.«use:work»(); endfunction endclass\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S085"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-42-direct-recursive-method-invalid",
+    "lrm": "A.10#42",
+    "files": {
+      "top.sv": "class C; function automatic int work(); return this.work; endfunction endclass\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S085"
+    ],
+    "errors": {
+      "top.sv": [
+        "parentheses are required when invoking function 'work'"
+      ]
+    },
+    "cliErrors": [
+      "MissingInvocationParens"
+    ]
+  },
+  {
+    "id": "a10-51-sequence-select-legal",
+    "lrm": "A.10#51",
+    "files": {
+      "top.sv": "module host(input logic clk, input int index);\n     sequence s; int val[2]; @(posedge clk) (1, val[0]=1) ##1 1; endsequence\n     assert property(s); endmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S086"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "a10-51-sequence-select-invalid",
+    "lrm": "A.10#51",
+    "files": {
+      "top.sv": "module host(input logic clk, input int index);\n     sequence s; int val[2]; @(posedge clk) (1, val[«select:index»]=1) ##1 1; endsequence\n     assert property(s); endmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S086"
+    ],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'index'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "select": {
+        "message": "reference to non-constant variable 'index'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "a10-21-type-hierarchical-legal",
+    "lrm": "A.10#21",
+    "files": {
+      "top.sv": "module host;\nlogic [1:0] x; var type(x) v;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-21-type-hierarchical-invalid",
+    "lrm": "A.10#21",
+    "files": {
+      "top.sv": "module leaf; logic [1:0] x; endmodule\nmodule host;\nleaf u(); var type(u.x) v;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot contain hierarchical references"
+      ]
+    }
+  },
+  {
+    "id": "a10-21-type-dynamic-array-legal",
+    "lrm": "A.10#21",
+    "files": {
+      "top.sv": "module host;\nint values[]; var type(values) other;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-21-type-dynamic-array-invalid",
+    "lrm": "A.10#21",
+    "files": {
+      "top.sv": "module host;\nint values[]; var type(«dynamic:values[0]») other;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "a10-21-type-dynamic-object-legal",
+    "lrm": "A.10#21",
+    "files": {
+      "top.sv": "class C; int x; endclass\nmodule host;\nC obj; var type(obj) other;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "a10-21-type-dynamic-object-invalid",
+    "lrm": "A.10#21",
+    "files": {
+      "top.sv": "class C; int x; endclass\nmodule host;\nC obj; var type(«dynamic:obj.x») other;\nendmodule\n\nmodule audit_recovery;\n    localparam int «recovery_decl:AUDIT_MARKER» = 13;\n    initial $display(«recovery_use:AUDIT_MARKER»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "recovery_use",
+        "definition": [
+          "recovery_decl"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-dynamic-member",
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  class Obj;\n    int «field:word»;\n  endclass\n  Obj h;\n  var type(«dynamic:h.word») result;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-dynamic-array-element",
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int values[];\n  var type(«dynamic:values[0]») result;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-dynamic-array-element-2017",
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int values[];\n  var type(«dynamic:values[0]») result;\nendmodule\n"
+    },
+    "queries": [],
+    "standard": "1800-2017",
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-queue-element",
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int values[$];\n  var type(«dynamic:values[0]») result;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-fixed-array-element",
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "module top;\n  int «values:values»[2];\n  var type(«use:values»[0]) result;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "values"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "type-operator-static-class-member",
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "package p;\n  class ObjectName;\n    static int «field:word»;\n  endclass\nendpackage\nmodule top;\n  var type(p::ObjectName::«use:word») result;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "field"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "type-operator-static-class-member-no-build",
+    "lrm": "6.23",
+    "files": {
+      "top.sv": "package p;\n  class ObjectName;\n    static int «field:word»;\n  endclass\nendpackage\nmodule top;\n  var type(p::ObjectName::«use:word») result;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "field"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "type-operator-interface-port",
+    "lrm": "6.23; 25.4",
+    "files": {
+      "top.sv": "interface iface;\n  logic [7:0] «member:payload»;\nendinterface\nmodule consumer(iface «port:p»);\n  var type(«port_ref:p».«member_ref:payload») «value:sampled»;\n  initial «value_ref:sampled» = 1;\nendmodule\nmodule top;\n  iface «actual:i»();\n  consumer c(i);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port_ref",
+        "definition": [
+          "port",
+          "actual"
+        ]
+      },
+      {
+        "at": "member_ref",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "value_ref",
+        "definition": [
+          "value"
+        ]
+      }
+    ],
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "type-operator-interface-port-no-build",
+    "lrm": "6.23; 25.4",
+    "files": {
+      "top.sv": "interface iface;\n  logic [7:0] «member:payload»;\nendinterface\nmodule consumer(iface «port:p»);\n  var type(«port_ref:p».«member_ref:payload») «value:sampled»;\n  initial «value_ref:sampled» = 1;\nendmodule\nmodule top;\n  iface «actual:i»();\n  consumer c(i);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "port_ref",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "member_ref",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "value_ref",
+        "definition": [
+          "value"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S088"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "union-dynamic-members-class-handle-1800-2017",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { Holder member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-fixed-array-of-handles-1800-2017",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { Holder member[2]; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-unpacked-struct-with-handle-1800-2017",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { struct { Holder value; } member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-ordinary-bit-field-1800-2017",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { bit member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-tagged-class-handle-1800-2017",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union tagged { Holder member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-tagged-string-1800-2017",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union tagged { string member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-class-handle-1800-2023",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { Holder member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-fixed-array-of-handles-1800-2023",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { Holder member[2]; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-unpacked-struct-with-handle-1800-2023",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { struct { Holder value; } member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-ordinary-bit-field-1800-2023",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union { bit member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-tagged-class-handle-1800-2023",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union tagged { Holder member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-dynamic-members-tagged-string-1800-2023",
+    "lrm": "7.3,7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule uses_union;\n  typedef union tagged { string member; int tag; } record_t;\n  record_t some_record;\nendmodule\nmodule recovery;\n  localparam int «decl:TAIL_MARKER» = 11;\n  initial $display(«use:TAIL_MARKER»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "union-nested-tagged-Holder-1800-2017",
+    "lrm": "7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule top;\n  typedef union tagged { Holder Value; void None; } Maybe;\n  typedef union { Maybe «member:inner»; bit first; } U;\n  U u;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": []
+  },
+  {
+    "id": "union-nested-tagged-int-1800-2017",
+    "lrm": "7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule top;\n  typedef union tagged { int Value; void None; } Maybe;\n  typedef union { Maybe «member:inner»; bit first; } U;\n  U u;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": []
+  },
+  {
+    "id": "union-nested-tagged-Holder-1800-2023",
+    "lrm": "7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule top;\n  typedef union tagged { Holder Value; void None; } Maybe;\n  typedef union { Maybe «member:inner»; bit first; } U;\n  U u;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    },
+    "cliErrors": [
+      "InvalidUnionMember"
+    ],
+    "queries": []
+  },
+  {
+    "id": "union-nested-tagged-int-1800-2023",
+    "lrm": "7.3.2, Annex P",
+    "defects": [
+      "S089"
+    ],
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "class Holder; int data; endclass\nmodule top;\n  typedef union tagged { int Value; void None; } Maybe;\n  typedef union { Maybe «member:inner»; bit first; } U;\n  U u;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": []
+  },
+  {
+    "id": "type-operator-nested-associative-element-1800-2017",
+    "defects": [
+      "S088"
+    ],
+    "lrm": "6.23",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "module top;\n  int mapping[string];\n  int «decl:base»;\n  var type(«use:base» + «dynamic:mapping[\"x\"]») value;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "type-operator-nested-associative-element-1800-2023",
+    "defects": [
+      "S088"
+    ],
+    "lrm": "6.23",
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "module top;\n  int mapping[string];\n  int «decl:base»;\n  var type(«use:base» + «dynamic:mapping[\"x\"]») value;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": [
+        "'type' expression cannot reference elements of dynamic objects"
+      ]
+    },
+    "diagnosticAnchors": {
+      "dynamic": "'type' expression cannot reference elements of dynamic objects"
+    },
+    "cliErrors": [
+      "TypeRefDynamicElement"
+    ]
+  },
+  {
+    "id": "assertion-match-item-constant-index-with-runtime-rhs",
+    "lrm": "16.10,A.10#51",
+    "defects": [
+      "S086"
+    ],
+    "files": {
+      "top.sv": "module top(input logic clk, input int index, input int source_data[8]);\n  localparam int OFFSET = 0;\n  sequence check_select;\n    int local_data[2];\n    @(posedge clk) (1, local_data[OFFSET] = source_data[index]) ##1 1;\n  endsequence\n  assert property(check_select);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "assertion-match-item-dynamic-packed-range-base",
+    "lrm": "16.10,A.10#51",
+    "defects": [
+      "S086"
+    ],
+    "files": {
+      "top.sv": "module top(input logic clk, input int index, input int source_data[8]);\n  localparam int OFFSET = 0;\n  sequence check_select;\n    logic [7:0] local_data = 0;\n    @(posedge clk) (1, local_data[«select:index» +: 2] = 2'b10) ##1 1;\n  endsequence\n  assert property(check_select);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'index'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "select": {
+        "message": "reference to non-constant variable 'index'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "assertion-match-item-dynamic-index-under-constant-index",
+    "lrm": "16.10,A.10#51",
+    "defects": [
+      "S086"
+    ],
+    "files": {
+      "top.sv": "module top(input logic clk, input int index, input int source_data[8]);\n  localparam int OFFSET = 0;\n  sequence check_select;\n    logic [7:0] local_data[2] = '{default:0};\n    @(posedge clk) (1, local_data[0][«select:index»] = 1'b0) ##1 1;\n  endsequence\n  assert property(check_select);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'index'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "select": {
+        "message": "reference to non-constant variable 'index'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "assertion-match-item-dynamic-index-on-increment",
+    "lrm": "16.10,A.10#51",
+    "defects": [
+      "S086"
+    ],
+    "files": {
+      "top.sv": "module top(input logic clk, input int index, input int source_data[8]);\n  localparam int OFFSET = 0;\n  sequence check_select;\n    logic [7:0] local_data[2] = '{default:0};\n    @(posedge clk) (1, local_data[«select:index»]++) ##1 1;\n  endsequence\n  assert property(check_select);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'index'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "select": {
+        "message": "reference to non-constant variable 'index'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "callable-hierarchy-cross-file-all",
+    "lrm": "8.6,8.20,13.4",
+    "defects": [
+      "S081"
+    ],
+    "files": {
+      "p.sv": "package p;\n  class Helper;\n    function int «convert:convert»(int value);\n      return value + 1;\n    endfunction\n    function int «run:run»(int value);\n      return «convert_use:convert»(value);\n    endfunction\n  endclass\nendpackage\n",
+      "other.sv": "package other;\n  class Helper;\n    function int «other_run:run»(int value);\n      return value + 2;\n    endfunction\n  endclass\nendpackage\n",
+      "top.sv": "module top;\n  p::Helper h = new;\n  other::Helper distinct = new;\n  function int «entry:dispatch»(int value);\n    return h.«invoke_first:run»(value) +\n           h.«invoke_second:run»(value + 1) +\n           distinct.«invoke_other:run»(value);\n  endfunction\n  initial $display(dispatch(0));\nendmodule\n"
+    },
+    "open": [
+      "p.sv",
+      "other.sv",
+      "top.sv"
+    ],
+    "queries": [
+      {
+        "at": "entry",
+        "callHierarchy": {
+          "name": "dispatch",
+          "selection": "entry",
+          "outgoing": [
+            {
+              "name": "run",
+              "selection": "run",
+              "ranges": [
+                "invoke_first",
+                "invoke_second"
+              ]
+            },
+            {
+              "name": "run",
+              "selection": "other_run",
+              "ranges": [
+                "invoke_other"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "at": "run",
+        "callHierarchy": {
+          "name": "run",
+          "selection": "run",
+          "incoming": [
+            {
+              "name": "dispatch",
+              "selection": "entry",
+              "ranges": [
+                "invoke_first",
+                "invoke_second"
+              ]
+            }
+          ],
+          "outgoing": [
+            {
+              "name": "convert",
+              "selection": "convert",
+              "ranges": [
+                "convert_use"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "errors": {
+      "p.sv": [],
+      "other.sv": [],
+      "top.sv": []
+    }
+  },
+  {
+    "id": "callable-hierarchy-cross-file-caller-only",
+    "lrm": "8.6,8.20,13.4",
+    "defects": [
+      "S081"
+    ],
+    "files": {
+      "p.sv": "package p;\n  class Helper;\n    function int «convert:convert»(int value);\n      return value + 1;\n    endfunction\n    function int «run:run»(int value);\n      return «convert_use:convert»(value);\n    endfunction\n  endclass\nendpackage\n",
+      "other.sv": "package other;\n  class Helper;\n    function int «other_run:run»(int value);\n      return value + 2;\n    endfunction\n  endclass\nendpackage\n",
+      "top.sv": "module top;\n  p::Helper h = new;\n  other::Helper distinct = new;\n  function int «entry:dispatch»(int value);\n    return h.«invoke_first:run»(value) +\n           h.«invoke_second:run»(value + 1) +\n           distinct.«invoke_other:run»(value);\n  endfunction\n  initial $display(dispatch(0));\nendmodule\n"
+    },
+    "open": [
+      "top.sv"
+    ],
+    "queries": [
+      {
+        "at": "entry",
+        "callHierarchy": {
+          "name": "dispatch",
+          "selection": "entry",
+          "outgoing": [
+            {
+              "name": "run",
+              "selection": "run",
+              "ranges": [
+                "invoke_first",
+                "invoke_second"
+              ]
+            },
+            {
+              "name": "run",
+              "selection": "other_run",
+              "ranges": [
+                "invoke_other"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "at": "invoke_first",
+        "callHierarchy": {
+          "name": "run",
+          "selection": "run",
+          "incoming": [
+            {
+              "name": "dispatch",
+              "selection": "entry",
+              "ranges": [
+                "invoke_first",
+                "invoke_second"
+              ]
+            }
+          ],
+          "outgoing": [
+            {
+              "name": "convert",
+              "selection": "convert",
+              "ranges": [
+                "convert_use"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "callable-hierarchy-cross-file-callee-only",
+    "lrm": "8.6,8.20,13.4",
+    "defects": [
+      "S081"
+    ],
+    "files": {
+      "p.sv": "package p;\n  class Helper;\n    function int «convert:convert»(int value);\n      return value + 1;\n    endfunction\n    function int «run:run»(int value);\n      return «convert_use:convert»(value);\n    endfunction\n  endclass\nendpackage\n",
+      "other.sv": "package other;\n  class Helper;\n    function int «other_run:run»(int value);\n      return value + 2;\n    endfunction\n  endclass\nendpackage\n",
+      "top.sv": "module top;\n  p::Helper h = new;\n  other::Helper distinct = new;\n  function int «entry:dispatch»(int value);\n    return h.«invoke_first:run»(value) +\n           h.«invoke_second:run»(value + 1) +\n           distinct.«invoke_other:run»(value);\n  endfunction\n  initial $display(dispatch(0));\nendmodule\n"
+    },
+    "open": [
+      "p.sv"
+    ],
+    "queries": [
+      {
+        "at": "run",
+        "callHierarchy": {
+          "name": "run",
+          "selection": "run",
+          "incoming": [
+            {
+              "name": "dispatch",
+              "selection": "entry",
+              "ranges": [
+                "invoke_first",
+                "invoke_second"
+              ]
+            }
+          ],
+          "outgoing": [
+            {
+              "name": "convert",
+              "selection": "convert",
+              "ranges": [
+                "convert_use"
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "errors": {
+      "p.sv": []
+    }
+  },
+  {
+    "id": "bare-class-method-call-on-another-object",
+    "defects": [
+      "S085"
+    ],
+    "lrm": "13.5.5",
+    "files": {
+      "top.sv": "class Worker;\n  Worker other;\n  function int «decl:work»();\n    return other.«use:work»;\n  endfunction\nendclass\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  }
+]

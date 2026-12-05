@@ -192,12 +192,15 @@ ServerCompilationAnalysis::ServerCompilationAnalysis(
                         compilation.getTotalBytesAllocated());
     std::unordered_set<BufferID> seenBuffers;
 
+    if (!reusedNativePlan)
+        compilation.addSyntaxTrees(trees, trusted, [&](bool installed) {
+            ctx.checkpoint(installed ? "after full-model syntax installation"
+                                     : "before full-model syntax installation");
+        });
+    m_hasConfiguredProviders = !compilation.getOptions().defaultLiblist.empty();
     for (auto& tree : trees) {
-        if (!reusedNativePlan) {
-            ctx.checkpoint("before full-model syntax installation");
-            compilation.addSyntaxTree(tree, trusted);
-            ctx.checkpoint("after full-model syntax installation");
-        }
+        if (auto* library = tree->getSourceLibrary())
+            m_hasConfiguredProviders |= !library->isDefault;
         for (auto bufferId : tree->getSourceBufferIds()) {
             if (seenBuffers.insert(bufferId).second)
                 m_inputSourceBuffers.push_back(bufferId);
@@ -229,6 +232,11 @@ ServerCompilationAnalysis::ServerCompilationAnalysis(
         rootTrace.finish(true);
         return result;
     }();
+    if (!m_hasConfiguredProviders) {
+        m_hasConfiguredProviders = std::ranges::any_of(root.topInstances, [](const auto* instance) {
+            return instance->resolvedConfig != nullptr;
+        });
+    }
     ctx.checkpoint("after full-model root binding");
     phases.mark("model-root-binding");
     if (modelOwnerTraceEnabled())

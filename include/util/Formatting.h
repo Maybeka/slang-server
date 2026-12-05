@@ -44,6 +44,9 @@ void squashSpaces(std::string& s);
 
 bool isSingleLine(const std::string& s);
 
+/// Escape an identifier when needed, including its terminating whitespace.
+std::optional<std::string> escapeIdentifier(std::string_view name);
+
 std::string detailFormat(const syntax::SyntaxNode& node);
 
 std::optional<std::string> getDeclaredTypeString(const ast::ValueSymbol& value);

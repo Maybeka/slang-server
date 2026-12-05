@@ -370,29 +370,6 @@
         }
       },
       {
-        "label": "weak_reference",
-        "labelDetails": {
-          "detail": " ",
-          "description": "std"
-        },
-        "kind": "Class",
-        "documentation": "",
-        "filterText": "weak_reference",
-        "textEdit": {
-          "range": {
-            "start": {
-              "line": 43,
-              "character": 8
-            },
-            "end": {
-              "line": 43,
-              "character": 8
-            }
-          },
-          "newText": "weak_reference"
-        }
-      },
-      {
         "label": "wire",
         "kind": "Keyword",
         "filterText": "wire",

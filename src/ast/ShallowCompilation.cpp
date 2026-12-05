@@ -8,12 +8,14 @@
 
 #include "ast/ShallowCompilation.h"
 
+#include "ast/InstanceIndexer.h"
 #include "ast/ServerCompilation.h"
 #include "ast/TrustedUvmLibrary.h"
 #include "util/ModelOwnerTrace.h"
 #include "util/SlangExtensions.h"
 #include "util/UvmPhaseTrace.h"
 
+#include "slang/ast/SystemSubroutine.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
@@ -32,6 +34,62 @@ bool ShallowCompilation::usesActiveDesign(const ast::Compilation& design) const 
 }
 
 namespace {
+void checkSourceDefinitions(ast::Compilation& compilation, const syntax::SyntaxTree& tree,
+                            bool useNativeHierarchy) {
+    const auto& root = compilation.getRoot();
+    SmallVector<const ast::DefinitionSymbol*, 4> definitions;
+    for (const auto* symbol : compilation.getDefinitions()) {
+        const auto* definition = symbol->as_if<ast::DefinitionSymbol>();
+        if (definition && definition->syntaxTree == &tree)
+            definitions.push_back(definition);
+    }
+    if (definitions.empty())
+        return;
+
+    flat_hash_set<const ast::DefinitionSymbol*> reachable;
+    if (useNativeHierarchy) {
+        SmallVector<const ast::InstanceBodySymbol*, 4> sourceBodies;
+        const auto depthLimit = compilation.getOptions().maxInstanceDepth;
+        bool truncated = false;
+        // Inspect scopes without binding statements. A child at the depth limit
+        // can already have a real parent even though the diagnostic walk will
+        // stop before visiting its body.
+        const instance_hierarchy::Traversal hierarchy{.deferLeafElaboration = true,
+                                                       .skipInactiveGenerate = true};
+        auto walk = [&](auto& self, const ast::Scope& scope, size_t depth) -> void {
+            hierarchy.visitChildren(scope, [&](const ast::InstanceSymbol& instance) {
+                if (instance.body.flags.has(ast::InstanceFlags::Uninstantiated))
+                    return;
+                const auto& definition = instance.getDefinition();
+                if (definition.syntaxTree == &tree) {
+                    reachable.insert(&definition);
+                    sourceBodies.push_back(&instance.body);
+                }
+                if (depth <= depthLimit)
+                    self(self, instance.body, depth + 1);
+                else
+                    truncated = true;
+            });
+        };
+        walk(walk, root, 1);
+
+        if (truncated) {
+            // A bounded native walk can abort the whole current root. Check
+            // the edited bodies without recursing into descendant instances.
+            for (const auto* body : sourceBodies)
+                compilation.forceElaborate(*body);
+        }
+    }
+
+    for (const auto* definition : definitions) {
+        if (reachable.contains(definition))
+            continue;
+        auto& instance = ast::InstanceSymbol::createDefault(compilation, *definition);
+        instance.setParent(root);
+        compilation.forceElaborate(instance.body);
+    }
+}
+
 // The shallow compilation keeps all syntax and declarations. Only the current
 // instance overrides are narrowed, and only for this request.
 std::optional<ActiveDesignContext> projectQueryInstances(
@@ -357,7 +415,10 @@ ShallowCompilation::ShallowCompilation(
         cOptions.flags &= ~ast::CompilationFlags::CheckUninstantiated;
     }
     ctx.checkpoint("before compilation construction");
-    m_compilation = std::make_shared<ast::Compilation>(cOptions);
+    Bag shallowOptions{cOptions};
+    if (const auto* registry = options.get<ast::ConfiguredSystemSubroutines>())
+        shallowOptions.set(*registry);
+    m_compilation = std::make_shared<ast::Compilation>(shallowOptions);
     const auto scopeBodyMode = m_fullDesignView ? ScopeBodyImportMode::LookupOnly
                                                 : ScopeBodyImportMode::Publish;
     const bool trusted = importTrustedUvm(*m_compilation, sourceManager, options, m_allTrees,
@@ -447,16 +508,7 @@ const Diagnostics& ShallowCompilation::getSemanticDiagnostics() {
         throw std::logic_error("body query diagnostics require current native compilation");
     if (!m_editedDefinitionsElaborated &&
         !m_compilation->hasFlag(ast::CompilationFlags::PackageAnalysis)) {
-        auto& root = m_compilation->getRoot();
-        for (auto* symbol : m_compilation->getDefinitions()) {
-            auto* definition = symbol->as_if<ast::DefinitionSymbol>();
-            if (!definition || definition->syntaxTree != m_tree.get())
-                continue;
-
-            auto& instance = ast::InstanceSymbol::createDefault(*m_compilation, *definition);
-            instance.setParent(root);
-            m_compilation->forceElaborate(instance.body);
-        }
+        checkSourceDefinitions(*m_compilation, *m_tree, !m_fullDesignView);
         m_editedDefinitionsElaborated = true;
     }
 

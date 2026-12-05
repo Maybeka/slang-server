@@ -25,23 +25,48 @@
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/CoverSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
+#include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/PortSymbols.h"
 #include "slang/ast/symbols/SubroutineSymbols.h"
 #include "slang/ast/symbols/ValueSymbol.h"
+#include "slang/ast/symbols/VariableSymbols.h"
 #include "slang/ast/types/AllTypes.h"
+#include "slang/ast/types/NetType.h"
 #include "slang/ast/types/Type.h"
 #include "slang/syntax/AllSyntax.h"
 #include "slang/syntax/SyntaxKind.h"
 #include "slang/syntax/SyntaxNode.h"
 #include "slang/text/SourceLocation.h"
 #include "slang/text/SourceManager.h"
-#include "slang/util/OS.h"
 #include "slang/util/SmallMap.h"
 #include "slang/util/SmallVector.h"
 
 namespace server {
 using namespace slang;
+
+std::string formatAssertionFormal(const ast::AssertionPortSymbol& formal) {
+    std::string result;
+    if (formal.direction) {
+        const auto* owner = formal.getParentScope();
+        const auto kind = owner ? owner->asSymbol().kind : ast::SymbolKind::Unknown;
+        if (kind != ast::SymbolKind::Checker && kind != ast::SymbolKind::CheckerInstanceBody)
+            result = "local ";
+        result += portString(*formal.direction) + " ";
+    }
+    auto* typeSyntax = formal.declaredType.getResolvedTypeSyntax();
+    result += typeSyntax ? detailFormat(*typeSyntax) : getTypeString(formal.declaredType.getType());
+    result += ' ';
+    result += escapeIdentifier(formal.name).value_or(std::string(formal.name));
+    auto* syntax = formal.getSyntax();
+    if (const auto* item = syntax ? syntax->as_if<syntax::AssertionItemPortSyntax>() : nullptr) {
+        for (auto* dimension : item->dimensions)
+            result += detailFormat(*dimension);
+    }
+    if (formal.defaultValueSyntax)
+        result += " = " + detailFormat(*formal.defaultValueSyntax);
+    return result;
+}
 
 namespace {
 
@@ -216,6 +241,33 @@ void renderIncompleteSubtypes(markup::Paragraph& infoPg, const ast::Type& type,
 
 void renderSymbolType(markup::Paragraph& infoPg, const ast::Symbol& symbol,
                       const SourceManager& sourceManager) {
+    if (const auto* alias = symbol.as_if<ast::TypeAliasType>(); alias && !symbol.getSyntax()) {
+        const auto* scope = alias->getParentScope();
+        if (scope && scope->asSymbol().kind == ast::SymbolKind::CoverCrossBody) {
+            infoPg.appendText("Type: ").appendCode(getTypeString(alias->targetType.getType())).newLine();
+            return;
+        }
+    }
+    if (getExplicitNonAnsiPort(symbol)) {
+        auto describePort = [&](const auto& port) {
+            auto& type = port.getType();
+            infoPg.appendText("Direction: ").appendCode(portString(port.direction)).newLine();
+            if (!type.isError()) {
+                infoPg.appendText("Type: ")
+                    .appendText(getTypeString(type, TypeStringMode::FriendlyMarkdownQuoted))
+                    .newLine();
+            }
+        };
+        if (auto* port = symbol.as_if<ast::PortSymbol>())
+            describePort(*port);
+        else
+            describePort(symbol.as<ast::MultiPortSymbol>());
+        return;
+    }
+    if (auto* formal = symbol.as_if<ast::AssertionPortSymbol>()) {
+        infoPg.appendText("Formal parameter: ").appendCode(formatAssertionFormal(*formal)).newLine();
+        return;
+    }
     if (ast::ValueSymbol::isKind(symbol.kind) && symbol.kind != ast::SymbolKind::EnumValue) {
         const auto& valSym = symbol.as<ast::ValueSymbol>();
         const auto& type = valSym.getType();
@@ -238,6 +290,24 @@ void renderSymbolType(markup::Paragraph& infoPg, const ast::Symbol& symbol,
             }
         }
         infoPg.newLine();
+        if (const auto* iterator = symbol.as_if<ast::IteratorSymbol>();
+            iterator && iterator->getParentScope()) {
+            const auto* point = iterator->getParentScope()->asSymbol().as_if<ast::CoverpointSymbol>();
+            const auto* sampled = point ? point->declaredType.getInitializer() : nullptr;
+            const auto* source = sampled ? sampled->getSymbolReference() : nullptr;
+            const auto* value = source ? source->as_if<ast::ValueSymbol>() : nullptr;
+            if (value && value->getType().isAlias() && &value->getType() != &type) {
+                const auto& sourceType = value->getType();
+                infoPg.appendText("Sampled value type: ");
+                if (!appendSourceLink(infoPg, sourceType.location, sourceManager, sourceType.name))
+                    infoPg.appendCode(sourceType.name);
+                infoPg.newLine();
+            }
+        }
+        if (auto* net = symbol.as_if<ast::NetSymbol>(); net && net->isImplicit &&
+            !net->netType.isError()) {
+            infoPg.appendText("Net type: ").appendCode(net->netType.name).newLine();
+        }
         if (!ast::ParameterSymbol::isKind(symbol.kind) && !type.isError() &&
             type.getBitWidth() > 1) {
             infoPg.appendText("Width: ")
@@ -560,7 +630,8 @@ void renderSymbolValue(markup::Paragraph& infoPg, const ast::Symbol& symbol,
         }
     };
 
-    if (auto* typeParam = symbol.as_if<ast::TypeParameterSymbol>()) {
+    const auto* typeParam = symbol.as_if<ast::TypeParameterSymbol>();
+    if (typeParam) {
         appendTypeParameterValue(typeParam->targetType.getType());
     }
     else if (auto* typeAlias = symbol.as_if<ast::TypeAliasType>()) {
@@ -576,8 +647,8 @@ void renderSymbolValue(markup::Paragraph& infoPg, const ast::Symbol& symbol,
             infoPg.appendText("Value: ").appendCode(formatConstantValue(value)).newLine();
         }
     }
-    else if (ast::Type::isKind(symbol.kind)) {
-        auto& type = symbol.as<ast::Type>();
+    else if (typeParam || ast::Type::isKind(symbol.kind)) {
+        auto& type = typeParam ? typeParam->getTypeAlias() : symbol.as<ast::Type>();
         if (!unwrapErrorType(type).isError()) {
             infoPg.appendText(type.isError() ? "Declared Type: " : "Resolved Type: ");
             if (!appendSourceLink(infoPg, type.location, sourceManager,
@@ -684,8 +755,39 @@ const ast::Symbol& getDriverSymbol(const DefinitionInfo::SymbolTarget& target) {
 }
 
 std::string formatFormal(const ast::FormalArgumentSymbol& argument) {
-    auto result = fmt::format("{} {} {}", portString(argument.direction),
-                              getTypeString(argument.getType()), argument.name);
+    auto direction = portString(argument.direction);
+    if (argument.direction == ast::ArgumentDirection::Ref) {
+        if (argument.flags.has(ast::VariableFlags::Const))
+            direction.insert(0, "const ");
+        if (argument.flags.has(ast::VariableFlags::RefStatic))
+            direction += " static";
+    }
+    const auto* element = &argument.getType();
+    std::string packed, unpacked;
+    bool hasOpenDimension = false;
+    for (;;) {
+        if (const auto* open = element->as_if<ast::DPIOpenArrayType>()) {
+            hasOpenDimension = true;
+            (open->isPacked ? packed : unpacked) += "[]";
+            element = &open->elementType;
+        }
+        else if (const auto* array = element->as_if<ast::FixedSizeUnpackedArrayType>()) {
+            unpacked += fmt::format("[{}:{}]", array->range.left, array->range.right);
+            element = &array->elementType;
+        }
+        else if (const auto* array = element->as_if<ast::PackedArrayType>()) {
+            packed += fmt::format("[{}:{}]", array->range.left, array->range.right);
+            element = &array->elementType;
+        }
+        else {
+            break;
+        }
+    }
+    auto result = hasOpenDimension
+                      ? fmt::format("{} {}{} {}{}", direction, getTypeString(*element), packed,
+                                    argument.name, unpacked)
+                      : fmt::format("{} {} {}", direction, getTypeString(argument.getType()),
+                                    argument.name);
     if (const auto* value = argument.getDefaultValue()) {
         if (value->getConstant())
             result += " = " + value->getConstant()->toString();
@@ -697,19 +799,19 @@ std::string formatFormal(const ast::FormalArgumentSymbol& argument) {
     return result;
 }
 
-lsp::SignatureInformation formatSubroutine(const ast::SubroutineSymbol& method) {
+lsp::SignatureInformation formatSignature(std::string label,
+                                           const ShallowAnalysis::CallFormals& arguments) {
     lsp::SignatureInformation result;
-    result.label = subroutineString(method.subroutineKind);
-    if (method.subroutineKind == ast::SubroutineKind::Function &&
-        !method.flags.has(ast::MethodFlags::Constructor)) {
-        result.label += " " + getTypeString(method.getReturnType());
-    }
-    result.label += fmt::format(" {}(", method.name);
+    result.label = std::move(label);
+    result.label += "(";
     result.parameters.emplace();
-    for (auto* argument : method.getArguments()) {
+    for (size_t i = 0; i < arguments.size(); i++) {
         if (!result.parameters->empty())
             result.label += ", ";
-        auto formal = formatFormal(*argument);
+        const auto* argument = arguments[i];
+        auto formal = argument->kind == ast::SymbolKind::AssertionPort
+                          ? formatAssertionFormal(argument->as<ast::AssertionPortSymbol>())
+                          : formatFormal(argument->as<ast::FormalArgumentSymbol>());
         result.label += formal;
         result.parameters->push_back({.label = std::move(formal)});
     }
@@ -717,20 +819,44 @@ lsp::SignatureInformation formatSubroutine(const ast::SubroutineSymbol& method) 
     return result;
 }
 
+lsp::SignatureInformation formatSubroutine(const ast::SubroutineSymbol& method) {
+    std::string label = subroutineString(method.subroutineKind);
+    if (method.subroutineKind == ast::SubroutineKind::Function &&
+        !method.flags.has(ast::MethodFlags::Constructor)) {
+        label += " " + getTypeString(method.getReturnType());
+    }
+    label += fmt::format(" {}", method.name);
+    return formatSignature(std::move(label), method.getArguments());
+}
+
+lsp::SignatureInformation formatProduction(const ast::RandSeqProductionSymbol& production) {
+    auto name = escapeIdentifier(production.name).value_or(std::string(production.name));
+    return formatSignature(fmt::format("{} {}", getTypeString(production.getReturnType()), name),
+                           production.arguments);
+}
+
 void renderSymbolSyntaxes(markup::Document& doc, const DefinitionInfo::SymbolTarget& target,
                           const SourceManager& sm, const Config::HoverConfig& hovers) {
     appendSyntaxTargets(doc, target.syntaxes, sm, hovers);
     if (!target.syntaxes.empty())
         return;
+    if (const auto* group = target.symbol->as_if<ast::CovergroupType>()) {
+        doc.addParagraph().appendCodeBlock(
+            formatSignature("function new", group->getArguments()).label);
+        return;
+    }
+    if (const auto* production = target.symbol->as_if<ast::RandSeqProductionSymbol>()) {
+        doc.addParagraph().appendCodeBlock(formatProduction(*production).label);
+        return;
+    }
     const auto* method = target.symbol->as_if<ast::SubroutineSymbol>();
     if (!method)
         return;
 
-    if (method->flags.has(ast::MethodFlags::Randomize)) {
-        if (const auto* info = getSystemTaskDoc(parsing::KnownSystemName::Randomize)) {
-            doc.addParagraph().appendCodeBlock(info->signature);
-            return;
-        }
+    if (const auto* info = getRandomizeDoc(*method)) {
+        doc.addParagraph().appendCodeBlock(info->signature);
+        doc.addParagraph().appendText(info->description);
+        return;
     }
 
     doc.addParagraph().appendCodeBlock(formatSubroutine(*method).label);
@@ -912,7 +1038,10 @@ std::optional<lsp::MarkupContent> renderElaboratedParameterSummary(
     for (const auto* target : parameters) {
         syntaxes.insert(syntaxes.end(), target->syntaxes.begin(), target->syntaxes.end());
     }
-    appendSyntaxTargets(doc, syntaxes, sm, hovers);
+    if (syntaxes.empty() && genvar)
+        appendSyntaxTargets(doc, genvar->syntaxes, sm, hovers);
+    else
+        appendSyntaxTargets(doc, syntaxes, sm, hovers);
     return doc.build();
 }
 
@@ -995,31 +1124,63 @@ std::optional<lsp::SignatureHelp> DefinitionInfo::getSignatureHelp(
     const SystemTaskDoc* docs = nullptr;
     auto name = nameToken().valueText();
     if (auto* builtin = systemSubroutine()) {
-        docs = builtin->doc;
+        if (builtin->boundSignature)
+            result.signatures.push_back(*builtin->boundSignature);
+        else
+            docs = builtin->doc;
     }
     else if (const auto* target = symbol()) {
+        auto arguments = ShallowAnalysis::getCallableFormals(*target);
         if (const auto* method = target->as_if<ast::SubroutineSymbol>()) {
             name = method->name;
-            if (method->flags.has(ast::MethodFlags::Randomize))
-                docs = getSystemTaskDoc(parsing::KnownSystemName::Randomize);
+            docs = getRandomizeDoc(*method);
             if (!docs) {
                 result.signatures.push_back(formatSubroutine(*method));
-                for (size_t i = 0; i < method->getArguments().size(); i++) {
-                    if (!namedArgument.empty() && method->getArguments()[i]->name == namedArgument)
-                        activeArgument = i;
-                }
             }
         }
+        else if (const auto* group = target->as_if<ast::CovergroupType>()) {
+            const auto* symbolTarget = std::get_if<SymbolTarget>(&primaryTarget());
+            if (symbolTarget && symbolTarget->syntaxes.empty()) {
+                arguments = ShallowAnalysis::CallFormals(group->getArguments());
+                result.signatures.push_back(formatSignature("function new", *arguments));
+            }
+        }
+        else if (const auto* production = target->as_if<ast::RandSeqProductionSymbol>()) {
+            result.signatures.push_back(formatProduction(*production));
+        }
+        else if (arguments) {
+            std::string_view keyword;
+            switch (target->kind) {
+                case ast::SymbolKind::Property: keyword = "property"; break;
+                case ast::SymbolKind::Sequence: keyword = "sequence"; break;
+                case ast::SymbolKind::LetDecl: keyword = "let"; break;
+                default: break;
+            }
+            if (!keyword.empty()) {
+                auto spelling = escapeIdentifier(target->name).value_or(std::string(target->name));
+                result.signatures.push_back(formatSignature(fmt::format("{} {}", keyword, spelling),
+                                                            *arguments));
+            }
+        }
+        if (arguments && !namedArgument.empty())
+            activeArgument = arguments->indexOf(namedArgument).value_or(activeArgument);
     }
 
     if (docs) {
         auto signatures = docs->signature;
+        const auto iterator = docs == getSystemMethodDoc(parsing::KnownSystemName::Index,
+                                                        ast::SymbolKind::Iterator);
         while (!signatures.empty()) {
             const auto end = signatures.find('\n');
             const auto label = signatures.substr(0, end);
-            auto parameters = getSystemParameters(name, label);
+            auto parameters = getSystemParameters(iterator ? "index" : name, label);
             lsp::SignatureInformation signature{.label = std::string(label),
                                                 .parameters = std::vector<lsp::ParameterInformation>{}};
+            if (iterator && name != "index") {
+                auto escaped = escapeIdentifier(name);
+                signature.label = getIteratorIndexSignature(escaped ? std::string_view(*escaped)
+                                                                    : name);
+            }
             if (!docs->description.empty())
                 signature.documentation = std::string(docs->description);
             for (auto& param : parameters)
@@ -1145,6 +1306,19 @@ markup::Document DefinitionInfo::MacroTarget::getHover(const SourceManager& sm, 
     return doc;
 }
 
+markup::Document DefinitionInfo::NestedMacroTarget::getHover(const SourceManager&, BufferID,
+                                                             const Config::HoverConfig&) const {
+    markup::Document doc;
+    auto& header = doc.addParagraph();
+    header.appendText("DefineDirective ").appendCode(reference.rawText().substr(1)).newLine();
+    const auto label = fmt::format("{}:{}", definition.targetUri.getPath(),
+                                   definition.targetSelectionRange.start.line + 1);
+    header.appendText("From ").appendCode(label);
+    if (!text.empty())
+        doc.addParagraph().appendCodeBlock(text);
+    return doc;
+}
+
 markup::Document DefinitionInfo::SystemSubroutineTarget::getHover(
     const SourceManager& /*sm*/, BufferID /*docBuffer*/,
     const Config::HoverConfig& /*hovers*/) const {
@@ -1158,11 +1332,22 @@ markup::Document DefinitionInfo::SystemSubroutineTarget::getHover(
         case Kind::Method: head.appendBold("Built-in method"); break;
     }
     head.appendText(" ").appendCode(token.valueText());
-    if (!doc->ieeeSection.empty()) {
+    if (doc && !doc->ieeeSection.empty()) {
         head.appendText(" (IEEE 1800 §").appendText(doc->ieeeSection).appendText(")");
     }
-    md.addParagraph().appendCodeBlock(doc->signature);
-    if (!doc->description.empty()) {
+    if (boundSignature) {
+        md.addParagraph().appendCodeBlock(boundSignature->label);
+    }
+    else if (doc && token.valueText() != "index" &&
+        doc == getSystemMethodDoc(parsing::KnownSystemName::Index, ast::SymbolKind::Iterator)) {
+        auto escaped = escapeIdentifier(token.valueText());
+        md.addParagraph().appendCodeBlock(getIteratorIndexSignature(escaped ? std::string_view(*escaped)
+                                                                           : token.valueText()));
+    }
+    else if (doc) {
+        md.addParagraph().appendCodeBlock(doc->signature);
+    }
+    if (doc && !doc->description.empty()) {
         md.addParagraph().appendText(doc->description);
     }
     return md;
@@ -1174,14 +1359,49 @@ std::vector<lsp::LocationLink> DefinitionInfo::SyntaxTarget::getDefinition(
                                                                     : nameToken.range();
     auto path = sm.getFullPath(targetRange.start().buffer());
     auto lspRange = toRange(targetRange, sm);
+    auto selectionRange = lspRange;
+    if (macroUsageRange != SourceRange::NoLocation) {
+        auto argument = ShallowAnalysis::editableMacroArgument(
+            nameToken.location(), nameToken.valueText(), sm);
+        if (argument && argument->start().buffer() == targetRange.start().buffer() &&
+            targetRange.start() <= argument->start() && argument->end() <= targetRange.end()) {
+            selectionRange = toRange(*argument, sm);
+        }
+    }
 
     return {lsp::LocationLink{
         .targetUri = URI::fromFile(path),
-        // This is supposed to be the full source range- however the hover view already provides
-        // that, leading to a worse UI
         .targetRange = lspRange,
-        .targetSelectionRange = lspRange,
+        .targetSelectionRange = selectionRange,
     }};
+}
+
+markup::Document DefinitionInfo::LibraryTarget::getHover(
+    const SourceManager& sm, BufferID, const Config::HoverConfig& hovers) const {
+    markup::Document result;
+    result.addParagraph().appendBold("Library").appendText(" ").appendCode(
+        declaration.nameToken.valueText());
+    declaration.renderCode(result.addParagraph(), sm, false, hovers.macroView.value());
+    return result;
+}
+
+std::vector<lsp::LocationLink> DefinitionInfo::LibraryTarget::getDefinition(
+    const SourceManager& sm) const {
+    return declaration.getDefinition(sm);
+}
+
+markup::Document DefinitionInfo::MacroFormalTarget::getHover(
+    const SourceManager& sm, BufferID, const Config::HoverConfig& hovers) const {
+    markup::Document result;
+    result.addParagraph().appendBold("Macro parameter").appendText(" ").appendCode(
+        declaration.nameToken.valueText());
+    declaration.renderCode(result.addParagraph(), sm, false, hovers.macroView.value());
+    return result;
+}
+
+std::vector<lsp::LocationLink> DefinitionInfo::MacroFormalTarget::getDefinition(
+    const SourceManager& sm) const {
+    return declaration.getDefinition(sm);
 }
 
 std::vector<lsp::LocationLink> DefinitionInfo::SymbolTarget::getDefinition(
@@ -1217,43 +1437,21 @@ std::vector<lsp::LocationLink> DefinitionInfo::PortConnectionTarget::getDefiniti
 std::vector<lsp::LocationLink> DefinitionInfo::MacroTarget::getDefinition(
     const SourceManager& sm) const {
     if (auto* define = commandLineDefine()) {
-        if (define->defineSourceFile.empty())
-            return {};
-
-        auto macroName = std::string(define->nameToken.valueText());
-        auto srcPath = std::filesystem::path(define->defineSourceFile);
-
-        // Find the -D flag in the source file for precise line/column
-        lsp::Range defRange = {};
-        SmallVector<char> buf;
-        if (!OS::readFile(srcPath, buf)) {
-            std::string_view content(buf.data(), buf.size() - 1);
-            std::string patterns[] = {"-D" + macroName, "-D " + macroName,
-                                      "--define-macro=" + macroName, "--define-macro " + macroName,
-                                      "+define+" + macroName};
-            for (auto& pat : patterns) {
-                auto pos = content.find(pat);
-                if (pos != std::string::npos) {
-                    lsp::uint line = 0, col = 0;
-                    for (size_t i = 0; i < pos; i++) {
-                        if (content[i] == '\n') {
-                            line++;
-                            col = 0;
-                        }
-                        else {
-                            col++;
-                        }
-                    }
-                    defRange = {.start = {line, col}, .end = {line, col}};
-                    break;
-                }
-            }
+        if (define->definitionRange == SourceRange::NoLocation) {
+            if (define->defineSourceFile.empty())
+                return {};
+            // Configuration strings and generated arguments can identify a file without
+            // identifying a physical spelling of the macro name in that file.
+            return {lsp::LocationLink{.targetUri = URI::fromFile(define->defineSourceFile),
+                                      .targetRange = {},
+                                      .targetSelectionRange = {}}};
         }
 
+        auto location = toOriginalLocation(define->definitionRange, sm);
         return {lsp::LocationLink{
-            .targetUri = URI::fromFile(srcPath),
-            .targetRange = defRange,
-            .targetSelectionRange = defRange,
+            .targetUri = std::move(location.uri),
+            .targetRange = location.range,
+            .targetSelectionRange = location.range,
         }};
     }
 
@@ -1264,8 +1462,10 @@ std::vector<lsp::LocationLink> DefinitionInfo::MacroTarget::getDefinition(
 }
 
 std::vector<lsp::LocationLink> DefinitionInfo::SystemSubroutineTarget::getDefinition(
-    const SourceManager& /*sm*/) const {
-    return {};
+    const SourceManager& sm) const {
+    if (!declaration)
+        return {};
+    return SyntaxTarget::fromNode(nullptr, declaration, sm).getDefinition(sm);
 }
 
 markup::Document DefinitionInfo::IncludeTarget::getHover(const SourceManager& sm, BufferID docBuffer,

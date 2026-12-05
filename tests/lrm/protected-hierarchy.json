@@ -1,0 +1,240 @@
+[
+  {
+    "id": "opaque-instance-members-leave-visible-ports-resolved",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "sealed.sv": "module sealed(output string «port:status»);\n`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\nendmodule\n",
+      "top.sv": "module top;\n  string linked;\n  sealed «instance:chip»(.status(linked));\n  initial $display(chip.«visible:status», «prefix:chip».«hidden:secret».«leaf:q»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "open": [
+      "top.sv"
+    ],
+    "queries": [
+      {
+        "at": "prefix",
+        "definition": [
+          "instance"
+        ]
+      },
+      {
+        "at": "visible",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "hidden",
+        "definition": []
+      },
+      {
+        "at": "leaf",
+        "definition": []
+      }
+    ]
+  },
+  {
+    "id": "opaque-instance-keeps-independent-errors",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "sealed.sv": "module sealed(output string «port:status»);\n`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\nendmodule\n",
+      "top.sv": "module top;\n  string linked;\n  logic y, z;\n  sealed chip(.status(linked));\n  assign y = chip.secret.q + «undeclared:unknown_name»;\n  assign z = chip.secret.q + «malformed:;»\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "use of undeclared identifier 'unknown_name'",
+        "expected expression"
+      ]
+    },
+    "cliErrors": [
+      "UndeclaredIdentifier",
+      "ExpectedExpression"
+    ],
+    "open": [
+      "top.sv"
+    ]
+  },
+  {
+    "id": "opaque-instance-keeps-visible-type-errors",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "sealed.sv": "module sealed(output string «port:status»);\n`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\nendmodule\n",
+      "top.sv": "module top;\n  string linked;\n  sealed chip(.status(linked));\n  initial $display($clog2(chip.secret.q), $clog2(chip.status));\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "invalid argument type 'string'"
+      ]
+    },
+    "cliErrors": [
+      "BadSystemSubroutineArg"
+    ],
+    "open": [
+      "top.sv"
+    ]
+  },
+  {
+    "id": "opaque-child-does-not-hide-plain-scopes",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "sealed.sv": "module sealed;\nif (1) begin : hidden_branch\n`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\n\nend\nif (1) begin : visible_branch\n    wire data;\nend\nendmodule\n",
+      "top.sv": "module top;\n  sealed chip();\n  initial $display(chip.hidden_branch.secret.q,\n                   chip.visible_branch.missing_inside,\n                   chip.missing_at_root);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "could not resolve hierarchical path name 'missing_inside'",
+        "could not resolve hierarchical path name 'missing_at_root'"
+      ]
+    },
+    "cliErrors": [
+      "CouldNotResolveHierarchicalPath",
+      "CouldNotResolveHierarchicalPath"
+    ],
+    "open": [
+      "top.sv"
+    ]
+  },
+  {
+    "id": "a-sibling-module-and-key-only-block-are-not-opaque",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "sealed.sv": "module sealed(output string «port:status»);\n`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\nendmodule\nmodule plain;\n`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect key_block\nQUJD\n`pragma protect end_protected\nendmodule\n",
+      "top.sv": "module top;\n  string linked;\n  sealed chip(.status(linked));\n  plain clear_chip();\n  initial $display(chip.secret.q, clear_chip.missing_in_plain);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "could not resolve hierarchical path name 'missing_in_plain'"
+      ]
+    },
+    "cliErrors": [
+      "CouldNotResolveHierarchicalPath"
+    ],
+    "open": [
+      "top.sv"
+    ]
+  },
+  {
+    "id": "opaque-include-provides-scope-evidence",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "hidden.svh": "`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\n",
+      "sealed.sv": "module sealed;\n`include \"hidden.svh\"\nendmodule\n",
+      "top.sv": "module top; sealed chip(); initial $display(chip.secret.q); endmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "sealed.sv",
+      "top.sv"
+    ]
+  },
+  {
+    "id": "wholly-hidden-definition-still-requires-explicit-black-box-policy",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "sealed.sv": "`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\n",
+      "top.sv": "module top; unavailable chip(); initial $display(chip.secret.q); endmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "unknown module 'unavailable'"
+      ]
+    },
+    "cliErrors": [
+      "UnknownModule"
+    ],
+    "open": [
+      "top.sv"
+    ]
+  },
+  {
+    "id": "legacy-protected-comment-opaque-scope",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7",
+    "files": {
+      "sealed.sv": "module sealed;\n//pragma protect begin_protected\nopaque payload\n//pragma protect end_protected\nendmodule\n",
+      "top.sv": "module top; sealed chip(); initial $display(chip.secret.q); endmodule\n"
+    },
+    "flags": [
+      "--enable-legacy-protect"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "opaque-instance-members-single-file-analysis",
+    "defects": [
+      "L34"
+    ],
+    "lrm": "23.7; 34.5",
+    "files": {
+      "top.sv": "module sealed(output string «port:status»);\n`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", line_length=4, bytes=3)\n`pragma protect data_block\nQUJD\n`pragma protect end_protected\nendmodule\nmodule top;\n  string linked;\n  sealed «instance:chip»(.status(linked));\n  initial $display(chip.«visible:status», «prefix:chip».«hidden:secret».«leaf:q»);\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "open": [
+      "top.sv"
+    ],
+    "queries": [
+      {
+        "at": "prefix",
+        "definition": [
+          "instance"
+        ]
+      },
+      {
+        "at": "visible",
+        "definition": [
+          "port"
+        ]
+      },
+      {
+        "at": "hidden",
+        "definition": []
+      },
+      {
+        "at": "leaf",
+        "definition": []
+      }
+    ],
+    "configureBuild": false
+  }
+]

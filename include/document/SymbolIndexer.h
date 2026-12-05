@@ -59,6 +59,7 @@ public:
     const slang::ast::Symbol* getSymbol(const slang::syntax::SyntaxNode* node) const;
 
     std::span<const slang::ast::Symbol* const> getSymbols(const slang::parsing::Token* node) const;
+    std::span<const slang::ast::Symbol* const> getSymbols(const slang::syntax::SyntaxNode* node) const;
 
     /// With a query compilation, materialize an uninstantiated containing generic on demand.
     slang::SmallVector<const slang::ast::Scope*, 2> getScopesForSyntax(
@@ -73,6 +74,9 @@ public:
     void handle(const slang::ast::PackageSymbol& sym);
     void handle(const slang::ast::InstanceSymbol& sym);
     void handle(const slang::ast::InstanceArraySymbol& sym);
+    void handle(const slang::ast::PortSymbol& sym);
+    void handle(const slang::ast::MultiPortSymbol& sym);
+    void handle(const slang::ast::ConstraintBlockSymbol& sym);
 
     void handle(const slang::ast::GenerateBlockSymbol& sym) {
         indexSymbolName(sym, sym.isUnnamed);
@@ -130,6 +134,7 @@ private:
                              const slang::ast::Scope* parentScope);
 
     void indexSymbolName(const slang::ast::Symbol& symbol, bool isUnnamed = false);
+    void indexDataPort(const slang::ast::Symbol& symbol);
 
     void addSymbol(const slang::parsing::Token* token, const slang::ast::Symbol& symbol);
     void addSymbol(const slang::syntax::SyntaxNode* syntax, const slang::ast::Symbol& symbol);

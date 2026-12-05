@@ -161,11 +161,15 @@ TEST_CASE("MacroCompletion") {
         $display("arg1: %s, arg2: %s", arg1, arg2);
     `
     )");
-    // For simplicity we add all defines in the current file.
-    CHECK(doc.before("define").getCompletions("`").size() == 2);
-    CHECK(doc.after(";\n    `").getCompletions("`").size() == 2);
+    auto hasMacro = [](const auto& items, std::string_view name) {
+        return std::ranges::any_of(items, [&](const auto& item) { return item.label == name; });
+    };
+    auto local = doc.after(";\n    `").getCompletions("`");
+    CHECK(std::ranges::any_of(local, [](const CompletionHandle& item) {
+        return item.m_item.label == "`TEST_MACRO";
+    }));
 
-    // Only return the indexed one
+    // Other documents can see compiler-defined and indexed macros.
     auto doc2 = server.openFile("test2.sv", "`");
     auto macroCursor = doc2.end();
     auto rawResult = server.getDocCompletion(lsp::CompletionParams{
@@ -179,12 +183,13 @@ TEST_CASE("MacroCompletion") {
     });
     REQUIRE(rfl::holds_alternative<lsp::CompletionList>(rawResult));
     CHECK(rfl::get<lsp::CompletionList>(rawResult).isIncomplete);
-    CHECK(rfl::get<lsp::CompletionList>(rawResult).items.size() == 1);
+    const auto& available = rfl::get<lsp::CompletionList>(rawResult).items;
+    CHECK(hasMacro(available, "`SV_COV_START"));
+    CHECK_FALSE(hasMacro(available, "`TEST_MACRO"));
 
     // Now that it's saved, it should be indexed
     doc.save();
     auto indexedCompletions = doc2.end().getCompletions("`");
-    CHECK(indexedCompletions.size() == 2);
     auto testMacro = std::ranges::find(indexedCompletions, "`TEST_MACRO",
                                        [](const CompletionHandle& item) {
                                            return item.m_item.label;
@@ -386,7 +391,7 @@ TEST_CASE("SystemMethodCompletionSnippets") {
     checkMethod(parsing::KnownSystemName::RandMode, ast::SymbolKind::ClassProperty, "rand_mode",
                 "rand_mode(${1:on_off})");
     checkMethod(parsing::KnownSystemName::Sort, ast::SymbolKind::QueueType, "sort", "sort()",
-                " function void array.sort([with (item.expr)])");
+                " function void array.sort() [with (expression)]");
     checkMethod(parsing::KnownSystemName::Find, ast::SymbolKind::QueueType, "find",
                 "find with (${1:item.expr})");
 }

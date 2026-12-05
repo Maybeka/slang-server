@@ -69,6 +69,9 @@ lsp::Range toRange(const SourceRange& range, const SourceManager& sourceManager)
 /// Invalid UTF-8 bytes count as one code unit each; columns inside surrogate pairs round up.
 size_t utf16ColumnToByte(std::string_view line, uint32_t character);
 
+/// Byte offset of a protocol column, clamped before the line terminator.
+size_t protocolColumnToByte(std::string_view line, uint32_t character, bool utf8);
+
 lsp::Location toOriginalLocation(const SourceRange& range, const SourceManager& sourceManager);
 
 lsp::Range toRange(const SourceLocation& loc, const SourceManager& sourceManager,

@@ -1,0 +1,3536 @@
+[
+  {
+    "id": "subroutine-const-ref-scalar",
+    "lrm": "13.5.2",
+    "files": {
+      "top.sv": "module top;\n  int «item:value»;\n  function automatic int «fn:echo»(const ref int «arg:v»); return v; endfunction\n  initial $display(«call:echo»(«actual:value»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "item"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "const ref int v"
+        ]
+      },
+      {
+        "at": "actual",
+        "signatureContains": [
+          "const ref int v"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S018"
+    ]
+  },
+  {
+    "id": "subroutine-const-ref-scalar-no-build",
+    "lrm": "13.5.2",
+    "files": {
+      "top.sv": "module top;\n  int «item:value»;\n  function automatic int «fn:echo»(const ref int «arg:v»); return v; endfunction\n  initial $display(«call:echo»(«actual:value»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "item"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "const ref int v"
+        ]
+      },
+      {
+        "at": "actual",
+        "signatureContains": [
+          "const ref int v"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S018"
+    ]
+  },
+  {
+    "id": "subroutine-const-ref-write",
+    "lrm": "13.5.2",
+    "files": {
+      "top.sv": "module top; function automatic void f(const ref int v); v = 1; endfunction endmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S018"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable"
+      ]
+    }
+  },
+  {
+    "id": "array-subroutine-ref-dynamic",
+    "lrm": "7.7; 13.5.2",
+    "files": {
+      "top.sv": "module top;\n  int «items:vector»[] = '{5, 6};\n  function automatic int «fn:total»(const ref int «formal:values»[]);\n    return «formal_use:values»[0] + values[1];\n  endfunction\n  initial $display(«call:total»(.«named:values»(«actual:vector»)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "items"
+        ]
+      },
+      {
+        "at": "actual",
+        "signatureContains": [
+          "const ref",
+          "values"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S018"
+    ]
+  },
+  {
+    "id": "array-subroutine-ref-dynamic-no-build",
+    "lrm": "7.7; 13.5.2",
+    "files": {
+      "top.sv": "module top;\n  int «items:vector»[] = '{5, 6};\n  function automatic int «fn:total»(const ref int «formal:values»[]);\n    return «formal_use:values»[0] + values[1];\n  endfunction\n  initial $display(«call:total»(.«named:values»(«actual:vector»)));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "formal_use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual",
+        "definition": [
+          "items"
+        ]
+      },
+      {
+        "at": "actual",
+        "signatureContains": [
+          "const ref",
+          "values"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S018"
+    ]
+  },
+  {
+    "id": "a2-tail-ref-static-formal",
+    "lrm": "9.3.2; 13.5.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  int «shared:global_count»;\n  task automatic «task:defer»(ref static int «target:counter», input int «d:delta» = 2);\n    fork\n      «assigned:counter» += «d_read:delta»;\n    join_none\n  endtask : «task_end:defer»\n  task automatic sequence_control();\n    «call:defer»(.«counter_label:counter»(«variable:global_count»), .«delta_label:delta»(1));\n  endtask\n  initial sequence_control();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "assigned",
+        "definition": [
+          "target"
+        ]
+      },
+      {
+        "at": "d_read",
+        "definition": [
+          "d"
+        ]
+      },
+      {
+        "at": "task_end",
+        "definition": [
+          "task"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "task"
+        ]
+      },
+      {
+        "at": "counter_label",
+        "definition": [
+          "target"
+        ]
+      },
+      {
+        "at": "delta_label",
+        "definition": [
+          "d"
+        ]
+      },
+      {
+        "at": "variable",
+        "definition": [
+          "shared"
+        ]
+      },
+      {
+        "at": "assigned",
+        "hover": [
+          "ref static",
+          "counter"
+        ]
+      },
+      {
+        "at": "variable",
+        "signatureContains": [
+          "defer",
+          "ref static",
+          "counter",
+          "delta"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S018"
+    ]
+  },
+  {
+    "id": "a2-tail-static-actual-is-automatic",
+    "lrm": "9.3.2; 13.5.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  int «shared:global_count»;\n  task automatic «task:defer»(ref static int «target:counter», input int «d:delta» = 2);\n    fork\n      «assigned:counter» += «d_read:delta»;\n    join_none\n  endtask : «task_end:defer»\n  task automatic sequence_control();\n    int global_count;\n    «call:defer»(.«counter_label:counter»(«variable:global_count»), .«delta_label:delta»(1));\n  endtask\n  initial sequence_control();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S018"
+    ],
+    "errors": {
+      "top.sv": [
+        "ref static"
+      ]
+    }
+  },
+  {
+    "id": "a2-tail-static-actual-is-dynamic-element",
+    "lrm": "9.3.2; 13.5.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  int «shared:global_count»[] = new[2];\n  task automatic «task:defer»(ref static int «target:counter», input int «d:delta» = 2);\n    fork\n      «assigned:counter» += «d_read:delta»;\n    join_none\n  endtask : «task_end:defer»\n  task automatic sequence_control();\n    «call:defer»(.«counter_label:counter»(«variable:global_count»[0]), .«delta_label:delta»(1));\n  endtask\n  initial sequence_control();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S018"
+    ],
+    "errors": {
+      "top.sv": [
+        "ref static"
+      ]
+    }
+  },
+  {
+    "id": "a2-tail-nonstatic-ref-fork-use",
+    "lrm": "9.3.2; 13.5.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  int «shared:global_count»;\n  task automatic «task:defer»(ref int «target:counter», input int «d:delta» = 2);\n    fork\n      «assigned:counter» += «d_read:delta»;\n    join_none\n  endtask : «task_end:defer»\n  task automatic sequence_control();\n    «call:defer»(.«counter_label:counter»(«variable:global_count»), .«delta_label:delta»(1));\n  endtask\n  initial sequence_control();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S018"
+    ],
+    "errors": {
+      "top.sv": [
+        "fork"
+      ]
+    }
+  },
+  {
+    "id": "a2-tail-const-ref-static-write",
+    "lrm": "9.3.2; 13.5.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  int «shared:global_count»;\n  task automatic «task:defer»(const ref static int «target:counter», input int «d:delta» = 2);\n    fork\n      «assigned:counter» += «d_read:delta»;\n    join_none\n  endtask : «task_end:defer»\n  task automatic sequence_control();\n    «call:defer»(.«counter_label:counter»(«variable:global_count»), .«delta_label:delta»(1));\n  endtask\n  initial sequence_control();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S018"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable"
+      ]
+    }
+  },
+  {
+    "id": "subroutine-implicit-return-variable",
+    "lrm": "13.4.1; 13.4.3",
+    "files": {
+      "top.sv": "package p;\n  function automatic int «decl:triangular»(input int «arg:n»);\n    if («if_arg:n» == 0) «base:triangular» = 0;\n    else «store:triangular» = «use:n» + «recurse:triangular»(.«named:n»(«recursive_arg:n» - 1));\n    «write:triangular» = «read:triangular» + 0;\n  endfunction : «label:triangular»\nendpackage\nmodule top;\n  localparam int result = p::«call:triangular»(.«outside_named:n»(3));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "base",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "store",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "recurse",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "outside_named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "base",
+          "store",
+          "recurse",
+          "write",
+          "read",
+          "label",
+          "call"
+        ]
+      },
+      {
+        "at": "recurse",
+        "hover": [
+          "function",
+          "tri"
+        ]
+      }
+    ],
+    "defects": [
+      "S019"
+    ]
+  },
+  {
+    "id": "subroutine-implicit-return-variable-no-build",
+    "lrm": "13.4.1; 13.4.3",
+    "files": {
+      "top.sv": "package p;\n  function automatic int «decl:triangular»(input int «arg:n»);\n    if («if_arg:n» == 0) «base:triangular» = 0;\n    else «store:triangular» = «use:n» + «recurse:triangular»(.«named:n»(«recursive_arg:n» - 1));\n    «write:triangular» = «read:triangular» + 0;\n  endfunction : «label:triangular»\nendpackage\nmodule top;\n  localparam int result = p::«call:triangular»(.«outside_named:n»(3));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "base",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "store",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "recurse",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "outside_named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "base",
+          "store",
+          "recurse",
+          "write",
+          "read",
+          "label",
+          "call"
+        ]
+      },
+      {
+        "at": "recurse",
+        "hover": [
+          "function",
+          "tri"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S019"
+    ]
+  },
+  {
+    "id": "subroutine-void-recursive-named-control",
+    "lrm": "13.4.3; 13.5.4",
+    "files": {
+      "top.sv": "module top;\n  function automatic void «fn:loop_down»(input int «arg:n»);\n    if (n != 0) «call:loop_down»(.«key:n»(n-1));\n  endfunction\n  initial loop_down(.«outside:n»(3));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "arg"
+        ]
+      }
+    ],
+    "defects": [
+      "S019"
+    ]
+  },
+  {
+    "id": "subroutine-void-recursive-named-control-no-build",
+    "lrm": "13.4.3; 13.5.4",
+    "files": {
+      "top.sv": "module top;\n  function automatic void «fn:loop_down»(input int «arg:n»);\n    if (n != 0) «call:loop_down»(.«key:n»(n-1));\n  endfunction\n  initial loop_down(.«outside:n»(3));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "arg"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S019"
+    ]
+  },
+  {
+    "id": "subroutine-implicit-return-variable-decl",
+    "lrm": "13.4.1; 13.4.3",
+    "files": {
+      "top.sv": "package p;\n  function automatic int «decl:triangular»(input int «arg:n»);\n    if («if_arg:n» == 0) «base:triangular» = 0;\n    else «store:triangular» = «use:n» + «recurse:triangular»(.«named:n»(«recursive_arg:n» - 1));\n    «write:triangular» = «read:triangular» + 0;\n  endfunction : «label:triangular»\nendpackage\nmodule top;\n  localparam int result = p::«call:triangular»(.«outside_named:n»(3));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "accumulate",
+        "edits": {
+          "decl": "accumulate",
+          "base": "accumulate",
+          "store": "accumulate",
+          "recurse": "accumulate",
+          "write": "accumulate",
+          "read": "accumulate",
+          "label": "accumulate",
+          "call": "accumulate"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S019"
+    ]
+  },
+  {
+    "id": "subroutine-implicit-return-variable-arg",
+    "lrm": "13.4.1; 13.4.3",
+    "files": {
+      "top.sv": "package p;\n  function automatic int «decl:triangular»(input int «arg:n»);\n    if («if_arg:n» == 0) «base:triangular» = 0;\n    else «store:triangular» = «use:n» + «recurse:triangular»(.«named:n»(«recursive_arg:n» - 1));\n    «write:triangular» = «read:triangular» + 0;\n  endfunction : «label:triangular»\nendpackage\nmodule top;\n  localparam int result = p::«call:triangular»(.«outside_named:n»(3));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "arg",
+        "newName": "depth",
+        "edits": {
+          "arg": "depth",
+          "if_arg": "depth",
+          "use": "depth",
+          "named": "depth",
+          "recursive_arg": "depth",
+          "outside_named": "depth"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S019"
+    ]
+  },
+  {
+    "id": "subroutine-implicit-return-variable-store",
+    "lrm": "13.4.1; 13.4.3",
+    "files": {
+      "top.sv": "package p;\n  function automatic int «decl:triangular»(input int «arg:n»);\n    if («if_arg:n» == 0) «base:triangular» = 0;\n    else «store:triangular» = «use:n» + «recurse:triangular»(.«named:n»(«recursive_arg:n» - 1));\n    «write:triangular» = «read:triangular» + 0;\n  endfunction : «label:triangular»\nendpackage\nmodule top;\n  localparam int result = p::«call:triangular»(.«outside_named:n»(3));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "store",
+        "newName": "accumulate",
+        "edits": {
+          "decl": "accumulate",
+          "base": "accumulate",
+          "store": "accumulate",
+          "recurse": "accumulate",
+          "write": "accumulate",
+          "read": "accumulate",
+          "label": "accumulate",
+          "call": "accumulate"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S019"
+    ]
+  },
+  {
+    "id": "subroutine-structural-return-value",
+    "lrm": "13.4.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { int «field:payload»; bit valid; } «shape:packet_t»;\n  function automatic «ret:packet_t» «fn:make»(int «arg:input_value»);\n    «return_var:make».«returned_field:payload» = «arg_use:input_value»;\n    make.valid = 1;\n  endfunction : «end:make»\n  packet_t data;\n  int observed;\n  initial begin\n    data = «call:make»(2);\n    observed = «another:make»(3).«postfix:payload»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ret",
+        "definition": [
+          "shape"
+        ]
+      },
+      {
+        "at": "return_var",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "returned_field",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "arg_use",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "end",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "another",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "postfix",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "postfix",
+        "completion": {
+          "payload": true,
+          "valid": true
+        }
+      }
+    ],
+    "defects": [
+      "S020"
+    ]
+  },
+  {
+    "id": "subroutine-structural-return-value-no-build",
+    "lrm": "13.4.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { int «field:payload»; bit valid; } «shape:packet_t»;\n  function automatic «ret:packet_t» «fn:make»(int «arg:input_value»);\n    «return_var:make».«returned_field:payload» = «arg_use:input_value»;\n    make.valid = 1;\n  endfunction : «end:make»\n  packet_t data;\n  int observed;\n  initial begin\n    data = «call:make»(2);\n    observed = «another:make»(3).«postfix:payload»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ret",
+        "definition": [
+          "shape"
+        ]
+      },
+      {
+        "at": "return_var",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "returned_field",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "arg_use",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "end",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "another",
+        "definition": [
+          "fn"
+        ]
+      },
+      {
+        "at": "postfix",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "postfix",
+        "completion": {
+          "payload": true,
+          "valid": true
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S020"
+    ]
+  },
+  {
+    "id": "subroutine-structural-return-value-field",
+    "lrm": "13.4.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { int «field:payload»; bit valid; } «shape:packet_t»;\n  function automatic «ret:packet_t» «fn:make»(int «arg:input_value»);\n    «return_var:make».«returned_field:payload» = «arg_use:input_value»;\n    make.valid = 1;\n  endfunction : «end:make»\n  packet_t data;\n  int observed;\n  initial begin\n    data = «call:make»(2);\n    observed = «another:make»(3).«postfix:payload»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "field",
+        "newName": "word_value",
+        "edits": {
+          "field": "word_value",
+          "returned_field": "word_value",
+          "postfix": "word_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S020"
+    ]
+  },
+  {
+    "id": "method-receivers-from-cast-and-conditional",
+    "lrm": "11.4.11; 6.19.5.3; A.8.2; A.8.4",
+    "files": {
+      "top.sv": "package helpers;\n  class «cls:Counter»;\n    int «field:count»;\n    function int «method:read»(input int «arg:offset»);\n      return count + «arg_use:offset»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  import helpers::Counter;\n  typedef enum logic [1:0] { FIRST, SECOND, THIRD } «color:Color»;\n  int «raw:value»;\n  logic choose;\n  Counter x = new;\n  Counter y = new;\n  Counter z;\n  Color current;\n  int value_out;\n  initial begin\n    z = choose ? x : y;\n    current = «cast_type:Color»'(«cast_value:value»).«next:next»(«steps:1»);\n    value_out = (choose ? x : y).«call:read»(.«named:offset»(1));\n    value_out = z.«direct_call:read»(.«direct_named:offset»(1));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cast_type",
+        "definition": [
+          "color"
+        ]
+      },
+      {
+        "at": "cast_value",
+        "definition": [
+          "raw"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "direct_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "direct_named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "next",
+        "hover": [
+          "next",
+          "enum"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "read",
+          "Counter"
+        ]
+      },
+      {
+        "at": "call",
+        "completion": {
+          "read": true,
+          "count": true
+        }
+      },
+      {
+        "at": "steps",
+        "signatureContains": [
+          "next"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "read",
+          "offset"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S021"
+    ]
+  },
+  {
+    "id": "method-receivers-from-cast-and-conditional-no-build",
+    "lrm": "11.4.11; 6.19.5.3; A.8.2; A.8.4",
+    "files": {
+      "top.sv": "package helpers;\n  class «cls:Counter»;\n    int «field:count»;\n    function int «method:read»(input int «arg:offset»);\n      return count + «arg_use:offset»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  import helpers::Counter;\n  typedef enum logic [1:0] { FIRST, SECOND, THIRD } «color:Color»;\n  int «raw:value»;\n  logic choose;\n  Counter x = new;\n  Counter y = new;\n  Counter z;\n  Color current;\n  int value_out;\n  initial begin\n    z = choose ? x : y;\n    current = «cast_type:Color»'(«cast_value:value»).«next:next»(«steps:1»);\n    value_out = (choose ? x : y).«call:read»(.«named:offset»(1));\n    value_out = z.«direct_call:read»(.«direct_named:offset»(1));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cast_type",
+        "definition": [
+          "color"
+        ]
+      },
+      {
+        "at": "cast_value",
+        "definition": [
+          "raw"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "direct_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "direct_named",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "next",
+        "hover": [
+          "next",
+          "enum"
+        ]
+      },
+      {
+        "at": "call",
+        "hover": [
+          "read",
+          "Counter"
+        ]
+      },
+      {
+        "at": "call",
+        "completion": {
+          "read": true,
+          "count": true
+        }
+      },
+      {
+        "at": "steps",
+        "signatureContains": [
+          "next"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "read",
+          "offset"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S021"
+    ]
+  },
+  {
+    "id": "method-receivers-from-cast-and-conditional-method",
+    "lrm": "11.4.11; 6.19.5.3; A.8.2; A.8.4",
+    "files": {
+      "top.sv": "package helpers;\n  class «cls:Counter»;\n    int «field:count»;\n    function int «method:read»(input int «arg:offset»);\n      return count + «arg_use:offset»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  import helpers::Counter;\n  typedef enum logic [1:0] { FIRST, SECOND, THIRD } «color:Color»;\n  int «raw:value»;\n  logic choose;\n  Counter x = new;\n  Counter y = new;\n  Counter z;\n  Color current;\n  int value_out;\n  initial begin\n    z = choose ? x : y;\n    current = «cast_type:Color»'(«cast_value:value»).«next:next»(«steps:1»);\n    value_out = (choose ? x : y).«call:read»(.«named:offset»(1));\n    value_out = z.«direct_call:read»(.«direct_named:offset»(1));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "method",
+        "newName": "query",
+        "edits": {
+          "method": "query",
+          "call": "query",
+          "direct_call": "query"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S021"
+    ]
+  },
+  {
+    "id": "method-receivers-from-cast-and-conditional-arg",
+    "lrm": "11.4.11; 6.19.5.3; A.8.2; A.8.4",
+    "files": {
+      "top.sv": "package helpers;\n  class «cls:Counter»;\n    int «field:count»;\n    function int «method:read»(input int «arg:offset»);\n      return count + «arg_use:offset»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  import helpers::Counter;\n  typedef enum logic [1:0] { FIRST, SECOND, THIRD } «color:Color»;\n  int «raw:value»;\n  logic choose;\n  Counter x = new;\n  Counter y = new;\n  Counter z;\n  Color current;\n  int value_out;\n  initial begin\n    z = choose ? x : y;\n    current = «cast_type:Color»'(«cast_value:value»).«next:next»(«steps:1»);\n    value_out = (choose ? x : y).«call:read»(.«named:offset»(1));\n    value_out = z.«direct_call:read»(.«direct_named:offset»(1));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "arg",
+        "newName": "adjustment",
+        "edits": {
+          "arg": "adjustment",
+          "arg_use": "adjustment",
+          "named": "adjustment",
+          "direct_named": "adjustment"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S021"
+    ]
+  },
+  {
+    "id": "pattern-local-identities",
+    "lrm": "12.5; 12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int «left:Left»; int «right:Right»; } payload_t;\n  payload_t «value:value»;\n  int «outer:data»;\n  initial begin\n    value = tagged «constructor:Left» 1;\n    case («select:value») matches\n      tagged «case_left:Left» .«bind_left:data» &&& («guard:data» > 0):\n        $display(«case_read_left:data»);\n      tagged «case_right:Right» .«bind_right:data»: $display(«case_read_right:data»);\n      default: $display(«case_default:data»);\n    endcase\n    if (value matches tagged «if_left:Left» .«bind_if:data» &&& «if_guard:data» < 0)\n      $display(«if_read:data»);\n    else $display(«if_else:data»);\n    $display(«after:data»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "constructor",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "select",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "case_left",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "case_right",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "bind_left"
+        ]
+      },
+      {
+        "at": "case_read_left",
+        "definition": [
+          "bind_left"
+        ]
+      },
+      {
+        "at": "case_read_right",
+        "definition": [
+          "bind_right"
+        ]
+      },
+      {
+        "at": "case_default",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "if_left",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "if_guard",
+        "definition": [
+          "bind_if"
+        ]
+      },
+      {
+        "at": "if_read",
+        "definition": [
+          "bind_if"
+        ]
+      },
+      {
+        "at": "if_else",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "after",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "bind_left",
+        "references": [
+          "guard",
+          "case_read_left"
+        ]
+      },
+      {
+        "at": "bind_if",
+        "references": [
+          "if_guard",
+          "if_read"
+        ]
+      }
+    ],
+    "defects": [
+      "S023",
+      "S024"
+    ]
+  },
+  {
+    "id": "pattern-local-identities-no-build",
+    "lrm": "12.5; 12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int «left:Left»; int «right:Right»; } payload_t;\n  payload_t «value:value»;\n  int «outer:data»;\n  initial begin\n    value = tagged «constructor:Left» 1;\n    case («select:value») matches\n      tagged «case_left:Left» .«bind_left:data» &&& («guard:data» > 0):\n        $display(«case_read_left:data»);\n      tagged «case_right:Right» .«bind_right:data»: $display(«case_read_right:data»);\n      default: $display(«case_default:data»);\n    endcase\n    if (value matches tagged «if_left:Left» .«bind_if:data» &&& «if_guard:data» < 0)\n      $display(«if_read:data»);\n    else $display(«if_else:data»);\n    $display(«after:data»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "constructor",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "select",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "case_left",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "case_right",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "bind_left"
+        ]
+      },
+      {
+        "at": "case_read_left",
+        "definition": [
+          "bind_left"
+        ]
+      },
+      {
+        "at": "case_read_right",
+        "definition": [
+          "bind_right"
+        ]
+      },
+      {
+        "at": "case_default",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "if_left",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "if_guard",
+        "definition": [
+          "bind_if"
+        ]
+      },
+      {
+        "at": "if_read",
+        "definition": [
+          "bind_if"
+        ]
+      },
+      {
+        "at": "if_else",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "after",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "bind_left",
+        "references": [
+          "guard",
+          "case_read_left"
+        ]
+      },
+      {
+        "at": "bind_if",
+        "references": [
+          "if_guard",
+          "if_read"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S023",
+      "S024"
+    ]
+  },
+  {
+    "id": "pattern-rename-constant-evaluation",
+    "lrm": "12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int Left; int Right; } payload_t;\n  function automatic int read_guard();\n    payload_t value = tagged Left -2;\n    int «outside:data» = 3;\n    if (value matches tagged Left .«binding:data» &&& «guard:data» < 0)\n      return «inside:data»;\n    else return «fallback:data»;\n  endfunction\n  localparam int observed = read_guard();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "guard",
+        "definition": [
+          "binding"
+        ]
+      },
+      {
+        "at": "inside",
+        "definition": [
+          "binding"
+        ]
+      },
+      {
+        "at": "fallback",
+        "definition": [
+          "outside"
+        ]
+      }
+    ],
+    "defects": [
+      "S023"
+    ],
+    "expectedTypes": {
+      "observed": "-2"
+    }
+  },
+  {
+    "id": "pattern-rename-constant-evaluation-no-build",
+    "lrm": "12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int Left; int Right; } payload_t;\n  function automatic int read_guard();\n    payload_t value = tagged Left -2;\n    int «outside:data» = 3;\n    if (value matches tagged Left .«binding:data» &&& «guard:data» < 0)\n      return «inside:data»;\n    else return «fallback:data»;\n  endfunction\n  localparam int observed = read_guard();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "guard",
+        "definition": [
+          "binding"
+        ]
+      },
+      {
+        "at": "inside",
+        "definition": [
+          "binding"
+        ]
+      },
+      {
+        "at": "fallback",
+        "definition": [
+          "outside"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S023"
+    ],
+    "expectedTypes": {
+      "observed": "-2"
+    }
+  },
+  {
+    "id": "pattern-local-identities-bind_left",
+    "lrm": "12.5; 12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int «left:Left»; int «right:Right»; } payload_t;\n  payload_t «value:value»;\n  int «outer:data»;\n  initial begin\n    value = tagged «constructor:Left» 1;\n    case («select:value») matches\n      tagged «case_left:Left» .«bind_left:data» &&& («guard:data» > 0):\n        $display(«case_read_left:data»);\n      tagged «case_right:Right» .«bind_right:data»: $display(«case_read_right:data»);\n      default: $display(«case_default:data»);\n    endcase\n    if (value matches tagged «if_left:Left» .«bind_if:data» &&& «if_guard:data» < 0)\n      $display(«if_read:data»);\n    else $display(«if_else:data»);\n    $display(«after:data»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "bind_left",
+        "newName": "amount",
+        "edits": {
+          "bind_left": "amount",
+          "guard": "amount",
+          "case_read_left": "amount"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "pattern-local-identities-bind_if",
+    "lrm": "12.5; 12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int «left:Left»; int «right:Right»; } payload_t;\n  payload_t «value:value»;\n  int «outer:data»;\n  initial begin\n    value = tagged «constructor:Left» 1;\n    case («select:value») matches\n      tagged «case_left:Left» .«bind_left:data» &&& («guard:data» > 0):\n        $display(«case_read_left:data»);\n      tagged «case_right:Right» .«bind_right:data»: $display(«case_read_right:data»);\n      default: $display(«case_default:data»);\n    endcase\n    if (value matches tagged «if_left:Left» .«bind_if:data» &&& «if_guard:data» < 0)\n      $display(«if_read:data»);\n    else $display(«if_else:data»);\n    $display(«after:data»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "bind_if",
+        "newName": "matched",
+        "edits": {
+          "bind_if": "matched",
+          "if_guard": "matched",
+          "if_read": "matched"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "pattern-local-identities-outer",
+    "lrm": "12.5; 12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int «left:Left»; int «right:Right»; } payload_t;\n  payload_t «value:value»;\n  int «outer:data»;\n  initial begin\n    value = tagged «constructor:Left» 1;\n    case («select:value») matches\n      tagged «case_left:Left» .«bind_left:data» &&& («guard:data» > 0):\n        $display(«case_read_left:data»);\n      tagged «case_right:Right» .«bind_right:data»: $display(«case_read_right:data»);\n      default: $display(«case_default:data»);\n    endcase\n    if (value matches tagged «if_left:Left» .«bind_if:data» &&& «if_guard:data» < 0)\n      $display(«if_read:data»);\n    else $display(«if_else:data»);\n    $display(«after:data»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outer",
+        "newName": "fallback",
+        "edits": {
+          "outer": "fallback",
+          "case_default": "fallback",
+          "if_else": "fallback",
+          "after": "fallback"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "pattern-rename-constant-evaluation-binding",
+    "lrm": "12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int Left; int Right; } payload_t;\n  function automatic int read_guard();\n    payload_t value = tagged Left -2;\n    int «outside:data» = 3;\n    if (value matches tagged Left .«binding:data» &&& «guard:data» < 0)\n      return «inside:data»;\n    else return «fallback:data»;\n  endfunction\n  localparam int observed = read_guard();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "binding",
+        "newName": "captured",
+        "edits": {
+          "binding": "captured",
+          "guard": "captured",
+          "inside": "captured"
+        },
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "observed": "-2"
+        }
+      }
+    ],
+    "defects": [
+      "S023"
+    ],
+    "expectedTypes": {
+      "observed": "-2"
+    }
+  },
+  {
+    "id": "pattern-rename-constant-evaluation-outside",
+    "lrm": "12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int Left; int Right; } payload_t;\n  function automatic int read_guard();\n    payload_t value = tagged Left -2;\n    int «outside:data» = 3;\n    if (value matches tagged Left .«binding:data» &&& «guard:data» < 0)\n      return «inside:data»;\n    else return «fallback:data»;\n  endfunction\n  localparam int observed = read_guard();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outside",
+        "newName": "default_value",
+        "edits": {
+          "outside": "default_value",
+          "fallback": "default_value"
+        },
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "observed": "-2"
+        }
+      }
+    ],
+    "defects": [
+      "S023"
+    ],
+    "expectedTypes": {
+      "observed": "-2"
+    }
+  },
+  {
+    "id": "conditional-pattern-and-operator-assignment",
+    "lrm": "11.4.2; 11.4.11; 11.4.13; 12.6; A.8.3",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged packed { logic [7:0] number; void empty; } Value;\n  Value «data:item»;\n  localparam int «lo:FIRST» = 2, «hi:LAST» = 8;\n  int «outer:n» = 100;\n  int «r:r», member, previous, next_value;\n  initial begin\n    «r_set:r» = «use:item» matches tagged number .«decl:n» &&& «guard:n» != 0 ? «when_true:n» : «when_false:n»;\n    member = «r_inside:r» inside {[«l:FIRST»:«h:LAST»], 8'h1?};\n    previous = «post:r»++;\n    next_value = ++«pre:r»;\n    next_value = («op:r» += 1);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "when_true",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "when_false",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "l",
+        "definition": [
+          "lo"
+        ]
+      },
+      {
+        "at": "h",
+        "definition": [
+          "hi"
+        ]
+      },
+      {
+        "at": "post",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "pre",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "op",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "guard",
+          "when_true"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "when_false"
+        ]
+      },
+      {
+        "at": "guard",
+        "hover": [
+          "logic[7:0]",
+          "n"
+        ]
+      },
+      {
+        "at": "when_true",
+        "hover": [
+          "logic[7:0]",
+          "n"
+        ]
+      },
+      {
+        "at": "when_false",
+        "hover": [
+          "int",
+          "n"
+        ]
+      }
+    ],
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "conditional-pattern-and-operator-assignment-no-build",
+    "lrm": "11.4.2; 11.4.11; 11.4.13; 12.6; A.8.3",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged packed { logic [7:0] number; void empty; } Value;\n  Value «data:item»;\n  localparam int «lo:FIRST» = 2, «hi:LAST» = 8;\n  int «outer:n» = 100;\n  int «r:r», member, previous, next_value;\n  initial begin\n    «r_set:r» = «use:item» matches tagged number .«decl:n» &&& «guard:n» != 0 ? «when_true:n» : «when_false:n»;\n    member = «r_inside:r» inside {[«l:FIRST»:«h:LAST»], 8'h1?};\n    previous = «post:r»++;\n    next_value = ++«pre:r»;\n    next_value = («op:r» += 1);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "when_true",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "when_false",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "l",
+        "definition": [
+          "lo"
+        ]
+      },
+      {
+        "at": "h",
+        "definition": [
+          "hi"
+        ]
+      },
+      {
+        "at": "post",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "pre",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "op",
+        "definition": [
+          "r"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "guard",
+          "when_true"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "when_false"
+        ]
+      },
+      {
+        "at": "guard",
+        "hover": [
+          "logic[7:0]",
+          "n"
+        ]
+      },
+      {
+        "at": "when_true",
+        "hover": [
+          "logic[7:0]",
+          "n"
+        ]
+      },
+      {
+        "at": "when_false",
+        "hover": [
+          "int",
+          "n"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "conditional-pattern-and-operator-assignment-outer",
+    "lrm": "11.4.2; 11.4.11; 11.4.13; 12.6; A.8.3",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged packed { logic [7:0] number; void empty; } Value;\n  Value «data:item»;\n  localparam int «lo:FIRST» = 2, «hi:LAST» = 8;\n  int «outer:n» = 100;\n  int «r:r», member, previous, next_value;\n  initial begin\n    «r_set:r» = «use:item» matches tagged number .«decl:n» &&& «guard:n» != 0 ? «when_true:n» : «when_false:n»;\n    member = «r_inside:r» inside {[«l:FIRST»:«h:LAST»], 8'h1?};\n    previous = «post:r»++;\n    next_value = ++«pre:r»;\n    next_value = («op:r» += 1);\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "outer",
+        "newName": "fallback",
+        "edits": {
+          "outer": "fallback",
+          "when_false": "fallback"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "conditional-pattern-and-operator-assignment-decl",
+    "lrm": "11.4.2; 11.4.11; 11.4.13; 12.6; A.8.3",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged packed { logic [7:0] number; void empty; } Value;\n  Value «data:item»;\n  localparam int «lo:FIRST» = 2, «hi:LAST» = 8;\n  int «outer:n» = 100;\n  int «r:r», member, previous, next_value;\n  initial begin\n    «r_set:r» = «use:item» matches tagged number .«decl:n» &&& «guard:n» != 0 ? «when_true:n» : «when_false:n»;\n    member = «r_inside:r» inside {[«l:FIRST»:«h:LAST»], 8'h1?};\n    previous = «post:r»++;\n    next_value = ++«pre:r»;\n    next_value = («op:r» += 1);\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "matched",
+        "edits": {
+          "decl": "matched",
+          "guard": "matched",
+          "when_true": "matched"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "conditional-pattern-and-operator-assignment-r",
+    "lrm": "11.4.2; 11.4.11; 11.4.13; 12.6; A.8.3",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged packed { logic [7:0] number; void empty; } Value;\n  Value «data:item»;\n  localparam int «lo:FIRST» = 2, «hi:LAST» = 8;\n  int «outer:n» = 100;\n  int «r:r», member, previous, next_value;\n  initial begin\n    «r_set:r» = «use:item» matches tagged number .«decl:n» &&& «guard:n» != 0 ? «when_true:n» : «when_false:n»;\n    member = «r_inside:r» inside {[«l:FIRST»:«h:LAST»], 8'h1?};\n    previous = «post:r»++;\n    next_value = ++«pre:r»;\n    next_value = («op:r» += 1);\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "r",
+        "newName": "temporary",
+        "edits": {
+          "r": "temporary",
+          "r_set": "temporary",
+          "r_inside": "temporary",
+          "post": "temporary",
+          "pre": "temporary",
+          "op": "temporary"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S023"
+    ]
+  },
+  {
+    "id": "pattern-local-identities-left",
+    "lrm": "12.5; 12.6",
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { int «left:Left»; int «right:Right»; } payload_t;\n  payload_t «value:value»;\n  int «outer:data»;\n  initial begin\n    value = tagged «constructor:Left» 1;\n    case («select:value») matches\n      tagged «case_left:Left» .«bind_left:data» &&& («guard:data» > 0):\n        $display(«case_read_left:data»);\n      tagged «case_right:Right» .«bind_right:data»: $display(«case_read_right:data»);\n      default: $display(«case_default:data»);\n    endcase\n    if (value matches tagged «if_left:Left» .«bind_if:data» &&& «if_guard:data» < 0)\n      $display(«if_read:data»);\n    else $display(«if_else:data»);\n    $display(«after:data»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "left",
+        "newName": "BeginValue",
+        "edits": {
+          "left": "BeginValue",
+          "constructor": "BeginValue",
+          "case_left": "BeginValue",
+          "if_left": "BeginValue"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S024"
+    ]
+  },
+  {
+    "id": "decl-shapes-tagged-union-void-and-dynamic",
+    "lrm": "7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  typedef union tagged {\n    void «none:Missing»;\n    struct packed {logic [2:0] «nested:count»;} «some:Present»;\n    string «text:Message»;\n  } «Variant:Result»;\n  Result a = tagged «missing:Missing», b = tagged «present:Present» '{«key:count»: 2};\n  Result c = tagged «message:Message» \"ok\";\n  initial $display(b.«field:Present».«count:count»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "missing",
+        "definition": [
+          "none"
+        ]
+      },
+      {
+        "at": "present",
+        "definition": [
+          "some"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "nested"
+        ]
+      },
+      {
+        "at": "message",
+        "definition": [
+          "text"
+        ]
+      },
+      {
+        "at": "field",
+        "definition": [
+          "some"
+        ]
+      },
+      {
+        "at": "count",
+        "definition": [
+          "nested"
+        ]
+      }
+    ],
+    "defects": [
+      "S024",
+      "S032"
+    ]
+  },
+  {
+    "id": "decl-shapes-tagged-union-void-and-dynamic-none",
+    "lrm": "7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  typedef union tagged {\n    void «none:Missing»;\n    struct packed {logic [2:0] «nested:count»;} «some:Present»;\n    string «text:Message»;\n  } «Variant:Result»;\n  Result a = tagged «missing:Missing», b = tagged «present:Present» '{«key:count»: 2};\n  Result c = tagged «message:Message» \"ok\";\n  initial $display(b.«field:Present».«count:count»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "none",
+        "newName": "Empty",
+        "edits": {
+          "none": "Empty",
+          "missing": "Empty"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S024"
+    ]
+  },
+  {
+    "id": "decl-shapes-tagged-union-void-and-dynamic-some",
+    "lrm": "7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  typedef union tagged {\n    void «none:Missing»;\n    struct packed {logic [2:0] «nested:count»;} «some:Present»;\n    string «text:Message»;\n  } «Variant:Result»;\n  Result a = tagged «missing:Missing», b = tagged «present:Present» '{«key:count»: 2};\n  Result c = tagged «message:Message» \"ok\";\n  initial $display(b.«field:Present».«count:count»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "some",
+        "newName": "Found",
+        "edits": {
+          "some": "Found",
+          "present": "Found",
+          "field": "Found"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S024"
+    ]
+  },
+  {
+    "id": "decl-shapes-tagged-union-void-and-dynamic-nested",
+    "lrm": "7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  typedef union tagged {\n    void «none:Missing»;\n    struct packed {logic [2:0] «nested:count»;} «some:Present»;\n    string «text:Message»;\n  } «Variant:Result»;\n  Result a = tagged «missing:Missing», b = tagged «present:Present» '{«key:count»: 2};\n  Result c = tagged «message:Message» \"ok\";\n  initial $display(b.«field:Present».«count:count»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "nested",
+        "newName": "length",
+        "edits": {
+          "nested": "length",
+          "key": "length",
+          "count": "length"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S024"
+    ]
+  },
+  {
+    "id": "foreach-associative-index",
+    "lrm": "12.7.3; 7.8",
+    "files": {
+      "top.sv": "module top;\n  int «values:values»[string];\n  initial begin\n    foreach («arr:values»[«index:key»]) begin\n      automatic int «size:n» = «member:key».«length:len»();\n      values[«index_use:key»] = «size_use:n»;\n    end\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arr",
+        "definition": [
+          "values"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "index_use",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "size_use",
+        "definition": [
+          "size"
+        ]
+      },
+      {
+        "at": "member",
+        "hover": [
+          "string"
+        ]
+      },
+      {
+        "at": "length",
+        "hover": [
+          "len()"
+        ]
+      },
+      {
+        "at": "length",
+        "completion": {
+          "len": true,
+          "size": null
+        }
+      }
+    ],
+    "defects": [
+      "S025"
+    ]
+  },
+  {
+    "id": "foreach-associative-index-no-build",
+    "lrm": "12.7.3; 7.8",
+    "files": {
+      "top.sv": "module top;\n  int «values:values»[string];\n  initial begin\n    foreach («arr:values»[«index:key»]) begin\n      automatic int «size:n» = «member:key».«length:len»();\n      values[«index_use:key»] = «size_use:n»;\n    end\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "arr",
+        "definition": [
+          "values"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "index_use",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "size_use",
+        "definition": [
+          "size"
+        ]
+      },
+      {
+        "at": "member",
+        "hover": [
+          "string"
+        ]
+      },
+      {
+        "at": "length",
+        "hover": [
+          "len()"
+        ]
+      },
+      {
+        "at": "length",
+        "completion": {
+          "len": true,
+          "size": null
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S025"
+    ]
+  },
+  {
+    "id": "foreach-associative-index-completion-dot",
+    "lrm": "7.8; 12.7.3",
+    "files": {
+      "top.sv": "module top;\n  int values[string];\n  initial foreach (values[key]) begin\n    $display(key.«dot: »);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "len": true,
+          "size": null
+        }
+      }
+    ],
+    "defects": [
+      "S025"
+    ]
+  },
+  {
+    "id": "foreach-associative-index-completion-dot-no-build",
+    "lrm": "7.8; 12.7.3",
+    "files": {
+      "top.sv": "module top;\n  int values[string];\n  initial foreach (values[key]) begin\n    $display(key.«dot: »);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "dot",
+        "completion": {
+          "len": true,
+          "size": null
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S025"
+    ]
+  },
+  {
+    "id": "string-receiver-completion-control",
+    "lrm": "7.8; 12.7.3",
+    "files": {
+      "top.sv": "module top;\n  string «word:word»;\n  initial $display(«receiver:word».«length:len»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "receiver",
+        "definition": [
+          "word"
+        ]
+      },
+      {
+        "at": "length",
+        "completion": {
+          "len": true,
+          "size": null
+        }
+      }
+    ],
+    "defects": [
+      "S025"
+    ]
+  },
+  {
+    "id": "string-receiver-completion-control-no-build",
+    "lrm": "7.8; 12.7.3",
+    "files": {
+      "top.sv": "module top;\n  string «word:word»;\n  initial $display(«receiver:word».«length:len»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "receiver",
+        "definition": [
+          "word"
+        ]
+      },
+      {
+        "at": "length",
+        "completion": {
+          "len": true,
+          "size": null
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S025"
+    ]
+  },
+  {
+    "id": "assignment-pattern-replication-net-and-variable",
+    "lrm": "10.9; A.6.7.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { logic [7:0] first, last; } «type:Pair»;\n  localparam int «n:COPIES» = 2;\n  localparam logic [7:0] «b:BYTE_VAL» = 8'h39;\n  localparam Pair «pair:VALUE» = '{«nref:COPIES»{«bref:BYTE_VAL»}};\n  wire [7:0] «n_first:net_first», «n_last:net_last»;\n  logic [7:0] «v_first:var_first», «v_last:var_last»;\n  assign '{«net_a:net_first», «net_b:net_last»} = «nvalue:VALUE»;\n  initial «pt:Pair»'{«var_a:var_first», «var_b:var_last»} = «vvalue:VALUE»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "nref",
+        "definition": [
+          "n"
+        ]
+      },
+      {
+        "at": "bref",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "net_a",
+        "definition": [
+          "n_first"
+        ]
+      },
+      {
+        "at": "net_b",
+        "definition": [
+          "n_last"
+        ]
+      },
+      {
+        "at": "nvalue",
+        "definition": [
+          "pair"
+        ]
+      },
+      {
+        "at": "pt",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "var_a",
+        "definition": [
+          "v_first"
+        ]
+      },
+      {
+        "at": "var_b",
+        "definition": [
+          "v_last"
+        ]
+      },
+      {
+        "at": "vvalue",
+        "definition": [
+          "pair"
+        ]
+      }
+    ],
+    "defects": [
+      "S028"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "assignment-pattern-replication-net-and-variable-no-build",
+    "lrm": "10.9; A.6.7.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { logic [7:0] first, last; } «type:Pair»;\n  localparam int «n:COPIES» = 2;\n  localparam logic [7:0] «b:BYTE_VAL» = 8'h39;\n  localparam Pair «pair:VALUE» = '{«nref:COPIES»{«bref:BYTE_VAL»}};\n  wire [7:0] «n_first:net_first», «n_last:net_last»;\n  logic [7:0] «v_first:var_first», «v_last:var_last»;\n  assign '{«net_a:net_first», «net_b:net_last»} = «nvalue:VALUE»;\n  initial «pt:Pair»'{«var_a:var_first», «var_b:var_last»} = «vvalue:VALUE»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "nref",
+        "definition": [
+          "n"
+        ]
+      },
+      {
+        "at": "bref",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "net_a",
+        "definition": [
+          "n_first"
+        ]
+      },
+      {
+        "at": "net_b",
+        "definition": [
+          "n_last"
+        ]
+      },
+      {
+        "at": "nvalue",
+        "definition": [
+          "pair"
+        ]
+      },
+      {
+        "at": "pt",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "var_a",
+        "definition": [
+          "v_first"
+        ]
+      },
+      {
+        "at": "var_b",
+        "definition": [
+          "v_last"
+        ]
+      },
+      {
+        "at": "vvalue",
+        "definition": [
+          "pair"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S028"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "assignment-pattern-lvalue-width-mismatch",
+    "lrm": "10.9; A.6.7.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { logic [7:0] first, last; } «type:Pair»;\n  localparam int «n:COPIES» = 2;\n  localparam logic [7:0] «b:BYTE_VAL» = 8'h39;\n  localparam Pair «pair:VALUE» = '{«nref:COPIES»{«bref:BYTE_VAL»}};\n  wire [7:0] «n_first:net_first», «n_last:net_last»;\n  logic [6:0] «v_first:var_first», «v_last:var_last»;\n  assign '{«net_a:net_first», «net_b:net_last»} = «nvalue:VALUE»;\n  initial «pt:Pair»'{«var_a:var_first», «var_b:var_last»} = «vvalue:VALUE»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S028"
+    ],
+    "errors": {
+      "top.sv": [
+        "assignment pattern member width 7 does not match the corresponding source width 8",
+        "assignment pattern member width 7 does not match the corresponding source width 8"
+      ]
+    },
+    "diagnosticAnchors": {
+      "var_a": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      },
+      "var_b": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      }
+    },
+    "cliErrors": [
+      "AssignmentPatternLValueMemberWidth",
+      "AssignmentPatternLValueMemberWidth"
+    ]
+  },
+  {
+    "id": "assignment-pattern-width-per-member-with-equal-total",
+    "lrm": "10.9; A.6.7.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { logic [7:0] first, last; } «type:Pair»;\n  localparam int «n:COPIES» = 2;\n  localparam logic [7:0] «b:BYTE_VAL» = 8'h39;\n  localparam Pair «pair:VALUE» = '{«nref:COPIES»{«bref:BYTE_VAL»}};\n  wire [7:0] «n_first:net_first», «n_last:net_last»;\n  logic [6:0] «v_first:var_first»; logic [8:0] «v_last:var_last»;\n  assign '{«net_a:net_first», «net_b:net_last»} = «nvalue:VALUE»;\n  initial «pt:Pair»'{«var_a:var_first», «var_b:var_last»} = «vvalue:VALUE»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S028"
+    ],
+    "errors": {
+      "top.sv": [
+        "assignment pattern member width 7 does not match the corresponding source width 8",
+        "assignment pattern member width 9 does not match the corresponding source width 8"
+      ]
+    },
+    "diagnosticAnchors": {
+      "var_a": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      },
+      "var_b": {
+        "message": "assignment pattern member width 9 does not match the corresponding source width 8",
+        "severity": 1
+      }
+    },
+    "cliErrors": [
+      "AssignmentPatternLValueMemberWidth",
+      "AssignmentPatternLValueMemberWidth"
+    ]
+  },
+  {
+    "id": "untyped-assignment-pattern-lvalue-width-mismatch",
+    "lrm": "10.9; A.6.7.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { logic [7:0] first, last; } «type:Pair»;\n  localparam int «n:COPIES» = 2;\n  localparam logic [7:0] «b:BYTE_VAL» = 8'h39;\n  localparam Pair «pair:VALUE» = '{«nref:COPIES»{«bref:BYTE_VAL»}};\n  wire [7:0] «n_first:net_first», «n_last:net_last»;\n  logic [6:0] «v_first:var_first», «v_last:var_last»;\n  assign '{«net_a:net_first», «net_b:net_last»} = «nvalue:VALUE»;\n  initial '{«var_a:var_first», «var_b:var_last»} = «vvalue:VALUE»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S028"
+    ],
+    "errors": {
+      "top.sv": [
+        "assignment pattern member width 7 does not match the corresponding source width 8",
+        "assignment pattern member width 7 does not match the corresponding source width 8"
+      ]
+    },
+    "diagnosticAnchors": {
+      "var_a": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      },
+      "var_b": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      }
+    },
+    "cliErrors": [
+      "AssignmentPatternLValueMemberWidth",
+      "AssignmentPatternLValueMemberWidth"
+    ]
+  },
+  {
+    "id": "net-assignment-pattern-lvalue-width-mismatch",
+    "lrm": "10.9; A.6.7.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { logic [7:0] first, last; } «type:Pair»;\n  localparam int «n:COPIES» = 2;\n  localparam logic [7:0] «b:BYTE_VAL» = 8'h39;\n  localparam Pair «pair:VALUE» = '{«nref:COPIES»{«bref:BYTE_VAL»}};\n  wire [6:0] «n_first:net_first», «n_last:net_last»;\n  logic [7:0] «v_first:var_first», «v_last:var_last»;\n  assign '{«net_a:net_first», «net_b:net_last»} = «nvalue:VALUE»;\n  initial «pt:Pair»'{«var_a:var_first», «var_b:var_last»} = «vvalue:VALUE»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S028"
+    ],
+    "errors": {
+      "top.sv": [
+        "assignment pattern member width 7 does not match the corresponding source width 8",
+        "assignment pattern member width 7 does not match the corresponding source width 8"
+      ]
+    },
+    "diagnosticAnchors": {
+      "net_a": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      },
+      "net_b": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      }
+    },
+    "cliErrors": [
+      "AssignmentPatternLValueMemberWidth",
+      "AssignmentPatternLValueMemberWidth"
+    ]
+  },
+  {
+    "id": "pattern-type-key-and-explicit-type",
+    "lrm": "10.9.2; 6.23",
+    "files": {
+      "top.sv": "package p;\n  typedef byte «byte_t:data_t»;\n  typedef struct packed {\n    «field_type:data_t» «a:payload»;\n    bit «b:flag»;\n  } «type:word_t»;\nendpackage\nmodule top;\n  localparam p::word_t TypeKey = '{p::«type_key:data_t»: 8'hAF, «key:flag»: 1};\n  p::word_t «shape:shape»;\n  localparam p::word_t TypeAsExpr = type(«type_expr:shape»)'{8'hA0, 1'b0};\n  p::word_t value;\n  initial value = p::«casting:word_t»'{«cast_key:payload»: 7, flag: 1};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "byte_t"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "type_expr",
+        "definition": [
+          "shape"
+        ]
+      },
+      {
+        "at": "casting",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "cast_key",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "byte_t",
+        "references": [
+          "field_type",
+          "type_key"
+        ]
+      }
+    ],
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-type-key-and-explicit-type-no-build",
+    "lrm": "10.9.2; 6.23",
+    "files": {
+      "top.sv": "package p;\n  typedef byte «byte_t:data_t»;\n  typedef struct packed {\n    «field_type:data_t» «a:payload»;\n    bit «b:flag»;\n  } «type:word_t»;\nendpackage\nmodule top;\n  localparam p::word_t TypeKey = '{p::«type_key:data_t»: 8'hAF, «key:flag»: 1};\n  p::word_t «shape:shape»;\n  localparam p::word_t TypeAsExpr = type(«type_expr:shape»)'{8'hA0, 1'b0};\n  p::word_t value;\n  initial value = p::«casting:word_t»'{«cast_key:payload»: 7, flag: 1};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "byte_t"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "type_expr",
+        "definition": [
+          "shape"
+        ]
+      },
+      {
+        "at": "casting",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "cast_key",
+        "definition": [
+          "a"
+        ]
+      },
+      {
+        "at": "byte_t",
+        "references": [
+          "field_type",
+          "type_key"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-class-qualified-type-key",
+    "lrm": "10.9.2",
+    "files": {
+      "top.sv": "class Holder;\n  typedef int «type:item_t»;\nendclass\nmodule top;\n  typedef struct packed { Holder::item_t data; bit flag; } value_t;\n  value_t value = '{Holder::«type_key:item_t»: 8, flag: 0};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "type"
+        ]
+      }
+    ],
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-class-qualified-type-key-no-build",
+    "lrm": "10.9.2",
+    "files": {
+      "top.sv": "class Holder;\n  typedef int «type:item_t»;\nendclass\nmodule top;\n  typedef struct packed { Holder::item_t data; bit flag; } value_t;\n  value_t value = '{Holder::«type_key:item_t»: 8, flag: 0};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "type"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-unqualified-type-key",
+    "lrm": "10.9.2; 6.23",
+    "files": {
+      "top.sv": "package p;\n  typedef byte «byte_t:data_t»;\n  typedef struct packed {\n    «field_type:data_t» «a:payload»;\n    bit «b:flag»;\n  } «type:word_t»;\nendpackage\nmodule top;\n  import p::«import_type:data_t»;\n  localparam p::word_t TypeKey = '{«type_key:data_t»: 8'hAF, «key:flag»: 1};\n  p::word_t «shape:shape»;\n  localparam p::word_t TypeAsExpr = type(«type_expr:shape»)'{8'hA0, 1'b0};\n  p::word_t value;\n  initial value = p::«casting:word_t»'{«cast_key:payload»: 7, flag: 1};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "byte_t"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "type_expr",
+        "definition": [
+          "shape"
+        ]
+      },
+      {
+        "at": "casting",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "cast_key",
+        "definition": [
+          "a"
+        ]
+      }
+    ],
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-unqualified-type-key-no-build",
+    "lrm": "10.9.2; 6.23",
+    "files": {
+      "top.sv": "package p;\n  typedef byte «byte_t:data_t»;\n  typedef struct packed {\n    «field_type:data_t» «a:payload»;\n    bit «b:flag»;\n  } «type:word_t»;\nendpackage\nmodule top;\n  import p::«import_type:data_t»;\n  localparam p::word_t TypeKey = '{«type_key:data_t»: 8'hAF, «key:flag»: 1};\n  p::word_t «shape:shape»;\n  localparam p::word_t TypeAsExpr = type(«type_expr:shape»)'{8'hA0, 1'b0};\n  p::word_t value;\n  initial value = p::«casting:word_t»'{«cast_key:payload»: 7, flag: 1};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "byte_t"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "b"
+        ]
+      },
+      {
+        "at": "type_expr",
+        "definition": [
+          "shape"
+        ]
+      },
+      {
+        "at": "casting",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "cast_key",
+        "definition": [
+          "a"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-array-qualified-type-key",
+    "lrm": "10.9.1",
+    "files": {
+      "top.sv": "package p; typedef byte «type:item_t»; endpackage\nmodule top;\n  p::item_t values[2] = '{p::«type_key:item_t»: 8'h9};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "type"
+        ]
+      }
+    ],
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-array-qualified-type-key-no-build",
+    "lrm": "10.9.1",
+    "files": {
+      "top.sv": "package p; typedef byte «type:item_t»; endpackage\nmodule top;\n  p::item_t values[2] = '{p::«type_key:item_t»: 8'h9};\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "type"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "pattern-qualified-type-key-shadowing-member",
+    "lrm": "10.9.2",
+    "files": {
+      "top.sv": "package p;\n typedef byte «alias:data_t»;\n typedef struct packed { data_t payload; bit «field:data_t»; } word_t;\nendpackage\nmodule top;\n import p::data_t;\n localparam p::word_t by_type = '{p::«type_key:data_t»:8'hAF, «member_key:data_t»:1};\n localparam p::word_t by_field = '{payload:8'hAF, data_t:1};\n localparam int value_matches = int'(by_type == by_field && by_type.data_t && by_type.payload == 8'hAF);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_key",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "member_key",
+        "definition": [
+          "field"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "expectedTypes": {
+      "value_matches": "1"
+    },
+    "defects": [
+      "S029"
+    ]
+  },
+  {
+    "id": "pattern-qualified-type-reference-key",
+    "lrm": "10.9.2",
+    "files": {
+      "top.sv": "package p;\n  typedef byte «byte_t:data_t»;\n  typedef struct packed {\n    «field_type:data_t» «a:payload»;\n    bit «b:flag»;\n  } «type:word_t»;\nendpackage\nmodule top;\n  localparam p::word_t TypeKey = '{p::«type_key:data_t»: 8'hAF, «key:flag»: 1};\n  p::word_t «shape:shape»;\n  localparam p::word_t TypeAsExpr = '{type(p::data_t):8'hA0, default:0};\n  p::word_t value;\n  initial value = p::«casting:word_t»'{«cast_key:payload»: 7, flag: 1};\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S029"
+    ],
+    "errors": {
+      "top.sv": [
+        "assignment pattern"
+      ]
+    }
+  },
+  {
+    "id": "decl-shapes-anonymous-struct-nominal-identity",
+    "lrm": "6.22.2; 7.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  struct { int «first:count»; byte size; } «x:left», «y:right»;\n  struct { int «second:count»; byte size; } «z:other»;\n  localparam bit «same:SAME» = type(left) == type(right);\n  localparam bit «different:DIFF» = type(left) == type(other);\n  initial begin\n    left = right;\n    «u1:left».«a:count» = «u2:right».«b:count»;\n    «u3:other».«c:count» = right.«another:count»;\n    $display(«use_same:SAME», «use_diff:DIFF»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "u1",
+        "definition": [
+          "x"
+        ]
+      },
+      {
+        "at": "u2",
+        "definition": [
+          "y"
+        ]
+      },
+      {
+        "at": "u3",
+        "definition": [
+          "z"
+        ]
+      },
+      {
+        "at": "a",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "b",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "c",
+        "definition": [
+          "second"
+        ]
+      },
+      {
+        "at": "another",
+        "definition": [
+          "first"
+        ]
+      },
+      {
+        "at": "use_same",
+        "definition": [
+          "same"
+        ]
+      },
+      {
+        "at": "use_diff",
+        "definition": [
+          "different"
+        ]
+      },
+      {
+        "at": "use_same",
+        "hover": [
+          "Value: `1`"
+        ]
+      },
+      {
+        "at": "use_diff",
+        "hover": [
+          "Value: `0`"
+        ]
+      }
+    ],
+    "defects": [
+      "S030"
+    ]
+  },
+  {
+    "id": "decl-shapes-anonymous-struct-nominal-identity-first",
+    "lrm": "6.22.2; 7.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  struct { int «first:count»; byte size; } «x:left», «y:right»;\n  struct { int «second:count»; byte size; } «z:other»;\n  localparam bit «same:SAME» = type(left) == type(right);\n  localparam bit «different:DIFF» = type(left) == type(other);\n  initial begin\n    left = right;\n    «u1:left».«a:count» = «u2:right».«b:count»;\n    «u3:other».«c:count» = right.«another:count»;\n    $display(«use_same:SAME», «use_diff:DIFF»);\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "first",
+        "newName": "seen_count",
+        "edits": {
+          "first": "seen_count",
+          "a": "seen_count",
+          "b": "seen_count",
+          "another": "seen_count"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S030"
+    ]
+  },
+  {
+    "id": "decl-shapes-anonymous-struct-nominal-identity-a",
+    "lrm": "6.22.2; 7.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  struct { int «first:count»; byte size; } «x:left», «y:right»;\n  struct { int «second:count»; byte size; } «z:other»;\n  localparam bit «same:SAME» = type(left) == type(right);\n  localparam bit «different:DIFF» = type(left) == type(other);\n  initial begin\n    left = right;\n    «u1:left».«a:count» = «u2:right».«b:count»;\n    «u3:other».«c:count» = right.«another:count»;\n    $display(«use_same:SAME», «use_diff:DIFF»);\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "a",
+        "newName": "seen_count",
+        "edits": {
+          "first": "seen_count",
+          "a": "seen_count",
+          "b": "seen_count",
+          "another": "seen_count"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S030"
+    ]
+  },
+  {
+    "id": "decl-shapes-unpacked-struct-random-members-next",
+    "lrm": "7.2; 18.4; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  class Packet;\n    rand struct {\n      (* note = \"random subtype\" *) rand int «next:next_value»;\n      randc bit [1:0] «state:state»;\n    } «inner:values»;\n    constraint c { «ref:values».«read:next_value» inside {[1:4]}; }\n    function int collect();\n      return «ref2:values».«read2:next_value» + «ref3:values».«read3:state»;\n    endfunction\n  endclass\n  Packet h = new;\n  initial $display(h.«object_values:values».«outside:next_value»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "next",
+        "newName": "next_number",
+        "edits": {
+          "next": "next_number",
+          "read": "next_number",
+          "read2": "next_number",
+          "outside": "next_number"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S030"
+    ]
+  },
+  {
+    "id": "decl-shapes-unpacked-struct-random-members-outside",
+    "lrm": "7.2; 18.4; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  class Packet;\n    rand struct {\n      (* note = \"random subtype\" *) rand int «next:next_value»;\n      randc bit [1:0] «state:state»;\n    } «inner:values»;\n    constraint c { «ref:values».«read:next_value» inside {[1:4]}; }\n    function int collect();\n      return «ref2:values».«read2:next_value» + «ref3:values».«read3:state»;\n    endfunction\n  endclass\n  Packet h = new;\n  initial $display(h.«object_values:values».«outside:next_value»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "outside",
+        "newName": "next_number",
+        "edits": {
+          "next": "next_number",
+          "read": "next_number",
+          "read2": "next_number",
+          "outside": "next_number"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S030"
+    ]
+  },
+  {
+    "id": "decl-shapes-unpacked-union-container-member-default",
+    "lrm": "7.2.1–7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  typedef struct { union {int a; int b;} part; int field = «init:1»; } Packet;\n  function automatic int member_default();\n    Packet state;\n    return state.field;\n  endfunction\n  localparam int ACTUAL = member_default();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S031"
+    ],
+    "errors": {
+      "top.sv": [
+        "an unpacked structure containing a union cannot have default member values"
+      ]
+    },
+    "diagnosticAnchors": {
+      "init": "an unpacked structure containing a union cannot have default member values"
+    },
+    "cliErrors": [
+      "StructUnionMemberDefault"
+    ]
+  },
+  {
+    "id": "decl-shapes-packed-member-default",
+    "lrm": "7.2.1–7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "module top; typedef struct packed {logic field1 = 1; logic field2;} Packet; Packet message; endmodule"
+    },
+    "queries": [],
+    "defects": [
+      "S031"
+    ],
+    "errors": {
+      "top.sv": [
+        "initializer"
+      ]
+    }
+  },
+  {
+    "id": "decl-shapes-struct-default-members-and-attribute",
+    "lrm": "7.2.2",
+    "files": {
+      "top.sv": "\npackage p;\n  localparam int «DEFAULT:DEFAULT» = 17;\n  typedef struct {\n    (* member_note = \"first\" *) int «address:addr» = «value:DEFAULT»;\n    byte «bytes:data»[3] = '{3{1}};\n  } «Packet:Packet»;\nendpackage\nmodule top;\n  p::«A:Packet» «p1:inferred_value»;\n  p::«B:Packet» «p2:explicit_value» = '{«key:addr»:7, data:'{2,3,4}};\n  initial $display(«a:inferred_value».«read:addr», «b:explicit_value».«read_b:data»[0]);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "value",
+        "definition": [
+          "DEFAULT"
+        ]
+      },
+      {
+        "at": "A",
+        "definition": [
+          "Packet"
+        ]
+      },
+      {
+        "at": "B",
+        "definition": [
+          "Packet"
+        ]
+      },
+      {
+        "at": "key",
+        "definition": [
+          "address"
+        ]
+      },
+      {
+        "at": "a",
+        "definition": [
+          "p1"
+        ]
+      },
+      {
+        "at": "b",
+        "definition": [
+          "p2"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "address"
+        ]
+      },
+      {
+        "at": "read_b",
+        "definition": [
+          "bytes"
+        ]
+      }
+    ],
+    "defects": [
+      "S031"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "decl-shapes-nonconstant-unpacked-member-default",
+    "lrm": "7.2.1–7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "\npackage p;\n  int «DEFAULT:DEFAULT» = 17;\n  typedef struct {\n    (* member_note = \"first\" *) int «address:addr» = «value:DEFAULT»;\n    byte «bytes:data»[3] = '{3{1}};\n  } «Packet:Packet»;\nendpackage\nmodule top;\n  p::«A:Packet» «p1:inferred_value»;\n  p::«B:Packet» «p2:explicit_value» = '{«key:addr»:7, data:'{2,3,4}};\n  initial $display(«a:inferred_value».«read:addr», «b:explicit_value».«read_b:data»[0]);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S031"
+    ],
+    "errors": {
+      "top.sv": [
+        "constant"
+      ]
+    }
+  },
+  {
+    "id": "decl-shapes-dynamic-untagged-union-member",
+    "lrm": "7.2.1–7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "module top; union {string absent; int present;} thing; endmodule"
+    },
+    "queries": [],
+    "defects": [
+      "S032"
+    ],
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    }
+  },
+  {
+    "id": "untagged-union-rejects-string-contained-in-aggregate",
+    "lrm": "6.16; 7.3",
+    "standard": "1800-2017",
+    "files": {
+      "top.sv": "module top;\n  typedef string text_t;\n  typedef struct { text_t words[2]; } payload_t;\n  union { payload_t source; int spare; } value;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": ["S032"],
+    "errors": {"top.sv": ["untagged unions cannot have members of type 'payload_t'"]}
+  },
+  {
+    "id": "tagged-union-accepts-string-contained-in-aggregate",
+    "lrm": "6.16; 7.3.2",
+    "files": {
+      "top.sv": "module top;\n  typedef string text_t;\n  typedef struct { text_t words[2]; } payload_t;\n  union tagged { payload_t source; int spare; } value;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": ["S032"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "decl-shapes-dynamic-array-untagged-union-member",
+    "lrm": "7.2.1–7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "module top; union {int absent[]; int present;} thing; endmodule"
+    },
+    "queries": [],
+    "defects": [
+      "S032"
+    ],
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type"
+      ]
+    }
+  },
+  {
+    "id": "decl-shapes-chandle-untagged-union-member",
+    "lrm": "7.2.1–7.3.2; A.10 note 20",
+    "files": {
+      "top.sv": "module top; union {chandle absent; int present;} thing; endmodule"
+    },
+    "queries": [],
+    "defects": [
+      "S032"
+    ],
+    "errors": {
+      "top.sv": [
+        "untagged unions cannot have members of type 'chandle'"
+      ]
+    }
+  },
+  {
+    "id": "array-subroutine-ref-fixed-to-dynamic",
+    "lrm": "7.7; 13.5.2",
+    "files": {
+      "top.sv": "module top;\n  int «items:vector»[2] = '{5, 6};\n  function automatic int «fn:total»(const ref int «formal:values»[]);\n    return «formal_use:values»[0] + values[1];\n  endfunction\n  initial $display(«call:total»(.«named:values»(«actual:vector»)));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S018"
+    ],
+    "errors": {
+      "top.sv": [
+        "connects to 'ref' port of inequivalent type"
+      ]
+    }
+  },
+  {
+    "id": "decl-shapes-tagged-union-void-operand-invalid",
+    "lrm": "7.3.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  typedef union tagged {\n    void «none:Missing»;\n    struct packed {logic [2:0] «nested:count»;} «some:Present»;\n    string «text:Message»;\n  } «Variant:Result»;\n  Result a = tagged «missing:Missing» 1, b = tagged «present:Present» '{«key:count»: 2};\n  Result c = tagged «message:Message» \"ok\";\n  initial $display(b.«field:Present».«count:count»);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S024"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot be assigned to type 'void'"
+      ]
+    }
+  },
+  {
+    "id": "decl-shapes-tagged-union-without-required-operand",
+    "lrm": "7.3.2",
+    "files": {
+      "top.sv": "\nmodule top;\n  typedef union tagged {\n    void «none:Missing»;\n    struct packed {logic [2:0] «nested:count»;} «some:Present»;\n    string «text:Message»;\n  } «Variant:Result»;\n  Result a = tagged «missing:Missing», b = tagged «present:Present» '{«key:count»: 2};\n  Result c = tagged «message:Message»;\n  initial $display(b.«field:Present».«count:count»);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S024"
+    ],
+    "errors": {
+      "top.sv": [
+        "missing initializer expression for non-void tagged union member"
+      ]
+    }
+  },
+  {
+    "id": "assignment-pattern-net-lvalue-keyed-rejected",
+    "lrm": "10.9; A.6.7.1",
+    "files": {
+      "top.sv": "module top;\n  typedef struct packed { logic [7:0] first, last; } «type:Pair»;\n  localparam int «n:COPIES» = 2;\n  localparam logic [7:0] «b:BYTE_VAL» = 8'h39;\n  localparam Pair «pair:VALUE» = '{«nref:COPIES»{«bref:BYTE_VAL»}};\n  wire [7:0] «n_first:net_first», «n_last:net_last»;\n  logic [7:0] «v_first:var_first», «v_last:var_last»;\n  assign '{first:net_first, last:net_last} = «nvalue:VALUE»;\n  initial «pt:Pair»'{«var_a:var_first», «var_b:var_last»} = «vvalue:VALUE»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S028"
+    ],
+    "errors": {
+      "top.sv": [
+        "expression is not assignable"
+      ]
+    }
+  },
+  {
+    "id": "assignment-pattern-fixed-array-equal",
+    "lrm": "10.9,10.9.1",
+    "defects": [
+      "S028"
+    ],
+    "files": {
+      "top.sv": "module top;\n  typedef logic [7:0] Values[2];\n  Values data = '{1,2};\n  logic [7:0] a,b;\n  initial '{a, b} = data;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "queries": []
+  },
+  {
+    "id": "assignment-pattern-fixed-array-unequal",
+    "lrm": "10.9,10.9.1",
+    "defects": [
+      "S028"
+    ],
+    "files": {
+      "top.sv": "module top;\n  typedef logic [7:0] Values[2];\n  Values data = '{1,2};\n  logic [6:0] a; logic [7:0] b;\n  initial '{«member:a», b} = data;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "assignment pattern member width 7 does not match the corresponding source width 8"
+      ]
+    },
+    "cliErrors": [
+      "AssignmentPatternLValueMemberWidth"
+    ],
+    "queries": [],
+    "diagnosticAnchors": {
+      "member": {
+        "message": "assignment pattern member width 7 does not match the corresponding source width 8",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "assignment-pattern-non-bitstream-member",
+    "lrm": "6.24.3,10.9",
+    "defects": [
+      "S028"
+    ],
+    "files": {
+      "top.sv": "module top;\n  typedef struct { real first; int second; } Pair;\n  Pair source;\n  real a;\n  int b;\n  initial '{«member:a», b} = source;\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": [
+        "assignment pattern member must have a bit-stream type"
+      ]
+    },
+    "diagnosticAnchors": {
+      "member": {
+        "message": "assignment pattern member must have a bit-stream type",
+        "severity": 1
+      }
+    },
+    "cliErrors": [
+      "AssignmentPatternLValueMemberType"
+    ],
+    "queries": []
+  },
+  {
+    "id": "struct-default-before-nested-union",
+    "defects": [
+      "S031"
+    ],
+    "lrm": "7.2.2",
+    "files": {
+      "top.sv": "module top;\n  typedef union { int index; bit [31:0] bits; } Payload;\n  typedef struct { Payload words[2]; } Box;\n  typedef struct { byte tag = «init:1»; Box box; } Packet;\n  Packet packet;\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "an unpacked structure containing a union cannot have default member values"
+      ]
+    },
+    "diagnosticAnchors": {
+      "init": "an unpacked structure containing a union cannot have default member values"
+    },
+    "cliErrors": [
+      "StructUnionMemberDefault"
+    ]
+  },
+  {
+    "id": "struct-with-union-variable-initializer-control",
+    "defects": [
+      "S031"
+    ],
+    "lrm": "7.2.2",
+    "files": {
+      "top.sv": "module top;\n  typedef union { int index; bit [31:0] raw; } Payload;\n  typedef struct { byte tag; Payload body; } Packet;\n  Payload data;\n  Packet item = '{1, data};\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "anonymous-aggregate-nested-field-through-array",
+    "defects": [
+      "S030"
+    ],
+    "lrm": "6.22.2; 7.2",
+    "files": {
+      "top.sv": "module top;\n  struct { struct { int «field:item»; } members[2]; } left, right;\n  struct { struct { int «unrelated:item»; } members[2]; } other;\n  initial begin\n    left.members[0].«lhs:item» = right.members[1].«rhs:item»;\n    other.members[0].«other:item» = 3;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "lhs",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "unrelated"
+        ]
+      },
+      {
+        "at": "field",
+        "references": [
+          "lhs",
+          "rhs"
+        ]
+      },
+      {
+        "at": "field",
+        "newName": "new_item",
+        "edits": [
+          "field",
+          "lhs",
+          "rhs"
+        ],
+        "compileRename": true
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "nested-tagged-pattern-bound-members",
+    "lrm": "7.3.2; 12.6",
+    "defects": [
+      "S023",
+      "S024"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { struct packed { int «payload_field:bits»; } «leaf:Value»; void Empty; } inner_t;\n  typedef union tagged { inner_t «outer:Nested»; int «outer_value:Value»; } outer_t;\n  outer_t payload;\n  function automatic int observe(outer_t value);\n    int «outside:captured»=33;\n    if (value matches tagged «p_outer:Nested» tagged «p_inner:Value» '{«pattern_key:bits»:.«bind:captured»} &&&\n        «guard:captured» > 0)\n      return «inside:captured»;\n    return «fallback:captured»;\n  endfunction\n  localparam int result = observe(tagged «ctor_outer:Nested» tagged «ctor_inner:Value» '{«assignment_key:bits»:7});\n  initial payload = tagged «ctor_sibling:Value» 9;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p_outer",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "p_inner",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "ctor_outer",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "ctor_inner",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "ctor_sibling",
+        "definition": [
+          "outer_value"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "bind"
+        ]
+      },
+      {
+        "at": "inside",
+        "definition": [
+          "bind"
+        ]
+      },
+      {
+        "at": "fallback",
+        "definition": [
+          "outside"
+        ]
+      },
+      {
+        "at": "leaf",
+        "references": [
+          "p_inner",
+          "ctor_inner"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "p_outer",
+          "ctor_outer"
+        ]
+      },
+      {
+        "at": "outer_value",
+        "references": [
+          "ctor_sibling"
+        ]
+      },
+      {
+        "at": "p_inner",
+        "newName": "Present",
+        "edits": [
+          "leaf",
+          "p_inner",
+          "ctor_inner"
+        ],
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "result": "32'd7"
+        }
+      },
+      {
+        "at": "bind",
+        "newName": "found",
+        "edits": [
+          "bind",
+          "guard",
+          "inside"
+        ],
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "result": "32'd7"
+        }
+      },
+      {
+        "at": "pattern_key",
+        "definition": [
+          "payload_field"
+        ]
+      },
+      {
+        "at": "assignment_key",
+        "definition": [
+          "payload_field"
+        ]
+      },
+      {
+        "at": "payload_field",
+        "references": [
+          "pattern_key",
+          "assignment_key"
+        ]
+      },
+      {
+        "at": "pattern_key",
+        "newName": "word",
+        "edits": [
+          "payload_field",
+          "pattern_key",
+          "assignment_key"
+        ],
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "result": "32'd7"
+        }
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "expectedTypes": {
+      "result": "32'd7"
+    }
+  },
+  {
+    "id": "nested-tagged-pattern-bound-members-no-build",
+    "lrm": "7.3.2; 12.6",
+    "defects": [
+      "S023",
+      "S024"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "module top;\n  typedef union tagged { struct packed { int «payload_field:bits»; } «leaf:Value»; void Empty; } inner_t;\n  typedef union tagged { inner_t «outer:Nested»; int «outer_value:Value»; } outer_t;\n  outer_t payload;\n  function automatic int observe(outer_t value);\n    int «outside:captured»=33;\n    if (value matches tagged «p_outer:Nested» tagged «p_inner:Value» '{«pattern_key:bits»:.«bind:captured»} &&&\n        «guard:captured» > 0)\n      return «inside:captured»;\n    return «fallback:captured»;\n  endfunction\n  localparam int result = observe(tagged «ctor_outer:Nested» tagged «ctor_inner:Value» '{«assignment_key:bits»:7});\n  initial payload = tagged «ctor_sibling:Value» 9;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "p_outer",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "p_inner",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "ctor_outer",
+        "definition": [
+          "outer"
+        ]
+      },
+      {
+        "at": "ctor_inner",
+        "definition": [
+          "leaf"
+        ]
+      },
+      {
+        "at": "ctor_sibling",
+        "definition": [
+          "outer_value"
+        ]
+      },
+      {
+        "at": "guard",
+        "definition": [
+          "bind"
+        ]
+      },
+      {
+        "at": "inside",
+        "definition": [
+          "bind"
+        ]
+      },
+      {
+        "at": "fallback",
+        "definition": [
+          "outside"
+        ]
+      },
+      {
+        "at": "leaf",
+        "references": [
+          "p_inner",
+          "ctor_inner"
+        ]
+      },
+      {
+        "at": "outer",
+        "references": [
+          "p_outer",
+          "ctor_outer"
+        ]
+      },
+      {
+        "at": "outer_value",
+        "references": [
+          "ctor_sibling"
+        ]
+      },
+      {
+        "at": "p_inner",
+        "newName": "Present",
+        "edits": [
+          "leaf",
+          "p_inner",
+          "ctor_inner"
+        ],
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "result": "32'd7"
+        }
+      },
+      {
+        "at": "bind",
+        "newName": "found",
+        "edits": [
+          "bind",
+          "guard",
+          "inside"
+        ],
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "result": "32'd7"
+        }
+      },
+      {
+        "at": "pattern_key",
+        "definition": [
+          "payload_field"
+        ]
+      },
+      {
+        "at": "assignment_key",
+        "definition": [
+          "payload_field"
+        ]
+      },
+      {
+        "at": "payload_field",
+        "references": [
+          "pattern_key",
+          "assignment_key"
+        ]
+      },
+      {
+        "at": "pattern_key",
+        "newName": "word",
+        "edits": [
+          "payload_field",
+          "pattern_key",
+          "assignment_key"
+        ],
+        "compileRename": true,
+        "expectedTypesAfter": {
+          "result": "32'd7"
+        }
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": [],
+    "expectedTypes": {
+      "result": "32'd7"
+    }
+  }
+]

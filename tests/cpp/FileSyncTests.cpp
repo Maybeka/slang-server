@@ -840,9 +840,6 @@ TEST_CASE("IncrementalChangesRejectInvalidRanges") {
     }
 
     lsp::Range range;
-    SECTION("Character past the end of the buffer") {
-        range = {.start = {.line = 0, .character = 100}, .end = {.line = 0, .character = 100}};
-    }
     SECTION("Reversed range") {
         range = {.start = {.line = 0, .character = 5}, .end = {.line = 0, .character = 2}};
     }
@@ -854,6 +851,29 @@ TEST_CASE("IncrementalChangesRejectInvalidRanges") {
     CHECK_THROWS_AS(doc.doc->onChange(changes), std::runtime_error);
     CHECK(doc.doc->getText() == original + '\0');
     CHECK(doc.doc->getAnalysis() == analysis);
+}
+
+TEST_CASE("IncrementalChangesClampColumnsToLineEnd") {
+    const std::string encoding = GENERATE("utf-8", "utf-16");
+    ServerHarness server(lsp::InitializeParams{
+        .capabilities = {
+            .general = lsp::GeneralClientCapabilities{
+                .positionEncodings = std::vector<lsp::PositionEncodingKind>{encoding}}}});
+    const std::string original = "module top;\nendmodule\n";
+    const std::string replacement = "module top; endmodule\n";
+    auto doc = server.openFile("top.sv", original);
+    std::vector<lsp::TextDocumentContentChangeEvent> changes;
+    const bool afterReplacement = GENERATE(false, true);
+    if (afterReplacement)
+        changes.push_back(lsp::TextDocumentContentChangeWholeDocument{.text = replacement});
+    changes.push_back(lsp::TextDocumentContentChangePartial{
+        .range = {.start = {.line = 0, .character = 100}, .end = {.line = 0, .character = 100}},
+        .text = " // edited"});
+
+    doc.doc->onChange(changes);
+    std::string expected = afterReplacement ? replacement : original;
+    expected.insert(expected.find('\n'), " // edited");
+    CHECK(doc.doc->getText() == expected + '\0');
 }
 
 TEST_CASE("WatchedFiles_ReloadsClosedDependenciesBeforeAnalysis") {

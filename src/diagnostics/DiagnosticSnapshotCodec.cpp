@@ -18,7 +18,9 @@
 
 #include "slang/analysis/AnalysisOptions.h"
 #include "slang/ast/Compilation.h"
+#include "slang/ast/SystemSubroutine.h"
 #include "slang/driver/SourceLoader.h"
+#include "slang/driver/UserDefinedSubroutine.h"
 #include "slang/parsing/Lexer.h"
 #include "slang/parsing/Parser.h"
 #include "slang/parsing/Preprocessor.h"
@@ -154,6 +156,8 @@ void validateOptions(const OwnedOptions& options, const Limits& limits) {
     }
     if (options.parser)
         languageOk(options.parser->languageVersion);
+    if (options.systemSubroutinePrototypes)
+        stringsOk(*options.systemSubroutinePrototypes, limits);
     if (options.compilation) {
         const auto& value = *options.compilation;
         languageOk(value.languageVersion);
@@ -647,6 +651,16 @@ static OwnedOptions captureOptionValues(const slang::Bag& options, const Limits&
         result.source = OwnedSourceOptions{input->numThreads, input->singleUnit, input->onlyLint,
                                            input->librariesInheritMacros};
     }
+    if (const auto* registry = options.get<slang::ast::ConfiguredSystemSubroutines>()) {
+        ++count;
+        auto& prototypes = result.systemSubroutinePrototypes.emplace();
+        for (const auto& entry : registry->entries) {
+            const auto signature = entry->getConfiguredSignature();
+            if (signature.empty())
+                fail("system subroutine has no serializable prototype");
+            prototypes.emplace_back(signature);
+        }
+    }
     // This server-only setting controls the foreground owner's scheduling, not
     // compiler semantics. Private diagnostic children remain serial and do not
     // inherit another pool. All unknown option types still fail closed.
@@ -751,6 +765,16 @@ ReconstructedOptions::ReconstructedOptions(OwnedOptions options, const Limits& l
         for (const auto& module : input.topModules)
             out.topModules.emplace(module);
         bag_.set(std::move(out));
+    }
+    if (owned_.systemSubroutinePrototypes) {
+        slang::ast::ConfiguredSystemSubroutines registry;
+        for (const auto& prototype : *owned_.systemSubroutinePrototypes) {
+            auto entry = slang::driver::UserDefinedSubroutine::create(prototype);
+            if (!entry)
+                fail(entry.error());
+            registry.entries.push_back(std::move(*entry));
+        }
+        bag_.set(std::move(registry));
     }
     if (owned_.analysis) {
         const auto& input = *owned_.analysis;

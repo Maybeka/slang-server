@@ -76,14 +76,17 @@ module automatic m1 import p::*; #(int i = 1)
                                        ^ Refs[1]
 
     (a, b, , .c({a, b[0]}));
-     ^ Refs[2]
-        ^ Refs[2]
+     ^ Refs[3]
+        ^ Refs[3]
+              ^ Refs[1]
+                 ^ Refs[3]
+                    ^ Refs[3]
 
     input a;
-          ^ Refs[2]
+          ^ Refs[3]
 
     output [1:0] b;
-                 ^ Refs[2]
+                 ^ Refs[3]
 
     localparam int c = p::x;
                    ^ Refs[1]
@@ -381,10 +384,10 @@ macromodule m3;
         typedef union tagged {
 
             void Invalid;
-                 ^^^^^^^ Refs[1]
+                 ^^^^^^^ Refs[2]
 
             int Valid;
-                ^^^^^ Refs[1]
+                ^^^^^ Refs[2]
 
         } VInt;
           ^^^^ Refs[2]
@@ -396,24 +399,31 @@ macromodule m3;
             struct {
 
                 bit [4:0] reg1, reg2, regd;
+                          ^^^^ Refs[1]
+                                ^^^^ Refs[1]
+                                      ^^^^ Refs[1]
 
             } Add;
-              ^^^ Refs[1]
+              ^^^ Refs[2]
 
             union tagged {
 
                 bit [9:0] JmpU;
+                          ^^^^ Refs[2]
 
                 struct {
 
                     bit [1:0] cc;
+                              ^^ Refs[3]
 
                     bit [9:0] addr;
+                              ^^^^ Refs[3]
 
                 } JmpC;
+                  ^^^^ Refs[4]
 
             } Jmp;
-              ^^^ Refs[1]
+              ^^^ Refs[4]
 
         } Instr;
           ^^^^^ Refs[2]
@@ -440,9 +450,11 @@ macromodule m3;
               ^ Refs[2]
 
             tagged Invalid &&& ~w : $display ("v is Invalid");
+                   ^^^^^^^ Refs[2]
                                 ^ Refs[8]
 
             tagged Valid .n : $display ("v is Valid with value %d", n);
+                   ^^^^^ Refs[2]
                           ^ Refs[2]
                                                                     ^ Refs[2]
 
@@ -454,6 +466,7 @@ macromodule m3;
               ^^^^^ Refs[4]
 
             tagged Add .s: case (s) matches
+                   ^^^ Refs[2]
                         ^ Refs[2]
                                  ^ Refs[2]
 
@@ -473,16 +486,19 @@ macromodule m3;
                           endcase
 
             tagged Jmp .j: case (j) matches
+                   ^^^ Refs[4]
                         ^ Refs[2]
                                  ^ Refs[2]
 
                             tagged JmpU .a : pc = pc + a;
+                                   ^^^^ Refs[2]
                                          ^ Refs[2]
                                              ^^ Refs[6]
                                                   ^^ Refs[6]
                                                        ^ Refs[2]
 
                             tagged JmpC '{.c, .a} : if (rf[c]) pc = a;
+                                   ^^^^ Refs[4]
                                            ^ Refs[2]
                                                ^ Refs[2]
                                                         ^^ Refs[5]
@@ -498,26 +514,37 @@ macromodule m3;
 
         if (instr matches (tagged Jmp .j) &&&
             ^^^^^ Refs[4]
-                                       ^ Refs[3]
+                                  ^^^ Refs[4]
+                                       ^ Refs[2]
 
             j matches (tagged JmpC '{cc:.c,addr:.a})) begin
-            ^ Refs[3]
-                                         ^ Refs[3]
-                                                 ^ Refs[3]
+            ^ Refs[2]
+                              ^^^^ Refs[4]
+                                     ^^ Refs[3]
+                                         ^ Refs[2]
+                                           ^^^^ Refs[3]
+                                                 ^ Refs[2]
 
             pc = c[0] & a[0];
             ^^ Refs[6]
-                 ^ Refs[3]
-                        ^ Refs[3]
+                 ^ Refs[2]
+                        ^ Refs[2]
 
             pc = instr matches (tagged Jmp .j) &&&
             ^^ Refs[6]
                  ^^^^^ Refs[4]
+                                       ^^^ Refs[4]
+                                            ^ Refs[2]
 
                   j matches (tagged JmpC '{cc:.c,addr:.a}) ? c[0] & a[0] : 0;
-                  ^ Refs[3]
-                                                             ^ Refs[3]
-                                                                    ^ Refs[3]
+                  ^ Refs[2]
+                                    ^^^^ Refs[4]
+                                           ^^ Refs[3]
+                                               ^ Refs[2]
+                                                 ^^^^ Refs[3]
+                                                       ^ Refs[2]
+                                                             ^ Refs[2]
+                                                                    ^ Refs[2]
 
         end
 
@@ -663,7 +690,7 @@ macromodule m3;
 
 
     clocking cb @(r or s);
-             ^^ Refs[1]
+             ^^ Refs[2]
                   ^ Refs[3]
                        ^ Refs[2]
 
@@ -684,6 +711,7 @@ macromodule m3;
 
 
     default clocking cb;
+                     ^^ Refs[2]
 
     default disable iff 1 dist { [1:2] :/ 3, 2 };
 
@@ -970,7 +998,7 @@ typedef enum {
 
 
 checker assert_window1 (
-        ^^^^^^^^^^^^^^ Refs[3]
+        ^^^^^^^^^^^^^^ Refs[4]
 
     logic test_expr,
           ^^^^^^^^^ Refs[2]
@@ -1103,7 +1131,7 @@ checker assert_window1 (
     endgenerate
 
 endchecker : assert_window1
-             ^^^^^^^^^^^^^^ Refs[3]
+             ^^^^^^^^^^^^^^ Refs[4]
 
 
 
@@ -1126,6 +1154,7 @@ module m5;
 
 
     assert_window1 aw1(1 + 1, a, b);
+    ^^^^^^^^^^^^^^ Refs[4]
                    ^^^ Refs[1]
                               ^ Refs[4]
                                  ^ Refs[4]
@@ -1135,7 +1164,7 @@ module m5;
     initial begin
 
         assert_window1 aw2(1 + 1, a, b);
-        ^^^^^^^^^^^^^^ Refs[3]
+        ^^^^^^^^^^^^^^ Refs[4]
                        ^^^ Refs[1]
                                   ^ Refs[4]
                                      ^ Refs[4]
@@ -1206,9 +1235,9 @@ class C;
                ^ Refs[3]
 
     extern function int foo(int bar, int baz = 1);
-                        ^^^ Refs[1]
-                                ^^^ Refs[1]
-                                         ^^^ Refs[1]
+                        ^^^ Refs[2]
+                                ^^^ Refs[3]
+                                         ^^^ Refs[3]
 
 endclass
 
@@ -1218,7 +1247,7 @@ class D;
       ^ Refs[3]
 
     extern static function real foo;
-                                ^^^ Refs[1]
+                                ^^^ Refs[3]
 
 endclass
 
@@ -1231,16 +1260,16 @@ localparam int k = 5;
 
 function int C::foo(int bar, int baz = 1);
              ^ Refs[3]
-                ^^^ Refs[1]
-                        ^^^ Refs[2]
-                                 ^^^ Refs[2]
+                ^^^ Refs[2]
+                        ^^^ Refs[3]
+                                 ^^^ Refs[3]
 
     i = j + k + bar + baz;
     ^ Refs[2]
         ^ Refs[3]
             ^ Refs[2]
-                ^^^ Refs[2]
-                      ^^^ Refs[2]
+                ^^^ Refs[3]
+                      ^^^ Refs[3]
 
 endfunction
 
@@ -1248,7 +1277,7 @@ endfunction
 
 function real D::foo;
               ^ Refs[3]
-                 ^^^ Refs[2]
+                 ^^^ Refs[3]
 
 endfunction
 
@@ -1260,7 +1289,7 @@ class G #(type T);
 
     extern function T foo;
                     ^ Refs[3]
-                      ^^^ Refs[1]
+                      ^^^ Refs[3]
 
 endclass
 
@@ -1268,7 +1297,7 @@ endclass
 
 function G::T G::foo;
             ^ Refs[3]
-                 ^^^ Refs[2]
+                 ^^^ Refs[3]
 
     return 0;
 
@@ -1281,14 +1310,14 @@ class H #(int p);
               ^ Refs[1]
 
     extern function int foo;
-                        ^^^ Refs[1]
+                        ^^^ Refs[2]
 
 endclass
 
 
 
 function int H::foo;
-                ^^^ Refs[1]
+                ^^^ Refs[2]
 
 endfunction
 
@@ -1310,12 +1339,12 @@ module m7;
     int i = g2.foo();
         ^ Refs[1]
             ^^ Refs[2]
-               ^^^ Refs[2]
+               ^^^ Refs[3]
 
     real r = D::foo();
          ^ Refs[1]
              ^ Refs[3]
-                ^^^ Refs[2]
+                ^^^ Refs[3]
 
 endmodule
 
@@ -1435,7 +1464,9 @@ class C2 extends B;
         if (q) { foreach (value[b]) { value[b] == 0; } } else { disable soft value; }
             ^ Refs[4]
                           ^^^^^ Refs[10]
+                                ^ Refs[2]
                                       ^^^^^ Refs[10]
+                                            ^ Refs[2]
                                                                              ^^^^^ Refs[10]
 
     }
@@ -1491,34 +1522,47 @@ module m6;
 
 
         randsequence(main)
+                     ^^^^ Refs[2]
 
             main : first second;
-            ^^^^ Refs[1]
+            ^^^^ Refs[2]
+                   ^^^^^ Refs[6]
+                         ^^^^^^ Refs[4]
 
             first : add | dec := (1 + 1);
-            ^^^^^ Refs[1]
+            ^^^^^ Refs[6]
+                    ^^^ Refs[3]
+                          ^^^ Refs[3]
 
             second : repeat($urandom_range(2, 6)) first;
-            ^^^^^^ Refs[1]
+            ^^^^^^ Refs[4]
+                                                  ^^^^^ Refs[6]
 
             add : if (depth < 2) first else second;
-            ^^^ Refs[1]
+            ^^^ Refs[3]
                       ^^^^^ Refs[4]
+                                 ^^^^^ Refs[6]
+                                            ^^^^^^ Refs[4]
 
             dec : case (depth & 7)
-            ^^^ Refs[1]
+            ^^^ Refs[3]
                         ^^^^^ Refs[4]
 
                 0 : add;
+                    ^^^ Refs[3]
 
                 1, 2 : dec;
+                       ^^^ Refs[3]
 
                 default : first;
+                          ^^^^^ Refs[6]
 
             endcase;
 
             third : rand join first second;
             ^^^^^ Refs[1]
+                              ^^^^^ Refs[6]
+                                    ^^^^^^ Refs[4]
 
             fourth(string s = "done") : { if (depth) break; };
             ^^^^^^ Refs[1]
@@ -1540,7 +1584,7 @@ class C3;
           ^^^ Refs[1]
                ^^^^^ Refs[1]
                       ^^^^ Refs[1]
-                            ^^^^^ Refs[2]
+                            ^^^^^ Refs[3]
 
     bit [3:0] pixel_adr, pixel_offset, pixel_hue;
               ^^^^^^^^^ Refs[2]
@@ -1550,12 +1594,13 @@ class C3;
     logic clk, x, y, c;
           ^^^ Refs[3]
                ^ Refs[3]
-                  ^ Refs[2]
+                  ^ Refs[4]
                      ^ Refs[2]
 
 
 
     covergroup g2 (string instComment) @(posedge clk);
+               ^^ Refs[1]
                           ^^^^^^^^^^^ Refs[2]
                                                  ^^^ Refs[3]
 
@@ -1569,12 +1614,12 @@ class C3;
 
         AxC: cross color, pixel_adr;
         ^^^ Refs[1]
-                   ^^^^^ Refs[2]
+                   ^^^^^ Refs[3]
                           ^^^^^^^^^ Refs[2]
 
         all: cross color, Hue, Offset;
         ^^^ Refs[1]
-                   ^^^^^ Refs[1]
+                   ^^^^^ Refs[3]
                           ^^^ Refs[2]
                                ^^^^^^ Refs[2]
 
@@ -1625,7 +1670,7 @@ class C3;
 
         cross e, y {
               ^ Refs[4]
-                 ^ Refs[2]
+                 ^ Refs[4]
 
             option.weight = c;
                             ^ Refs[2]
@@ -1637,14 +1682,14 @@ class C3;
                         ^^^^^^ Refs[1]
                                           ^ Refs[4]
                                             ^ Refs[2]
-                                                          ^ Refs[2]
+                                                          ^ Refs[4]
                                                                                   ^ Refs[4]
 
         }
 
         b: cross y, x;
         ^ Refs[1]
-                 ^ Refs[2]
+                 ^ Refs[4]
                     ^ Refs[3]
 
     endgroup

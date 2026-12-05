@@ -92,7 +92,60 @@ const ast::Symbol& unwrapCompletionMember(const ast::Symbol& symbol) {
     return *result;
 }
 
+bool isClassMemberVisible(const ast::Symbol& member, const ast::Scope* fromScope) {
+    const auto& symbol = unwrapCompletionMember(member);
+    return fromScope ? ast::Lookup::isVisibleFrom(symbol, *fromScope)
+                     : ast::Lookup::getVisibility(symbol) == ast::Visibility::Public;
+}
+
+bool isConstructor(const ast::Symbol& symbol) {
+    if (auto* method = symbol.as_if<ast::SubroutineSymbol>())
+        return method->flags.has(ast::MethodFlags::Constructor);
+    if (auto* prototype = symbol.as_if<ast::MethodPrototypeSymbol>())
+        return prototype->flags.has(ast::MethodFlags::Constructor);
+    return false;
+}
+
+void retainFirstCompletionForEachName(std::vector<lsp::CompletionItem>& results) {
+    std::unordered_set<std::string> labels;
+    std::erase_if(results, [&](const auto& item) { return !labels.insert(item.label).second; });
+}
+
+bool requiresClassHandle(const ast::Symbol& symbol) {
+    if (auto* property = symbol.as_if<ast::ClassPropertySymbol>())
+        return property->lifetime == ast::VariableLifetime::Automatic;
+    if (auto* method = symbol.as_if<ast::SubroutineSymbol>())
+        return !method->flags.has(ast::MethodFlags::Static) &&
+               !method->flags.has(ast::MethodFlags::Constructor);
+    if (auto* prototype = symbol.as_if<ast::MethodPrototypeSymbol>())
+        return !prototype->flags.has(ast::MethodFlags::Static) &&
+               !prototype->flags.has(ast::MethodFlags::Constructor);
+    if (auto* constraint = symbol.as_if<ast::ConstraintBlockSymbol>())
+        return !constraint->flags.has(ast::ConstraintBlockFlags::Static);
+    return false;
+}
+
+bool isStaticInitializer(const CompletionContext& context) {
+    for (auto* node = context.syntax; node; node = node->parent.get()) {
+        if (node->kind != syntax::SyntaxKind::EqualsValueClause || !node->parent)
+            continue;
+        if (auto* declaration = node->parent->as_if<syntax::DeclaratorSyntax>()) {
+            const auto* symbol = context.analysis->getSymbolAtToken(&declaration->name);
+            const auto* declaredType = symbol ? symbol->getDeclaredType() : nullptr;
+            return declaredType &&
+                   !declaredType->getFlags().has(ast::DeclaredTypeFlags::AutomaticInitializer);
+        }
+    }
+    return false;
+}
+
 bool visibleInContext(const ast::Symbol& symbol, CompletionContextKind context) {
+    if (symbol.kind == ast::SymbolKind::GenericClassDef && symbol.name == "weak_reference") {
+        const auto* parent = symbol.getParentScope();
+        if (parent && &parent->asSymbol() == &parent->getCompilation().getStdPackage() &&
+            parent->getCompilation().languageVersion() < LanguageVersion::v1800_2023)
+            return false;
+    }
     if (context == CompletionContextKind::Type || context == CompletionContextKind::ModuleMember ||
         context == CompletionContextKind::PortList)
         return symbol.isType() || symbol.kind == ast::SymbolKind::GenericClassDef ||
@@ -244,10 +297,11 @@ private:
 
 class LexicalCompletionQuery final : public MemberCompletionQuery {
 public:
-    LexicalCompletionQuery(lsp::Range replacementRange, bool followedByCall,
-                           bool followedByInstantiation) :
+    LexicalCompletionQuery(lsp::Range replacementRange, SourceLocation cursor, bool followedByCall,
+                           bool followedByInstantiation, const parsing::Token* constructorPrefix) :
         MemberCompletionQuery(std::move(replacementRange), followedByCall,
-                              followedByInstantiation) {}
+                              followedByInstantiation), cursor(cursor),
+        constructorPrefix(constructorPrefix) {}
 
     CompletionQueryKind kind() const final { return CompletionQueryKind::Lexical; }
 
@@ -257,13 +311,62 @@ public:
         if (context.lspContext.triggerKind == lsp::CompletionTriggerKind::TriggerCharacter)
             return;
 
+        if (auto randomize = context.analysis->getRandomizeCompletions(cursor, false)) {
+            const bool deferEdits = resolvesCompletionEdits(dispatch);
+            for (auto* member : randomize->members) {
+                if (visibleInContext(*member, CompletionContextKind::Expression)) {
+                    results.push_back(getCompletion(*member, randomize->caller, doc->getURI().str(),
+                                                    followedByCall, deferEdits));
+                }
+            }
+            if (randomize->caller) {
+                addCompletions(results, randomize->caller, CompletionContextKind::Expression,
+                               randomize->caller, doc->getURI().str(), followedByCall, deferEdits);
+                retainFirstCompletionForEachName(results);
+            }
+            return;
+        }
+
         INFO("General completions with context: {}", toString(context.kind));
+        const auto* binItem = context.analysis->getCoverageBinItemType(cursor);
+        if (binItem) {
+            results.push_back(lsp::CompletionItem{
+                .label = "item",
+                .labelDetails = lsp::CompletionItemLabelDetails{.detail = " " + getTypeString(*binItem)},
+                .kind = lsp::CompletionItemKind::Variable,
+            });
+        }
         InstanceCompletionQuery::addCompletions(results, getIndexer(dispatch), context);
         if (context.scope) {
+            if (context.kind == CompletionContextKind::ModuleMember)
+                addKeywordCompletions(results, *context.analysis->getSyntaxTree(), cursor);
             addCompletions(results, context.scope, context.kind, context.scope, doc->getURI().str(),
                            followedByCall, resolvesCompletionEdits(dispatch));
         }
+        if (binItem)
+            retainFirstCompletionForEachName(results);
+        if (!constructorPrefix)
+            return;
+        const auto* type = context.analysis->getNewCompletionTarget(*constructorPrefix);
+        const auto* cls = type ? type->as_if<ast::ClassType>() : nullptr;
+        if (!cls || cls->isAbstract || cls->isInterface)
+            return;
+        const auto* ctor = cls->getConstructor();
+        if (ctor && !isClassMemberVisible(*ctor, context.scope))
+            return;
+        const bool needsArguments = ctor && std::ranges::any_of(
+            ctor->getArguments(), [](const auto* argument) { return !argument->getDefaultValue(); });
+        lsp::CompletionItem item = needsArguments
+            ? getCompletion(*ctor, context.scope, doc->getURI().str(), followedByCall, false)
+            : lsp::CompletionItem{.label = "new", .kind = lsp::CompletionItemKind::Constructor,
+                                  .insertText = followedByCall ? "new" : "new()"};
+        std::erase_if(results, [](const auto& candidate) { return candidate.label == "new"; });
+        results.push_back(std::move(item));
     }
+
+private:
+    SourceLocation cursor;
+    const parsing::Token* constructorPrefix;
 };
 
 class MemberAccessCompletionQuery final : public MemberCompletionQuery {
@@ -287,21 +390,21 @@ public:
             return;
         if (!symbol)
             symbol = context.analysis->getSymbolAtToken(receiverToken);
-        if (!receiver && (receiverToken->kind == parsing::TokenKind::CloseParenthesis ||
+        if (!receiver && (!symbol || receiverToken->kind == parsing::TokenKind::CloseParenthesis ||
                           receiverToken->kind == parsing::TokenKind::CloseBracket)) {
             const auto* bound = context.analysis->getMemberReceiver(*dot, false);
-            if (bound && (!symbol || !bound->bad())) {
+            if (bound && !bound->bad()) {
                 receiver = bound;
                 symbol = receiver->type.get();
                 receiverToken = dot;
             }
         }
-        if (!symbol && context.analysis->isArrayIteratorReceiver(*dot)) {
-            addBuiltinMethodCompletions(results, *context.analysis->getCompilation(),
-                                        ast::SymbolKind::Iterator);
-            return;
-        }
         if (!symbol) {
+            auto indexMethod = context.analysis->getArrayIteratorIndexMethod(*dot);
+            if (!indexMethod.empty()) {
+                results.push_back(getIteratorIndexCompletion(indexMethod));
+                return;
+            }
             WARN("No symbol found for token {}, checking index.", receiverToken->valueText());
             auto symbolLoc = getIndexer(dispatch).getNearestSymbolLoc(receiverToken->valueText(),
                                                                       doc->getURI().getPath());
@@ -326,7 +429,8 @@ public:
                     results.push_back(lsp::CompletionItem{.label = std::string(modport),
                                                           .kind = lsp::CompletionItemKind::Field,
                                                           .documentation = svCodeBlock(
-                                                              fmt::format("modport {}", modport))});
+                                                              fmt::format("modport {}", modport)),
+                                                          .insertText = escapeIdentifier(modport)});
                 }
                 return;
             }
@@ -337,15 +441,29 @@ public:
         if (auto* value = symbol->as_if<ast::ValueSymbol>())
             type = &value->getType();
         auto kind = type ? type->getCanonicalType().kind : symbol->kind;
-        if (symbol->kind == ast::SymbolKind::Iterator)
-            kind = ast::SymbolKind::Iterator;
-        else if (symbol->kind == ast::SymbolKind::Sequence)
+        if (symbol->kind == ast::SymbolKind::Sequence)
             kind = ast::SymbolKind::SequenceType;
-        if (!targetScope || kind == ast::SymbolKind::EnumType || kind == ast::SymbolKind::Iterator ||
+        const auto* receiverSymbol = receiver ? receiver->getSymbolReference() : symbol;
+        const auto* iterator = receiverSymbol ? receiverSymbol->as_if<ast::IteratorSymbol>()
+                                              : nullptr;
+        const auto indexMethod = iterator ? iterator->indexMethodName : std::string_view{};
+        if (!targetScope || kind == ast::SymbolKind::EnumType ||
             kind == ast::SymbolKind::ConstraintBlock || kind == ast::SymbolKind::SequenceType)
             addBuiltinMethodCompletions(results, *context.analysis->getCompilation(), kind);
-        const auto* receiverSymbol = receiver ? receiver->getSymbolReference() : symbol;
-        if (receiverSymbol && receiverSymbol->getRandMode() != ast::RandMode::None)
+        if (!indexMethod.empty()) {
+            std::erase_if(results, [&](const auto& item) { return item.label == indexMethod; });
+            results.push_back(getIteratorIndexCompletion(indexMethod));
+        }
+        bool randomReceiver = receiver ? receiver->isRandomVariable()
+                                       : symbol->getRandMode() != ast::RandMode::None;
+        if (!receiver && !randomReceiver && symbol->kind == ast::SymbolKind::Field) {
+            if (const auto* fieldScope = symbol->getParentScope();
+                fieldScope && fieldScope->asSymbol().kind == ast::SymbolKind::UnpackedStructType) {
+                const auto* fieldReceiver = context.analysis->getMemberReceiver(*dot, false);
+                randomReceiver = fieldReceiver && fieldReceiver->isRandomVariable();
+            }
+        }
+        if (randomReceiver)
             addBuiltinMethodCompletions(results, *context.analysis->getCompilation(),
                                         ast::SymbolKind::ClassProperty);
         if (!targetScope) {
@@ -371,7 +489,9 @@ public:
         const auto firstMember = results.size();
         std::string_view previousLabel;
         for (auto& member : targetScope->members()) {
-            if (member.name.empty() || member.name == previousLabel)
+            if (member.name.empty() || member.name == previousLabel || member.name == indexMethod)
+                continue;
+            if (classType && !isClassMemberVisible(member, context.scope))
                 continue;
             previousLabel = member.name;
             results.push_back(
@@ -395,7 +515,7 @@ public:
 
         std::vector<const ast::Type*> activeTypes{&targetType->getCanonicalType()};
         auto addNestedFields = [&](auto&& self, const ast::FieldSymbol& parent,
-                                   std::string_view prefix) -> void {
+                                   std::string_view prefix, std::string_view sourcePrefix) -> void {
             auto& fieldType = unwrapErrorType(parent.getType()).getCanonicalType();
             if (!fieldType.isStruct() ||
                 std::ranges::find(activeTypes, &fieldType) != activeTypes.end()) {
@@ -409,18 +529,28 @@ public:
                     continue;
 
                 auto label = fmt::format("{}.{}", prefix, nestedField->name);
-                results.push_back(getHierarchicalCompletion(parent, *nestedField,
-                                                            doc->getURI().str(), followedByCall,
-                                                            resolvesCompletionEdits(dispatch),
-                                                            label));
-                self(self, *nestedField, label);
+                auto item = getHierarchicalCompletion(parent, *nestedField, doc->getURI().str(),
+                                                      followedByCall, resolvesCompletionEdits(dispatch),
+                                                      label);
+                auto escaped = escapeIdentifier(nestedField->name);
+                if (escaped || prefix != sourcePrefix) {
+                    auto segment = escaped ? std::string_view(*escaped) : nestedField->name;
+                    item.insertText = fmt::format("{}.{}", sourcePrefix, segment);
+                }
+                auto spelling = item.insertText;
+                results.push_back(std::move(item));
+                self(self, *nestedField, label, spelling ? std::string_view(*spelling) : label);
             }
             activeTypes.pop_back();
         };
 
         for (auto& member : targetScope->members()) {
-            if (auto* field = member.as_if<ast::FieldSymbol>(); field && !field->name.empty())
-                addNestedFields(addNestedFields, *field, field->name);
+            if (auto* field = member.as_if<ast::FieldSymbol>(); field && !field->name.empty() &&
+                field->name != indexMethod) {
+                auto escaped = escapeIdentifier(field->name);
+                addNestedFields(addNestedFields, *field, field->name,
+                                escaped ? std::string_view(*escaped) : field->name);
+            }
         }
     }
 
@@ -449,6 +579,15 @@ public:
             WARN("No receiver token found before '::'");
             return;
         }
+        if (receiverToken->kind == parsing::TokenKind::LocalKeyword) {
+            if (auto randomize = analysis->getRandomizeCompletions(receiverToken->location(), true)) {
+                addCompletions(results, randomize->caller, CompletionContextKind::Expression,
+                               randomize->caller, doc->getURI().str(), followedByCall,
+                               resolvesCompletionEdits(dispatch));
+                retainFirstCompletionForEachName(results);
+                return;
+            }
+        }
 
         auto* receiver = analysis->getSymbolAtToken(receiverToken);
         if (!receiver)
@@ -473,6 +612,26 @@ public:
                                   resolvesCompletionEdits(dispatch));
             return;
         }
+        if (const auto* classType = targetScope->asSymbol().as_if<ast::ClassType>()) {
+            const auto& scope = context.scope ? *context.scope : analysis->getCompilation()->getRoot();
+            auto [currentClass, inStatic] = ast::Lookup::getContainingClass(scope);
+            const bool hasImplicitHandle = currentClass && !inStatic && !isStaticInitializer(context);
+            for (const auto& member : targetScope->members()) {
+                if (member.name.empty() || !isClassMemberVisible(member, &scope))
+                    continue;
+                const auto& symbol = unwrapCompletionMember(member);
+                if (classType->isAbstract && isConstructor(symbol))
+                    continue;
+                if (requiresClassHandle(symbol) &&
+                    (!hasImplicitHandle ||
+                     !ast::Lookup::isAccessibleFrom(symbol, *currentClass))) {
+                    continue;
+                }
+                results.push_back(getCompletion(symbol, context.scope, doc->getURI().str(),
+                                                followedByCall, resolvesCompletionEdits(dispatch)));
+            }
+            return;
+        }
         addCompletions(results, targetScope, CompletionContextKind::Expression, context.scope,
                        doc->getURI().str(), followedByCall, resolvesCompletionEdits(dispatch));
     }
@@ -484,9 +643,10 @@ private:
 } // namespace
 
 std::unique_ptr<CompletionQuery> MemberCompletionQuery::createLexical(
-    lsp::Range replacementRange, bool followedByCall, bool followedByInstantiation) {
-    return std::make_unique<LexicalCompletionQuery>(replacementRange, followedByCall,
-                                                    followedByInstantiation);
+    lsp::Range replacementRange, SourceLocation cursor, bool followedByCall,
+    bool followedByInstantiation, const parsing::Token* constructorPrefix) {
+    return std::make_unique<LexicalCompletionQuery>(replacementRange, cursor, followedByCall,
+                                                   followedByInstantiation, constructorPrefix);
 }
 
 std::unique_ptr<CompletionQuery> MemberCompletionQuery::createMemberAccess(
@@ -712,6 +872,7 @@ lsp::CompletionItem MemberCompletionQuery::getHierarchicalCompletion(
             .kind = getCompletionKind(symbol),
             .documentation = std::nullopt,
             .filterText = label,
+            .insertText = completionLabel.empty() ? escapeIdentifier(label) : std::nullopt,
             .data = rfl::to_generic<rfl::UnderlyingEnums>(CompletionData{
                 .documentUri = std::string(documentUri),
                 .symbolPath = symbol.getHierarchicalPath(),
@@ -737,19 +898,24 @@ lsp::CompletionItem MemberCompletionQuery::getHierarchicalCompletion(
 
 template<typename Callable>
 static void setSubroutineCompletionEdit(const Callable& subroutine, lsp::CompletionItem& item) {
-    SnippetString toInsert(subroutine.name);
+    SnippetString toInsert;
+    if (subroutine.flags.has(ast::MethodFlags::Constructor))
+        toInsert.appendText(subroutine.name);
+    else
+        toInsert.appendText(escapeIdentifier(subroutine.name).value_or(std::string(subroutine.name)));
     toInsert.appendText("(");
     auto args = subroutine.getArguments();
     for (auto& arg : args) {
         auto argType = getCompletionTypeString(*arg, arg->getType());
+        auto name = escapeIdentifier(arg->name).value_or(std::string(arg->name));
 
         // TODO: We should use textDocument/signatureHelp to show types and default values
         if (arg->getDefaultValue() && arg->getDefaultValue()->syntax) {
-            toInsert.appendPlaceholder(fmt::format("{} /* : {} = {} */", arg->name, argType,
+            toInsert.appendPlaceholder(fmt::format("{} /* : {} = {} */", name, argType,
                                                    arg->getDefaultValue()->syntax->toString()));
         }
         else {
-            toInsert.appendPlaceholder(fmt::format("{} /* {} */", arg->name, argType));
+            toInsert.appendPlaceholder(fmt::format("{} /* {} */", name, argType));
         }
 
         if (arg != args.back())
@@ -785,6 +951,11 @@ lsp::CompletionItem MemberCompletionQuery::getCompletion(const slang::ast::Symbo
         }
     }
 
+    const auto* subroutine = symbol.as_if<ast::SubroutineSymbol>();
+    const auto* prototype = symbol.as_if<ast::MethodPrototypeSymbol>();
+    const bool constructor = isConstructor(symbol);
+    const auto* variable = symbol.name == "this" ? symbol.as_if<ast::VariableSymbol>() : nullptr;
+    const bool implicitThis = variable && variable->flags.has(ast::VariableFlags::CompilerGenerated);
     auto item = lsp::CompletionItem{
         .label = std::string{symbol.name},
         .labelDetails = lsp::CompletionItemLabelDetails{.detail = " " + detailStr,
@@ -792,6 +963,7 @@ lsp::CompletionItem MemberCompletionQuery::getCompletion(const slang::ast::Symbo
         .kind = getCompletionKind(symbol),
         .documentation = std::nullopt,
         .filterText = std::string{symbol.name},
+        .insertText = constructor || implicitThis ? std::nullopt : escapeIdentifier(symbol.name),
         .data = rfl::to_generic<rfl::UnderlyingEnums>(CompletionData{
             .documentUri = std::string(documentUri),
             .symbolPath = symbol.getHierarchicalPath(),
@@ -803,12 +975,12 @@ lsp::CompletionItem MemberCompletionQuery::getCompletion(const slang::ast::Symbo
         }),
     };
 
-    if (slang::ast::SubroutineSymbol::isKind(symbol.kind) &&
-        (!deferCallableEdit || !hasSourceLocation(symbol)))
-        setSubroutineCompletionEdit(symbol.as<slang::ast::SubroutineSymbol>(), item);
-    else if (auto* prototype = symbol.as_if<ast::MethodPrototypeSymbol>();
-             prototype && (!deferCallableEdit || !hasSourceLocation(symbol)))
-        setSubroutineCompletionEdit(*prototype, item);
+    if (!deferCallableEdit || !hasSourceLocation(symbol)) {
+        if (subroutine)
+            setSubroutineCompletionEdit(*subroutine, item);
+        else if (prototype)
+            setSubroutineCompletionEdit(*prototype, item);
+    }
 
     if (!hasSourceLocation(symbol) || symbol.kind == ast::SymbolKind::Iterator) {
         resolve(symbol, item, true);
@@ -902,10 +1074,6 @@ void MemberCompletionQuery::addCompletions(std::vector<lsp::CompletionItem>& res
                                            const slang::ast::Scope* originalScope,
                                            std::string_view documentUri, bool labelOnly,
                                            bool deferCallableEdit, bool includeImports) {
-
-    if (includeImports && contextKind == CompletionContextKind::ModuleMember) {
-        addKeywordCompletions(results);
-    }
 
     if (!scope) {
         ERROR("No scope for member completion");

@@ -37,4 +37,6 @@ void addBuiltinMethodCompletions(std::vector<lsp::CompletionItem>& results,
                                  const slang::ast::Compilation& compilation,
                                  slang::ast::SymbolKind receiverKind);
 
+lsp::CompletionItem getIteratorIndexCompletion(std::string_view name);
+
 } // namespace server::completions

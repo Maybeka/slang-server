@@ -1,0 +1,1051 @@
+[
+  {
+    "id": "checker-coverage-two-actuals",
+    "lrm": "17.6",
+    "files": {
+      "top.sv": "checker sample_direct(bit «formal:enable», event tick);\n  covergroup «cg:state_cg» @tick;\n    coverpoint «point:enable»;\n  endgroup\n  «cg_ref:state_cg» coverage = new;\nendchecker\nmodule top(input bit «actual:enable», «other:ready», clk);\n  sample_direct u(.«named:enable»(«actual_ref:enable»), .tick(clk));\n  sample_direct v(.«named_other:enable»(«other_ref:ready»), .tick(clk));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "point",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual_ref",
+        "definition": [
+          "actual"
+        ]
+      },
+      {
+        "at": "other_ref",
+        "definition": [
+          "other"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "point",
+          "named",
+          "named_other"
+        ]
+      },
+      {
+        "at": "named_other",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "point",
+        "newName": "sample_enable",
+        "edits": [
+          "formal",
+          "point",
+          "named",
+          "named_other"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "actual_ref",
+        "newName": "source_enable",
+        "edits": [
+          "actual",
+          "actual_ref"
+        ],
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S050"
+    ]
+  },
+  {
+    "id": "checker-coverage-two-actuals-no-build",
+    "lrm": "17.6",
+    "files": {
+      "top.sv": "checker sample_direct(bit «formal:enable», event tick);\n  covergroup «cg:state_cg» @tick;\n    coverpoint «point:enable»;\n  endgroup\n  «cg_ref:state_cg» coverage = new;\nendchecker\nmodule top(input bit «actual:enable», «other:ready», clk);\n  sample_direct u(.«named:enable»(«actual_ref:enable»), .tick(clk));\n  sample_direct v(.«named_other:enable»(«other_ref:ready»), .tick(clk));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "point",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "actual_ref",
+        "definition": [
+          "actual"
+        ]
+      },
+      {
+        "at": "other_ref",
+        "definition": [
+          "other"
+        ]
+      },
+      {
+        "at": "formal",
+        "references": [
+          "point",
+          "named",
+          "named_other"
+        ]
+      },
+      {
+        "at": "named_other",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "point",
+        "newName": "sample_enable",
+        "edits": [
+          "formal",
+          "point",
+          "named",
+          "named_other"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "actual_ref",
+        "newName": "source_enable",
+        "edits": [
+          "actual",
+          "actual_ref"
+        ],
+        "compileRename": true
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S050"
+    ]
+  },
+  {
+    "id": "clocking-default-lexically-nested",
+    "lrm": "14.12",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  default clocking «cb:parent» @(posedge clk); endclocking\n  module private_child;\n    initial begin\n      @«event:parent»;\n      ##1;\n    end\n  endmodule\n  private_child u();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "event",
+        "definition": [
+          "cb"
+        ]
+      }
+    ],
+    "defects": [
+      "S051"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "clocking-default-lexically-nested-no-build",
+    "lrm": "14.12",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  default clocking «cb:parent» @(posedge clk); endclocking\n  module private_child;\n    initial begin\n      @«event:parent»;\n      ##1;\n    end\n  endmodule\n  private_child u();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "event",
+        "definition": [
+          "cb"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S051"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "clocking-default-not-instantiated-child",
+    "lrm": "14.12",
+    "files": {
+      "top.sv": "module child_mod;\n  initial ##1;\nendmodule\nmodule top(input bit clk);\n  default clocking parent @(posedge clk); endclocking\n  child_mod u();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S051"
+    ],
+    "errors": {
+      "top.sv": [
+        "no default clocking has been specified"
+      ]
+    },
+    "cliErrors": [
+      "NoDefaultClocking"
+    ]
+  },
+  {
+    "id": "clocking-alias-default-event-drive",
+    "lrm": "14.3–14.4; 14.10–14.13; 14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##«delay:CYCLES»;\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«drive_delay:CYCLES» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "edge",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "skew_use",
+        "definition": [
+          "skew"
+        ]
+      },
+      {
+        "at": "sample_source",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "drive_source",
+        "definition": [
+          "drive"
+        ]
+      },
+      {
+        "at": "end_cb",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "default_ref",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "event",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "delay",
+        "definition": [
+          "cycles"
+        ]
+      },
+      {
+        "at": "drive_cb",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "drive_use",
+        "definition": [
+          "driver"
+        ]
+      },
+      {
+        "at": "drive_delay",
+        "definition": [
+          "cycles"
+        ]
+      },
+      {
+        "at": "sample_cb",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "sampled"
+        ]
+      },
+      {
+        "at": "cb",
+        "references": [
+          "end_cb",
+          "default_ref",
+          "event",
+          "drive_cb",
+          "sample_cb"
+        ]
+      },
+      {
+        "at": "sampled",
+        "references": [
+          "read"
+        ]
+      },
+      {
+        "at": "data",
+        "references": [
+          "sample_source"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "cb"
+    ],
+    "defects": [
+      "S052"
+    ]
+  },
+  {
+    "id": "clocking-alias-default-event-drive-no-build",
+    "lrm": "14.3–14.4; 14.10–14.13; 14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##«delay:CYCLES»;\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«drive_delay:CYCLES» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "edge",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "skew_use",
+        "definition": [
+          "skew"
+        ]
+      },
+      {
+        "at": "sample_source",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "drive_source",
+        "definition": [
+          "drive"
+        ]
+      },
+      {
+        "at": "end_cb",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "default_ref",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "event",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "delay",
+        "definition": [
+          "cycles"
+        ]
+      },
+      {
+        "at": "drive_cb",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "drive_use",
+        "definition": [
+          "driver"
+        ]
+      },
+      {
+        "at": "drive_delay",
+        "definition": [
+          "cycles"
+        ]
+      },
+      {
+        "at": "sample_cb",
+        "definition": [
+          "cb"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "sampled"
+        ]
+      },
+      {
+        "at": "cb",
+        "references": [
+          "end_cb",
+          "default_ref",
+          "event",
+          "drive_cb",
+          "sample_cb"
+        ]
+      },
+      {
+        "at": "sampled",
+        "references": [
+          "read"
+        ]
+      },
+      {
+        "at": "data",
+        "references": [
+          "sample_source"
+        ]
+      }
+    ],
+    "outlineDeclarations": [
+      "cb"
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S052"
+    ]
+  },
+  {
+    "id": "clocking-alias-default-event-drive-cb",
+    "lrm": "14.3–14.4; 14.10–14.13; 14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##«delay:CYCLES»;\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«drive_delay:CYCLES» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cb",
+        "newName": "observe",
+        "edits": {
+          "cb": "observe",
+          "default_ref": "observe",
+          "end_cb": "observe",
+          "event": "observe",
+          "drive_cb": "observe",
+          "sample_cb": "observe"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S052"
+    ]
+  },
+  {
+    "id": "items-module-defaults-package-and-library-format",
+    "lrm": "23.2.4; 33.7; A.1.4; A.1.11",
+    "files": {
+      "top.sv": "package cfg;\n  typedef logic [3:0] «word:word_t»;\n  localparam int «lim:LIMIT»=3;\n  function automatic int «passthrough:f»(int value);\n    return value;\n  endfunction\nendpackage\nmodule top(input logic «clock:clk», input logic «reset:rst»);\n  import cfg::*;\n  wire «base:sampled» = 1;\n  clocking «timing:cb» @(posedge «on_edge:clk»);\n    input «port:filtered» = «connect:sampled»;\n  endclocking\n  default clocking «default:cb»;\n  default disable iff («disabled:rst»);\n  localparam int LIMIT_VALUE = «read_f:f»(«limit:LIMIT»);\n  if (1) begin : checked\n    «type:word_t» «data:payload»;\n    initial «write:payload» = 1;\n  end\n  «assertion:check»: assert property («read:sampled»);\n  initial $display(\"instance %m, binding %l, signal %b\", «observed:sampled»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "on_edge",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "connect",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "default",
+        "definition": [
+          "timing"
+        ]
+      },
+      {
+        "at": "disabled",
+        "definition": [
+          "reset"
+        ]
+      },
+      {
+        "at": "read_f",
+        "definition": [
+          "passthrough"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "lim"
+        ]
+      },
+      {
+        "at": "type",
+        "definition": [
+          "word"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "observed",
+        "definition": [
+          "base"
+        ]
+      }
+    ],
+    "defects": [
+      "S052"
+    ]
+  },
+  {
+    "id": "items-module-defaults-package-and-library-format-no-build",
+    "lrm": "23.2.4; 33.7; A.1.4; A.1.11",
+    "files": {
+      "top.sv": "package cfg;\n  typedef logic [3:0] «word:word_t»;\n  localparam int «lim:LIMIT»=3;\n  function automatic int «passthrough:f»(int value);\n    return value;\n  endfunction\nendpackage\nmodule top(input logic «clock:clk», input logic «reset:rst»);\n  import cfg::*;\n  wire «base:sampled» = 1;\n  clocking «timing:cb» @(posedge «on_edge:clk»);\n    input «port:filtered» = «connect:sampled»;\n  endclocking\n  default clocking «default:cb»;\n  default disable iff («disabled:rst»);\n  localparam int LIMIT_VALUE = «read_f:f»(«limit:LIMIT»);\n  if (1) begin : checked\n    «type:word_t» «data:payload»;\n    initial «write:payload» = 1;\n  end\n  «assertion:check»: assert property («read:sampled»);\n  initial $display(\"instance %m, binding %l, signal %b\", «observed:sampled»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "on_edge",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "connect",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "default",
+        "definition": [
+          "timing"
+        ]
+      },
+      {
+        "at": "disabled",
+        "definition": [
+          "reset"
+        ]
+      },
+      {
+        "at": "read_f",
+        "definition": [
+          "passthrough"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "lim"
+        ]
+      },
+      {
+        "at": "type",
+        "definition": [
+          "word"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "observed",
+        "definition": [
+          "base"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "defects": [
+      "S052"
+    ]
+  },
+  {
+    "id": "items-module-defaults-package-and-library-format-timing",
+    "files": {
+      "top.sv": "package cfg;\n  typedef logic [3:0] «word:word_t»;\n  localparam int «lim:LIMIT»=3;\n  function automatic int «passthrough:f»(int value);\n    return value;\n  endfunction\nendpackage\nmodule top(input logic «clock:clk», input logic «reset:rst»);\n  import cfg::*;\n  wire «base:sampled» = 1;\n  clocking «timing:cb» @(posedge «on_edge:clk»);\n    input «port:filtered» = «connect:sampled»;\n  endclocking\n  default clocking «default:cb»;\n  default disable iff («disabled:rst»);\n  localparam int LIMIT_VALUE = «read_f:f»(«limit:LIMIT»);\n  if (1) begin : checked\n    «type:word_t» «data:payload»;\n    initial «write:payload» = 1;\n  end\n  «assertion:check»: assert property («read:sampled»);\n  initial $display(\"instance %m, binding %l, signal %b\", «observed:sampled»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "timing",
+        "newName": "sample_clock",
+        "edits": {
+          "timing": "sample_clock",
+          "default": "sample_clock"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S052"
+    ]
+  },
+  {
+    "id": "clockvar-mixed-alias-assign-list",
+    "lrm": "14.3; 14.4; A.6.11",
+    "files": {
+      "top.sv": "interface Bus(input logic «clk:clk»);\n  logic «send:tx», «rx:rx», «busy:busy», «drv:enable»;\n  clocking «clock:sync» @(posedge «edge:clk»);\n    input «plain:rx», «plain_busy:busy», «alias:received» = «read:rx»;\n    output «out:tx», «out_alias:control» = «control:enable»;\n  endclocking\n  task drive();\n    «access:sync».«write:tx» <= 1;\n    «access2:sync».«write_alias:control» <= !sync.«test:busy»;\n    if (sync.«alias_use:received») $display(\"%b\", sync.«plain_use:rx»);\n  endtask\nendinterface\nmodule top;\n  logic clk;\n  Bus bus(clk);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "edge",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "plain",
+        "definition": [
+          "rx"
+        ]
+      },
+      {
+        "at": "plain_busy",
+        "definition": [
+          "busy"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "rx"
+        ]
+      },
+      {
+        "at": "out",
+        "definition": [
+          "send"
+        ]
+      },
+      {
+        "at": "control",
+        "definition": [
+          "drv"
+        ]
+      },
+      {
+        "at": "access",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "access2",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "write_alias",
+        "definition": [
+          "out_alias"
+        ]
+      },
+      {
+        "at": "test",
+        "definition": [
+          "plain_busy"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "plain_use",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "test",
+        "hover": [
+          "busy"
+        ]
+      }
+    ],
+    "defects": [
+      "S053"
+    ]
+  },
+  {
+    "id": "clockvar-mixed-alias-assign-list-no-build",
+    "lrm": "14.3; 14.4; A.6.11",
+    "files": {
+      "top.sv": "interface Bus(input logic «clk:clk»);\n  logic «send:tx», «rx:rx», «busy:busy», «drv:enable»;\n  clocking «clock:sync» @(posedge «edge:clk»);\n    input «plain:rx», «plain_busy:busy», «alias:received» = «read:rx»;\n    output «out:tx», «out_alias:control» = «control:enable»;\n  endclocking\n  task drive();\n    «access:sync».«write:tx» <= 1;\n    «access2:sync».«write_alias:control» <= !sync.«test:busy»;\n    if (sync.«alias_use:received») $display(\"%b\", sync.«plain_use:rx»);\n  endtask\nendinterface\nmodule top;\n  logic clk;\n  Bus bus(clk);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "edge",
+        "definition": [
+          "clk"
+        ]
+      },
+      {
+        "at": "plain",
+        "definition": [
+          "rx"
+        ]
+      },
+      {
+        "at": "plain_busy",
+        "definition": [
+          "busy"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "rx"
+        ]
+      },
+      {
+        "at": "out",
+        "definition": [
+          "send"
+        ]
+      },
+      {
+        "at": "control",
+        "definition": [
+          "drv"
+        ]
+      },
+      {
+        "at": "access",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "access2",
+        "definition": [
+          "clock"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "out"
+        ]
+      },
+      {
+        "at": "write_alias",
+        "definition": [
+          "out_alias"
+        ]
+      },
+      {
+        "at": "test",
+        "definition": [
+          "plain_busy"
+        ]
+      },
+      {
+        "at": "alias_use",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "plain_use",
+        "definition": [
+          "plain"
+        ]
+      },
+      {
+        "at": "test",
+        "hover": [
+          "busy"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S053"
+    ]
+  },
+  {
+    "id": "clockvar-mixed-alias-assign-list-rx",
+    "lrm": "14.3; 14.4; A.6.11",
+    "files": {
+      "top.sv": "interface Bus(input logic «clk:clk»);\n  logic «send:tx», «rx:rx», «busy:busy», «drv:enable»;\n  clocking «clock:sync» @(posedge «edge:clk»);\n    input «plain:rx», «plain_busy:busy», «alias:received» = «read:rx»;\n    output «out:tx», «out_alias:control» = «control:enable»;\n  endclocking\n  task drive();\n    «access:sync».«write:tx» <= 1;\n    «access2:sync».«write_alias:control» <= !sync.«test:busy»;\n    if (sync.«alias_use:received») $display(\"%b\", sync.«plain_use:rx»);\n  endtask\nendinterface\nmodule top;\n  logic clk;\n  Bus bus(clk);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "rx",
+        "newName": "rx_value",
+        "edits": {
+          "rx": "rx_value",
+          "plain": "rx = rx_value",
+          "read": "rx_value"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "rx",
+        "references": [
+          "plain",
+          "read"
+        ]
+      },
+      {
+        "at": "plain_use",
+        "references": [
+          "plain",
+          "plain_use"
+        ],
+        "includeDeclaration": true
+      },
+      {
+        "at": "plain_use",
+        "newName": "sample_rx",
+        "edits": {
+          "plain": "sample_rx = rx",
+          "plain_use": "sample_rx"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S053"
+    ]
+  },
+  {
+    "id": "clockvar-mixed-alias-assign-list-alias",
+    "lrm": "14.3; 14.4; A.6.11",
+    "files": {
+      "top.sv": "interface Bus(input logic «clk:clk»);\n  logic «send:tx», «rx:rx», «busy:busy», «drv:enable»;\n  clocking «clock:sync» @(posedge «edge:clk»);\n    input «plain:rx», «plain_busy:busy», «alias:received» = «read:rx»;\n    output «out:tx», «out_alias:control» = «control:enable»;\n  endclocking\n  task drive();\n    «access:sync».«write:tx» <= 1;\n    «access2:sync».«write_alias:control» <= !sync.«test:busy»;\n    if (sync.«alias_use:received») $display(\"%b\", sync.«plain_use:rx»);\n  endtask\nendinterface\nmodule top;\n  logic clk;\n  Bus bus(clk);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "alias",
+        "newName": "incoming",
+        "edits": {
+          "alias": "incoming",
+          "alias_use": "incoming"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S053"
+    ]
+  },
+  {
+    "id": "clocking-negative-cycle",
+    "lrm": "14.3–14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##«negative:(-1)»;\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«drive_delay:CYCLES» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S054"
+    ],
+    "errors": {
+      "top.sv": [
+        "cycle delay must be non-negative"
+      ]
+    },
+    "cliErrors": [
+      "NegativeCycleDelay"
+    ],
+    "diagnosticAnchors": {
+      "negative": {
+        "message": "cycle delay must be non-negative",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "clocking-negative-drive-cycle",
+    "lrm": "14.3–14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##«delay:CYCLES»;\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«negative:(-1)» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S054"
+    ],
+    "errors": {
+      "top.sv": [
+        "cycle delay must be non-negative"
+      ]
+    },
+    "cliErrors": [
+      "NegativeCycleDelay"
+    ],
+    "diagnosticAnchors": {
+      "negative": {
+        "message": "cycle delay must be non-negative",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "clocking-zero-cycle",
+    "lrm": "14.3–14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##0;\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«drive_delay:CYCLES» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S054"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "clocking-nonintegral-cycle",
+    "lrm": "14.3–14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##(2.5);\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«drive_delay:CYCLES» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S054"
+    ],
+    "errors": {
+      "top.sv": [
+        "expression type 'real' is not integral"
+      ]
+    },
+    "cliErrors": [
+      "ExprMustBeIntegral"
+    ]
+  },
+  {
+    "id": "clocking-default-not-instantiated-child-no-build",
+    "lrm": "14.12",
+    "files": {
+      "top.sv": "module child_mod;\n  initial ##1;\nendmodule\nmodule top(input bit clk);\n  default clocking parent @(posedge clk); endclocking\n  child_mod u();\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S051"
+    ],
+    "errors": {
+      "top.sv": [
+        "no default clocking has been specified"
+      ]
+    },
+    "cliErrors": [
+      "NoDefaultClocking"
+    ],
+    "configureBuild": false
+  },
+  {
+    "id": "clocking-runtime-and-unsigned-cycle",
+    "lrm": "14.11,14.16",
+    "defects": [
+      "S054"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "module top(input logic clk, input int «decl:count»);\n  logic target;\n  default clocking bus @(posedge clk);\n    output target;\n  endclocking\n  initial begin\n    ##(«runtime:count»);\n    ##(8'hff);\n    bus.target <= ##(«drive:count») 1'b1;\n    ##0;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "runtime",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "drive",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "clocking-runtime-and-unsigned-cycle-no-build",
+    "lrm": "14.11,14.16",
+    "defects": [
+      "S054"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "module top(input logic clk, input int «decl:count»);\n  logic target;\n  default clocking bus @(posedge clk);\n    output target;\n  endclocking\n  initial begin\n    ##(«runtime:count»);\n    ##(8'hff);\n    bus.target <= ##(«drive:count») 1'b1;\n    ##0;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "runtime",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "drive",
+        "definition": [
+          "decl"
+        ]
+      }
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  }
+]

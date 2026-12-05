@@ -159,7 +159,7 @@ public:
     uint64_t getCompletionTextIdentity() const { return m_completionTextIdentity; }
     void inheritCompletionTextIdentity(const SlangDoc& previous);
     const std::string_view getText() const;
-    const URI& getURI() { return m_uri; }
+    const URI& getURI() const { return m_uri; }
     std::string_view getPath() const { return m_uri.getPath(); }
     std::string_view getWsRelativePath() const {
         return m_uri.getPath().substr(m_wsRelativePathOffset);

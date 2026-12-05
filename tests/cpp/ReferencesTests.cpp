@@ -1287,7 +1287,8 @@ endmodule
     });
 
     REQUIRE(refs.has_value());
-    CHECK(getReferenceLines(*refs) == std::vector<lsp::uint>{3, 5, 8, 10, 14, 16, 17, 18});
+    // Both connections use top's signal. The two leaf ports are distinct declarations.
+    CHECK(getReferenceLines(*refs) == std::vector<lsp::uint>{14, 16, 17, 18});
 
     auto connection = hdl.after("first_u(.");
     refs = server.getDocReferences(lsp::ReferenceParams{
@@ -1297,7 +1298,8 @@ endmodule
     });
 
     REQUIRE(refs.has_value());
-    CHECK(getReferenceLines(*refs) == std::vector<lsp::uint>{3, 5, 8, 10, 14, 16, 17, 18});
+    // The selected shorthand names top's signal and first_leaf's port.
+    CHECK(getReferenceLines(*refs) == std::vector<lsp::uint>{3, 5, 14, 16, 17, 18});
 
     refs = server.getDocReferences(lsp::ReferenceParams{
         .context = {.includeDeclaration = false},
@@ -1306,7 +1308,7 @@ endmodule
     });
 
     REQUIRE(refs.has_value());
-    CHECK(getReferenceLines(*refs) == std::vector<lsp::uint>{5, 10, 16, 17, 18});
+    CHECK(getReferenceLines(*refs) == std::vector<lsp::uint>{5, 16, 17, 18});
 }
 
 TEST_CASE("FindReferences - Modport Port Includes Underlying Signal") {

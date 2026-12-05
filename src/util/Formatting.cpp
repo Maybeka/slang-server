@@ -19,6 +19,7 @@
 #include "slang/ast/types/Type.h"
 #include "slang/ast/types/TypePrinter.h"
 #include "slang/numeric/ConstantValue.h"
+#include "slang/parsing/LexerFacts.h"
 #include "slang/parsing/Token.h"
 #include "slang/parsing/TokenKind.h"
 #include "slang/syntax/AllSyntax.h"
@@ -180,6 +181,12 @@ bool isSingleLine(const std::string& s) {
 }
 
 // Print compactly in a single line
+std::optional<std::string> escapeIdentifier(std::string_view name) {
+    if (!parsing::LexerFacts::needsIdentifierEscape(name, parsing::KeywordVersion::v1800_2023))
+        return std::nullopt;
+    return fmt::format("\\{} ", name);
+}
+
 std::string detailFormat(const syntax::SyntaxNode& node) {
     auto res = syntax::SyntaxPrinter().setIncludeComments(false).print(node).str();
     stripBlankLines(res);

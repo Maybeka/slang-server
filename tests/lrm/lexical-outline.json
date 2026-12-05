@@ -1,0 +1,537 @@
+[
+  {
+    "id": "design-outline",
+    "lrm": "23–31,35",
+    "files": {
+      "test.sv": "primitive «pass:pass»(out, in);\n output out;\n input in;\n table\n 0:0; 1:1;\n endtable\nendprimitive\ninterface «bus:bus»(input logic clk);\n logic d;\n modport «source_mp:source_mp»(output d);\nendinterface\nprogram «stimulus:stimulus»(input logic d);\n initial $display(d);\nendprogram\nmodule «top:top»(input wire clk, d, output wire y);\n import \"DPI-C\" function int «read_value:read_value»(input int n);\n bus u_bus(clk);\n stimulus u_stim(d);\n pass «u_udp:u_udp»(y, d);\n and «u_gate:u_gate»(drv, clk, d);\n for (genvar i=0; i<2; ++i) begin : «replicated:replicated»\n  wire local_wire=d;\n end\n specify\n  specparam «delay_ns:delay_ns»=1;\n  (d => y)=delay_ns;\n endspecify\n initial $display(read_value(2));\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "pass",
+      "bus",
+      "source_mp",
+      "stimulus",
+      "top",
+      "read_value",
+      "u_gate",
+      "u_udp",
+      "replicated",
+      "delay_ns"
+    ],
+    "outlineParents": {
+      "source_mp": "bus",
+      "read_value": "top",
+      "delay_ns": "specify"
+    },
+    "queries": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "verification-outline",
+    "lrm": "12,14,16–19",
+    "files": {
+      "test.sv": "checker «edge_checker:edge_checker»(input logic clk, d);\n assert property (@(posedge clk) d);\nendchecker\nmodule «top:top»(input logic clk, d);\n clocking «cb:cb» @(posedge clk);\n  input «sampled:sampled»=d;\n endclocking\n property «valid_property:valid_property»;\n  @(posedge clk) d;\n endproperty\n sequence «valid_sequence:valid_sequence»;\n  @(posedge clk) d;\n endsequence\n let «invert:invert»(logic a) = !a;\n covergroup «sampled_inputs:sampled_inputs» @(posedge clk);\n  «cp:cp»: coverpoint d {bins «low:low» = {0}; bins «high:high» = {1};}\n endgroup\n sampled_inputs cov=new();\n class «random_obj:random_obj»;\n  rand bit v;\n  constraint «legal:legal» {v inside {0,1};}\n endclass\n edge_checker chk(.clk(clk), .d(d));\n assert property(valid_property);\n cover property(valid_sequence);\n initial begin\n  $display(invert(d));\n  «random_sequence:randsequence»(main)\n   «main:main»: next_item;\n   «next_item:next_item»: {$display(d);};\n  endsequence\n end\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "edge_checker",
+      "top",
+      "cb",
+      "sampled",
+      "valid_property",
+      "valid_sequence",
+      "invert",
+      "sampled_inputs",
+      "cp",
+      "low",
+      "high",
+      "legal",
+      "random_obj",
+      "random_sequence",
+      "main",
+      "next_item"
+    ],
+    "outlineParents": {
+      "cb": "top",
+      "sampled": "cb",
+      "valid_property": "top",
+      "valid_sequence": "top",
+      "invert": "top",
+      "sampled_inputs": "top",
+      "cp": "sampled_inputs",
+      "low": "cp",
+      "high": "cp",
+      "legal": "random_obj",
+      "random_sequence": "initial",
+      "main": "randsequence",
+      "next_item": "randsequence"
+    },
+    "queries": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "protect-base64-source-boundary",
+    "lrm": "22.11,34.3,34.4,34.5",
+    "files": {
+      "top.sv": "`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"base64\", bytes=31), data_block\nbW9kdWxlIGhpZGRlbl9tb2RlbDsgZW5kbW9kdWxlCg==\n`pragma protect end_protected\n\nmodule host;\n    int «safe:normal_value»=7;\n    initial $display(«safe_use:normal_value»);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "safe"
+    ],
+    "outlineAbsent": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "protect-raw-source-boundary",
+    "lrm": "22.11,34.3,34.4,34.5",
+    "files": {
+      "top.sv": "`pragma protect begin_protected\n`pragma protect encoding=(enctype=\"raw\"), data_block\nmodule «hidden:hidden_model»; endmodule\n`pragma protect end_protected\n\nmodule host;\n    int «safe:normal_value»=7;\n    initial $display(«safe_use:normal_value»);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "safe"
+    ],
+    "outlineAbsent": [
+      "hidden"
+    ],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "specify-pulse-filter-terminals",
+    "lrm": "30.7",
+    "files": {
+      "top.sv": "module host(input wire «inp:din», output wire «out:qout»);\n    specify\n      specparam PATHPULSE$ = (1,2);\n      specparam «pulse:PATHPULSE$din$qout» = (1,2);\n      pulsestyle_onevent «on_event:qout»;\n      pulsestyle_ondetect «on_detect:qout»;\n      showcancelled «shown:qout»;\n      noshowcancelled «hidden:qout»;\n      (din => qout) = 4;\n    endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "pulse"
+    ],
+    "outlineAbsent": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "specify-simple-and-outer-specparam",
+    "lrm": "30.3,30.4,30.5",
+    "files": {
+      "top.sv": "module host(input wire «inp:a», output wire «out:z»);\n    specify\n      specparam «delay:GW» = 10:12:14;\n      («input_use:a» => «output_use:z») = «inner:GW»;\n    endspecify\n    buf #(«outer:GW») driver (z,a);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "delay"
+    ],
+    "outlineAbsent": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "specify-vector-edge-and-condition",
+    "lrm": "30.4,30.5",
+    "files": {
+      "top.sv": "module host(input wire [3:0] «inp:data», input wire «en:enable», «clk:clock_in», output wire [3:0] «out:q»);\n    specify\n      specparam «rise:RISE» = 1:2:3, «fall:FALL» = 2:3:4, «float:FLOAT» = 3:4:5;\n      if («condition:enable») («in_use:data»[0] => «out_use:q»[0]) = («d1:RISE», «d2:FALL»);\n      ifnone (data[0] => q[0]) = (RISE,FALL,FLOAT);\n      (posedge «clk_use:clock_in» => («edge_output:q»[1] +: «data_source:data»[1])) = «d3:FLOAT»;\n    endspecify\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "rise",
+      "fall",
+      "float"
+    ],
+    "outlineAbsent": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "udp-extern-declaration",
+    "lrm": "29.3,29.8,33.4",
+    "files": {
+      "top.sv": "extern primitive «proto:truth_unit» (output z, input a);\nprimitive «udp:truth_unit» (output z, input a);\n    table\n      0 : 1;\n      1 : 0;\n      x : x;\n    endtable\nendprimitive\n\nmodule host(input wire «net_input:stimulus», output wire «net_output:response»);\n    localparam int «delay:DLY»=3;\n    «type:truth_unit» #(«delay_use:DLY») «inst:instance_a» («term_output:response», «term_input:stimulus»);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "proto",
+      "udp",
+      "inst"
+    ],
+    "outlineAbsent": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "udp-nonansi-combinational",
+    "lrm": "29.3,29.4,29.8",
+    "files": {
+      "top.sv": "primitive «udp:truth_unit» («formal_y:z», «formal_d:a»);\n    output «out_decl:z»;\n    input «in_decl:a»;\n    table\n      0 : 1;\n      1 : 0;\n      x : x;\n    endtable\nendprimitive : «end_name:truth_unit»\n\nmodule host(input wire «net_input:stimulus», output wire «net_output:response»);\n    localparam int «delay:DLY»=3;\n    «type:truth_unit» #(«delay_use:DLY») «inst:instance_a» («term_output:response», «term_input:stimulus»);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "udp",
+      "inst"
+    ],
+    "outlineAbsent": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "udp-sequence-ansi-level",
+    "lrm": "29.3,29.5,29.7,29.8",
+    "files": {
+      "top.sv": "primitive «udp:truth_unit» (output reg «out_decl:z» = 1'bx, input a);\n    table\n      0 : ? : 0;\n      1 : ? : -;\n    endtable\nendprimitive\n\nmodule host(input wire «net_input:stimulus», output wire «net_output:response»);\n    localparam int «delay:DLY»=3;\n    «type:truth_unit» #(«delay_use:DLY») «inst:instance_a» («term_output:response», «term_input:stimulus»);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "udp",
+      "inst"
+    ],
+    "outlineAbsent": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dpi-context-import-default-and-directions",
+    "lrm": "35.5.3,35.5.6,35.6",
+    "files": {
+      "top.sv": "module host;\ntypedef int «type_def:packet_t»;\n    import \"DPI-C\" context function int «decl:work»(\n      input «formal_type:packet_t» «count_formal:count»=2, output int «out_formal:dst»,\n      inout int «acc_formal:state»);\n    int «local_dst:destination», «local_state:context_state»;\n    initial begin\n      $display(«call:work»(.«count_label:count»(), .«out_label:dst»(«dst:destination»),\n                      .«state_label:state»(«state:context_state»)));\n    end\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L25",
+      "L26"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dpi-escaped-c-alias-context-task",
+    "lrm": "35.4,35.5.3,35.8",
+    "files": {
+      "top.sv": "module host;\nimport \"DPI-C\" context «alias:\\begin» = task «decl:wait_event»(input int «formal:count»);\n    initial «use:wait_event»(«arg:3»);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L25",
+      "L26"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dpi-export-function-and-task",
+    "lrm": "35.4,35.7,35.8",
+    "files": {
+      "top.sv": "module host;\nfunction int «func:read_value»(int arg); return arg; endfunction\n    task «task:write_value»(input int new_value); $display(new_value); endtask\n    export \"DPI-C\" «alias:c_read» = function «f_export:read_value»;\n    export \"DPI-C\" task «t_export:write_value»;\n    initial begin\n      $display(«f_call:read_value»(3));\n      «t_call:write_value»(4);\n    end\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "func",
+      "task"
+    ],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L25",
+      "L26"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dpi-export-function-and-task-no-build",
+    "lrm": "35.4,35.7,35.8",
+    "files": {
+      "top.sv": "module host;\nfunction int «func:read_value»(int arg); return arg; endfunction\n    task «task:write_value»(input int new_value); $display(new_value); endtask\n    export \"DPI-C\" «alias:c_read» = function «f_export:read_value»;\n    export \"DPI-C\" task «t_export:write_value»;\n    initial begin\n      $display(«f_call:read_value»(3));\n      «t_call:write_value»(4);\n    end\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "func",
+      "task"
+    ],
+    "configureBuild": false,
+    "flags": [],
+    "defects": [
+      "L25",
+      "L26"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dpi-pure-import-explicit-alias",
+    "lrm": "35.4,35.5.2,35.6",
+    "files": {
+      "top.sv": "module host;\nint «sv_other:c_calc»;\n    import \"DPI-C\" pure «alias:c_calc» = function int «decl:sv_calc»(input int «input_formal:value»);\n    int «arg:input_value» = 4;\n    int ordinary;\n    initial begin\n      ordinary = «call:sv_calc»(.«named:value»(«actual:input_value»));\n      $display(«ordinary:c_calc», ordinary);\n    end\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L25",
+      "L26"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dpi-pure-import-explicit-alias-no-build",
+    "lrm": "35.4,35.5.2,35.6",
+    "files": {
+      "top.sv": "module host;\nint «sv_other:c_calc»;\n    import \"DPI-C\" pure «alias:c_calc» = function int «decl:sv_calc»(input int «input_formal:value»);\n    int «arg:input_value» = 4;\n    int ordinary;\n    initial begin\n      ordinary = «call:sv_calc»(.«named:value»(«actual:input_value»));\n      $display(«ordinary:c_calc», ordinary);\n    end\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "configureBuild": false,
+    "flags": [],
+    "defects": [
+      "L25",
+      "L26"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "dpi-unexported-outline-control",
+    "lrm": "13.3,13.4",
+    "files": {
+      "top.sv": "module host;\nfunction int «routine:read_value»(int arg); return arg; endfunction\n    task «task:store_value»(input int value); $display(value); endtask\n    initial begin\n      $display(«f_call:read_value»(2));\n      «t_call:store_value»(4);\n    end\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "routine",
+      "task"
+    ],
+    "configureBuild": true,
+    "flags": [],
+    "defects": [
+      "L25",
+      "L26"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "identifiers-tail-config-design-and-library",
+    "lrm": "33.3; 33.4; A.9.3 config_identifier library_identifier cell_identifier topmodule_identifier",
+    "files": {
+      "library.map": "library «root_lib:soc» top.sv;\nlibrary «cell_lib:fabric» leaf.sv;\n",
+      "leaf.sv": "module «cell:unit»; endmodule\n",
+      "top.sv": "config «name:designX»;\n  design «design_lib:soc».«design_cell:top»;\n  default liblist «default_lib:fabric»;\n  instance «path_root:top».«path_child:leaf_i» use «use_lib:fabric».«use_cell:unit»;\nendconfig\nmodule «top:top»;\n  «leaf_type:unit» «instance:leaf_i»();\nendmodule\n"
+    },
+    "queries": [],
+    "flags": [
+      "--libmap",
+      "library.map",
+      "--top",
+      "soc.designX"
+    ],
+    "open": [
+      "top.sv"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "outlineDeclarations": [
+      "name"
+    ],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "immediate-assertion-action-and-label",
+    "lrm": "9.6.2; 16.3–16.4; A.6.3; A.6.10",
+    "files": {
+      "top.sv": "module top(input logic «ready:ready», input logic «clk:clk»);\n  int «counter:count»;\n  task automatic «report:report»(input int «arg:code»);\n    $display(\"%0d\", «arg_use:code»);\n  endtask\n  «module_label:startup»: assert #0 («m_guard:ready») «m_action:report»(.«m_arg:code»(0));\n  «module_final_label:shutdown»: cover final («mf_guard:ready») «mf_action:report»(6);\n  always @(posedge «clock:clk») begin\n    «simple_label:now_check»: assert («guard:ready») «ok:count»++; else «err:report»(1);\n    «defer_label:later_check»: assume #0 («d_guard:ready») «d_action:report»(2); else «d_error:report»(3);\n    «final_label:final_check»: cover final («f_guard:ready») «f_action:report»(4);\n    if (!ready) disable «stop_local:later_check»;\n  end\n  initial begin\n    disable «stop:startup»;\n    assert («null_guard:ready») else «null_error:report»(5);\n  end\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "module_label",
+      "module_final_label",
+      "simple_label",
+      "defer_label",
+      "final_label"
+    ],
+    "queries": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "immediate-assertion-action-and-label-no-build",
+    "lrm": "9.6.2; 16.3–16.4; A.6.3; A.6.10",
+    "files": {
+      "top.sv": "module top(input logic «ready:ready», input logic «clk:clk»);\n  int «counter:count»;\n  task automatic «report:report»(input int «arg:code»);\n    $display(\"%0d\", «arg_use:code»);\n  endtask\n  «module_label:startup»: assert #0 («m_guard:ready») «m_action:report»(.«m_arg:code»(0));\n  «module_final_label:shutdown»: cover final («mf_guard:ready») «mf_action:report»(6);\n  always @(posedge «clock:clk») begin\n    «simple_label:now_check»: assert («guard:ready») «ok:count»++; else «err:report»(1);\n    «defer_label:later_check»: assume #0 («d_guard:ready») «d_action:report»(2); else «d_error:report»(3);\n    «final_label:final_check»: cover final («f_guard:ready») «f_action:report»(4);\n    if (!ready) disable «stop_local:later_check»;\n  end\n  initial begin\n    disable «stop:startup»;\n    assert («null_guard:ready») else «null_error:report»(5);\n  end\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "module_label",
+      "module_final_label",
+      "simple_label",
+      "defer_label",
+      "final_label"
+    ],
+    "queries": [],
+    "configureBuild": false,
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "randsequence-case-return-and-weight",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "root",
+      "pick",
+      "emit",
+      "coll"
+    ],
+    "queries": [],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "randsequence-case-return-and-weight-no-build",
+    "lrm": "18.17.1; 18.17.3–18.17.4; 18.17.7; A.6.12",
+    "files": {
+      "top.sv": "module top;\n  localparam int «hits:HITS» = 2;\n  localparam int «choice:CHOOSE» = 3;\n  int «sel:selection»;\n  int «weight:weight» = 4;\n  int «result:result»;\n  int «outer:collect» = 40;\n  initial begin\n    randsequence(«start:ROOT»)\n      «root:ROOT» : «use_pick:PICK» «use_emit:EMIT» ;\n      «pick:PICK» : case («sel_use:selection»)\n        1, «choice_use:CHOOSE»: «case_item:collect»(.«named:count»(2));\n        default: «fallback:collect»();\n      endcase { «record:result» = «return_case:collect»[1]; } ;\n      «emit:EMIT» : repeat («hits_use:HITS») «repeat_item:collect»() { result += «return_repeat:collect»; } ;\n      int «coll:collect»(int «formal:count» = 1) : { return «formal_use:count»; } := («wt:weight»)\n          | { return 0; } := 1 { int scratch; scratch = «wt_after:weight»; } ;\n    endsequence\n    result += «outside:collect»;\n  end\nendmodule\n"
+    },
+    "outlineDeclarations": [
+      "root",
+      "pick",
+      "emit",
+      "coll"
+    ],
+    "queries": [],
+    "configureBuild": false,
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "checker-state-function-covergroup",
+    "lrm": "17.2; 17.5–17.8",
+    "files": {
+      "top.sv": "checker «type:monitor»(bit «in:enable», event «event:tick»);\n  bit «saved:prior»;\n  function automatic bit «fn:both»(input bit «arg:v»);\n    return «body:v» && «captured:prior»;\n  endfunction\n  always_ff @«edge:tick» «assign_saved:prior» <= «input_use:enable»;\n  covergroup «group:state_cg» with function sample(bit «sample_formal:observed»);\n    «point:state_cp»: coverpoint «point_var:observed»;\n  endgroup : «end_group:state_cg»\n  «group_use:state_cg» «instance:coverage» = new;\n  sequence «seq:accept»;\n    @tick enable ##1 (both(enable), «group_instance:coverage».«sample:sample»(«sample_use:prior»));\n  endsequence\n  cover property («seq_use:accept»);\nendchecker : «end_checker:monitor»\nmodule top(input bit clk, en);\n  «inst_type:monitor» u(en, clk);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "type",
+      "fn",
+      "group",
+      "point",
+      "seq"
+    ],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "clocking-alias-default-event-drive",
+    "lrm": "14.3–14.4; 14.10–14.13; 14.16",
+    "files": {
+      "top.sv": "module top(input bit «clock:clk»);\n  timeunit 1ns / 1ps;\n  logic [7:0] «data:data», «drive:drive»;\n  localparam time «skew:SKEW» = 1ns;\n  localparam int «cycles:CYCLES» = 2;\n  clocking «cb:bus» @(posedge «edge:clk»);\n    default input #«skew_use:SKEW» output #0;\n    input «sampled:sampled» = «sample_source:data»;\n    output «driver:driver» = «drive_source:drive»;\n  endclocking : «end_cb:bus»\n  default clocking «default_ref:bus»;\n  initial begin\n    @«event:bus»;\n    ##«delay:CYCLES»;\n    «drive_cb:bus».«drive_use:driver»[0] <= ##«drive_delay:CYCLES» 1'b1;\n    $display(«sample_cb:bus».«read:sampled»);\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "cb"
+    ],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "immediate-deferred-action-bindings",
+    "lrm": "16.3–16.4",
+    "files": {
+      "top.sv": "module host(input logic clk, clk_b, r, a, b, d, input int incoming);\nint «pass_decl:success_count», «fail_decl:failure_count»;\n    initial begin\n      «a_immediate:immediate_check»: assert (a) «pass_i:success_count»++; else «fail_i:failure_count»++;\n      «a_deferred:deferred_check»: assert #0 (b) $display(«pass_d:success_count»);\n                                     else $error(\"%d\", «fail_d:failure_count»);\n      «a_final:final_check»: assert final (d) $display(«fin:success_count»);\n    end\nendmodule\n"
+    },
+    "queries": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "a_immediate",
+      "a_deferred",
+      "a_final"
+    ],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "sva-typed-property-sequence-substitution",
+    "lrm": "16.8,16.12,F.4.1",
+    "files": {
+      "top.sv": "module host(input logic clk, «a_decl:a», «b_decl:b»);\nsequence «seq:transport»(untyped «sa:launch», untyped «sb:receive»);\n       «sa_read:launch» ##1 «sb_read:receive»;\n    endsequence\n    property «prop:chain»(property «condition:precondition», sequence «suffix:following»);\n       «read_condition:precondition» and strong(«read_suffix:following»);\n    endproperty\n    assert property (@(posedge clk)\n      «callee:chain»(.«label_pre:precondition»(«first:a»), .«label_follow:following»(\n          «inner:transport»(.«label_send:launch»(a), .«label_receive:receive»(«last:b»)))));\nendmodule\n"
+    },
+    "queries": [],
+    "configureBuild": true,
+    "outlineDeclarations": [
+      "prop",
+      "seq"
+    ],
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  },
+  {
+    "id": "coverage-cross-local-function",
+    "lrm": "19.6",
+    "files": {
+      "top.sv": "module top;\n  bit [3:0] a,b;\n  covergroup «type:cg»(int «limit:limit»);\n    «p1:ac»: coverpoint a;\n    «p2:bc»: coverpoint b;\n    «cross:both»: cross ac,bc {\n      function «return_type:CrossQueueType» «helper:collect»(int «arg:n»);\n        for (int i=0; i < «loop:n»; i++)\n          «result:collect».push_back('{i,i});\n      endfunction\n      bins «bin:positive» = «call:collect»(«bound:limit»);\n    }\n  endgroup\n  cg h = new(3);\nendmodule\n"
+    },
+    "queries": [],
+    "outlineDeclarations": [
+      "cross",
+      "helper",
+      "bin"
+    ],
+    "outlineParents": {
+      "cross": "cg",
+      "helper": "both",
+      "bin": "both"
+    },
+    "defects": [
+      "L25"
+    ],
+    "errors": {}
+  }
+]

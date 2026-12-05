@@ -12,6 +12,7 @@
 #include "util/SlangExtensions.h"
 
 #include "slang/ast/Symbol.h"
+#include "slang/ast/SystemSubroutine.h"
 #include "slang/ast/symbols/ClassSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
@@ -348,25 +349,55 @@ void InlayHintCollector::handle(const ArgumentListSyntax& syntax) {
         !syntax.parent)
         return;
 
-    const auto* sub = m_analysis.getArgumentSubroutine(syntax);
-    const auto formalArgs = sub ? sub->getArguments() : decltype(sub->getArguments()){};
+    const auto formals = m_analysis.getArgumentFormals(syntax);
     std::vector<SystemParameter> systemArgs;
-    if (!sub) {
+    if (!formals) {
         const auto* call = syntax.parent->as_if<InvocationExpressionSyntax>();
+        const auto* task = syntax.parent->as_if<ElabSystemTaskSyntax>();
         const auto* name = call ? call->left->getLastTokenPtr() : nullptr;
+        if (task)
+            name = &task->name;
+        std::optional<SystemTaskDoc> configuredDoc;
         const auto* docs = name ? m_analysis.getBuiltinCallDoc(*name) : nullptr;
+        if (!docs && name && name->kind == parsing::TokenKind::SystemIdentifier) {
+            const auto* configured = m_analysis.getCompilation()->getSystemSubroutine(name->valueText());
+            if (configured && !configured->getConfiguredSignature().empty()) {
+                configuredDoc.emplace(SystemTaskDoc{configured->getConfiguredSignature(), {}, {}});
+                docs = &*configuredDoc;
+            }
+        }
         if (!docs)
             return;
-        systemArgs = getSystemParameters(name->valueText(), docs->signature);
+        if (name->kind == parsing::TokenKind::SystemIdentifier) {
+            using Name = parsing::KnownSystemName;
+            const auto known = name->systemName();
+            if (known == Name::Display || known == Name::DisplayB || known == Name::DisplayO ||
+                known == Name::DisplayH) {
+                // Display accepts data before the first format string.
+                for (const auto* argument : syntax.parameters) {
+                    if (argument->getFirstToken().kind == parsing::TokenKind::StringLiteral) {
+                        addArgumentHint(*argument, "format");
+                        break;
+                    }
+                }
+                return;
+            }
+        }
+        const auto parameterName =
+            docs == getSystemMethodDoc(parsing::KnownSystemName::Index, ast::SymbolKind::Iterator)
+                ? "index" : name->valueText();
+        systemArgs = getSystemParameters(parameterName, docs->signature);
     }
     const auto count = std::min(syntax.parameters.size(),
-                                sub ? formalArgs.size() : systemArgs.size());
+                                formals ? formals->size() : systemArgs.size());
     for (size_t i = 0; i < count; i++) {
         m_ctx.checkpoint("during inlay hint collection");
         const auto& argument = *syntax.parameters[i];
+        if (argument.kind == SyntaxKind::EmptyArgument)
+            continue;
         if (argument.kind != SyntaxKind::OrderedArgument)
             break;
-        addArgumentHint(argument, sub ? formalArgs[i]->name : std::string_view(systemArgs[i].name));
+        addArgumentHint(argument, formals ? (*formals)[i]->name : std::string_view(systemArgs[i].name));
     }
 }
 

@@ -18,25 +18,25 @@ typedef struct packed {
           ^^^^^ Refs[4]
 
 } transaction_s;
-  ^^^^^^^^^^^^^ Refs[4]
+  ^^^^^^^^^^^^^ Refs[5]
 
 
 
 typedef struct packed {
 
     transaction_s request;
-    ^^^^^^^^^^^^^ Refs[4]
+    ^^^^^^^^^^^^^ Refs[5]
                   ^^^^^^^ Refs[6]
 
     transaction_s response;
-    ^^^^^^^^^^^^^ Refs[4]
+    ^^^^^^^^^^^^^ Refs[5]
                   ^^^^^^^^ Refs[4]
 
     logic [3:0] id;
                 ^^ Refs[2]
 
 } bus_packet_s;
-  ^^^^^^^^^^^^ Refs[2]
+  ^^^^^^^^^^^^ Refs[3]
 
 
 
@@ -55,7 +55,7 @@ typedef enum logic [1:0] {
     ^^^^^ Refs[3]
 
 } state_e;
-  ^^^^^^^ Refs[2]
+  ^^^^^^^ Refs[3]
 
 
 
@@ -74,7 +74,7 @@ typedef enum logic [2:0] {
     ^^^^^^^^^ Refs[2]
 
 } command_e;
-  ^^^^^^^^^ Refs[2]
+  ^^^^^^^^^ Refs[3]
 
 
 
@@ -90,21 +90,21 @@ module struct_enum_test(
 );
 
     transaction_s tx1, tx2;
-    ^^^^^^^^^^^^^ Refs[4]
+    ^^^^^^^^^^^^^ Refs[5]
                   ^^^ Refs[8]
                        ^^^ Refs[4]
 
     bus_packet_s packet;
-    ^^^^^^^^^^^^ Refs[2]
+    ^^^^^^^^^^^^ Refs[3]
                  ^^^^^^ Refs[10]
 
     state_e current_state, next_state;
-    ^^^^^^^ Refs[2]
+    ^^^^^^^ Refs[3]
             ^^^^^^^^^^^^^ Refs[8]
                            ^^^^^^^^^^ Refs[1]
 
     command_e cmd;
-    ^^^^^^^^^ Refs[2]
+    ^^^^^^^^^ Refs[3]
               ^^^ Refs[5]
 
 

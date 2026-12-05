@@ -10,7 +10,10 @@
 
 #include "slang/parsing/KnownSystemName.h"
 
-namespace slang::ast { enum class SymbolKind; }
+namespace slang::ast {
+enum class SymbolKind;
+class SubroutineSymbol;
+}
 
 namespace server {
 
@@ -31,9 +34,18 @@ struct SystemTaskDoc {
 /// nullptr if `name` is `Unknown` or the entry is not yet documented.
 const SystemTaskDoc* getSystemTaskDoc(slang::parsing::KnownSystemName name);
 
+/// Documents the task form of system calls whose behavior depends on statement context.
+const SystemTaskDoc* getSystemTaskStatementDoc(slang::parsing::KnownSystemName name);
+
 /// Receiver-specific documentation for methods sharing the same name.
 const SystemTaskDoc* getSystemMethodDoc(slang::parsing::KnownSystemName name,
                                       slang::ast::SymbolKind receiverKind);
+
+/// Select scope or object randomization documentation from a bound built-in.
+const SystemTaskDoc* getRandomizeDoc(const slang::ast::SubroutineSymbol& method);
+
+/// Render the iterator index signature with its effective method name.
+std::string getIteratorIndexSignature(std::string_view name);
 
 struct SystemParameter {
     std::string label;

@@ -15,6 +15,8 @@
 #include "slang/text/SourceManager.h"
 
 namespace slang::ast {
+class ForwardingTypedefSymbol;
+class Symbol;
 class Type;
 }
 
@@ -38,5 +40,15 @@ const slang::ast::Type& unwrapErrorType(const slang::ast::Type& type);
 
 /// Return the resolved target of an alias introduced by a type parameter.
 const slang::ast::Type* getTypeParameterTargetType(const slang::ast::Type& type);
+
+/// Returns the public declaration of an explicit non-ANSI data port, if any.
+const slang::syntax::ExplicitNonAnsiPortSyntax* getExplicitNonAnsiPort(
+    const slang::ast::Symbol& symbol);
+
+/// Finds the declaration of the source-level name represented by the symbol.
+slang::SourceLocation getReferenceDeclarationLocation(const slang::ast::Symbol& symbol);
+
+/// Returns the first forward declaration attached to a completed type.
+const slang::ast::ForwardingTypedefSymbol* getFirstForwardTypedef(const slang::ast::Symbol& symbol);
 
 } // namespace server

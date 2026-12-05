@@ -1,0 +1,244 @@
+[
+  {
+    "id": "comment-position-utf-16",
+    "lrm": "5.4,A.9.2,LSP 3.17",
+    "files": {
+      "top.sv": "module top;\n /*汉🙂*/ int «decl:sample»=1;\n initial begin\n  $display(/*汉🙂*/ «same:sample»);\n  $display(«other:sample»);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "same",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "sample"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "sample"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "same",
+          "other"
+        ]
+      }
+    ],
+    "positionEncoding": "utf-16",
+    "defects": [
+      "L01"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "comment-position-utf-8",
+    "lrm": "5.4,A.9.2,LSP 3.17",
+    "files": {
+      "top.sv": "module top;\n /*汉🙂*/ int «decl:sample»=1;\n initial begin\n  $display(/*汉🙂*/ «same:sample»);\n  $display(«other:sample»);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "same",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "sample"
+        ]
+      },
+      {
+        "at": "other",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "sample"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "same",
+          "other"
+        ]
+      }
+    ],
+    "positionEncoding": "utf-8",
+    "defects": [
+      "L01"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "diagnostic-position-utf-16",
+    "lrm": "5.4,A.9.2,LSP 3.17",
+    "files": {
+      "top.sv": "module top;\n initial $display(/*汉🙂*/ «unknown:missing_name»);\nendmodule\n"
+    },
+    "queries": [],
+    "positionEncoding": "utf-16",
+    "diagnosticAnchors": {
+      "unknown": "undeclared identifier"
+    },
+    "defects": [
+      "L01"
+    ],
+    "errors": {
+      "top.sv": [
+        "undeclared identifier"
+      ]
+    }
+  },
+  {
+    "id": "diagnostic-position-utf-8",
+    "lrm": "5.4,A.9.2,LSP 3.17",
+    "files": {
+      "top.sv": "module top;\n initial $display(/*汉🙂*/ «unknown:missing_name»);\nendmodule\n"
+    },
+    "queries": [],
+    "positionEncoding": "utf-8",
+    "diagnosticAnchors": {
+      "unknown": "undeclared identifier"
+    },
+    "defects": [
+      "L01"
+    ],
+    "errors": {
+      "top.sv": [
+        "undeclared identifier"
+      ]
+    }
+  },
+  {
+    "id": "whitespace-crlf-tab",
+    "lrm": "5.3,A.9.4",
+    "files": {
+      "top.sv": "module top;\r\n\tint\t«decl:flag» = 1;\r\n\tinitial\t$display(«ref:flag»);\r\nendmodule\r\n"
+    },
+    "queries": [
+      {
+        "at": "ref",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "flag"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "ref"
+        ]
+      }
+    ],
+    "defects": [
+      "L01"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "lexical-cross-file-utf-16",
+    "lrm": "5.4,A.9.2,LSP 3.17",
+    "positionEncoding": "utf-16",
+    "files": {
+      "pkg.sv": "package p;\r\n /*汉🙂*/ function int «decl:sample»(); return 1; endfunction\r\nendpackage\r\n",
+      "top.sv": "module top;\r\n int v;\r\n initial v = p::/*汉🙂*/ «use:sample»();\r\nendmodule\r\n"
+    },
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "sample"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "use"
+        ]
+      },
+      {
+        "at": "use",
+        "newName": "updated",
+        "edits": {
+          "decl": "updated",
+          "use": "updated"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L01"
+    ],
+    "errors": {
+      "pkg.sv": [],
+      "top.sv": []
+    }
+  },
+  {
+    "id": "lexical-cross-file-utf-8",
+    "lrm": "5.4,A.9.2,LSP 3.17",
+    "positionEncoding": "utf-8",
+    "files": {
+      "pkg.sv": "package p;\r\n /*汉🙂*/ function int «decl:sample»(); return 1; endfunction\r\nendpackage\r\n",
+      "top.sv": "module top;\r\n int v;\r\n initial v = p::/*汉🙂*/ «use:sample»();\r\nendmodule\r\n"
+    },
+    "outlineDeclarations": [
+      "decl"
+    ],
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "sample"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "use"
+        ]
+      },
+      {
+        "at": "use",
+        "newName": "updated",
+        "edits": {
+          "decl": "updated",
+          "use": "updated"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "L01"
+    ],
+    "errors": {
+      "pkg.sv": [],
+      "top.sv": []
+    }
+  }
+]

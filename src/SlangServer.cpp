@@ -412,6 +412,7 @@ lsp::InitializeResult SlangServer::getInitialize(const lsp::InitializeParams& pa
     }
 
     m_client.capabilities = SlangLspClient::Capabilities(params.capabilities);
+    lsp::PositionEncodingScope encoding(m_client.capabilities.utf8Positions);
 
     loadConfig();
     m_driver->completions.resolveEdits = m_client.capabilities.completionEditResolveSupported;
@@ -1074,8 +1075,18 @@ void SlangServer::onWaveformLoaded(const std::string& path) {
     }
 }
 
+static bool isCallableHierarchyItem(const lsp::CallHierarchyItem& item) {
+    return item.kind == lsp::SymbolKind::Function || item.kind == lsp::SymbolKind::Method ||
+           item.kind == lsp::SymbolKind::Constructor;
+}
+
 std::optional<std::vector<lsp::CallHierarchyItem>> SlangServer::getDocPrepareCallHierarchy(
     const lsp::CallHierarchyPrepareParams& params, lsp::RequestContext ctx) {
+    auto callables =
+        m_driver->getCallableHierarchyItems(params.textDocument.uri, params.position, ctx);
+    if (!callables.empty())
+        return callables;
+
     m_driver->requireFixedScopeQueryCoordinates(params.textDocument.uri);
     if (!m_driver->comp) {
         ERROR("No compilation available, cannot trace cones");
@@ -1089,6 +1100,9 @@ std::optional<std::vector<lsp::CallHierarchyItem>> SlangServer::getDocPrepareCal
 std::optional<std::vector<lsp::CallHierarchyIncomingCall>> SlangServer::
     getCallHierarchyIncomingCalls(const lsp::CallHierarchyIncomingCallsParams& params,
                                   lsp::RequestContext ctx) {
+    if (isCallableHierarchyItem(params.item))
+        return m_driver->getCallableHierarchyIncoming(params.item, ctx);
+
     if (!m_driver->comp) {
         ERROR("No compilation available, cannot trace cones");
         return std::nullopt;
@@ -1115,15 +1129,12 @@ std::optional<std::vector<lsp::CallHierarchyIncomingCall>> SlangServer::
 }
 
 std::optional<std::vector<lsp::CallHierarchyOutgoingCall>> SlangServer::
-    getCallHierarchyOutgoingCalls(const lsp::CallHierarchyOutgoingCallsParams&) {
+    getCallHierarchyOutgoingCalls(const lsp::CallHierarchyOutgoingCallsParams& params,
+                                  lsp::RequestContext ctx) {
+    if (isCallableHierarchyItem(params.item))
+        return m_driver->getCallableHierarchyOutgoing(params.item, ctx);
+
     m_client.showWarning("Load tracing through the call hierarchy is not currently supported");
-
-    // This was removed since showing loads through this route can't work accross files - it doesn't
-    // fit this lsp method.
-
-    // In the future we can add:
-    // - Actual call hierarchies, although these won't be very deep/useful in hdl, but perhaps dv
-    // - Module Hierarchies
     return std::nullopt;
 }
 
@@ -2181,15 +2192,10 @@ void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
                 else {
                     auto& edit = rfl::get<lsp::TextDocumentContentChangePartial>(
                         params.contentChanges[0]);
-                    const auto& start = edit.range.start;
-                    const bool utf8 = m_client.capabilities.utf8Positions;
-                    auto loc = m_driver->sm.getSourceLocation(doc->getBuffer(), start.line + 1,
-                                                              utf8 ? start.character + 1 : 1);
+                    auto loc = toSourceLocation(doc->getBuffer(), edit.range.start, m_driver->sm);
                     if (!loc)
                         throw std::runtime_error("invalid edit location");
                     offset = loc->offset();
-                    if (!utf8)
-                        offset += utf16ColumnToByte(doc->getText().substr(offset), start.character);
                 }
                 m_methodScope = std::make_unique<MethodScopeOverlay>(*m_driver, m_config,
                                                                      params.textDocument.uri,

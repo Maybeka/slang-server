@@ -262,9 +262,9 @@ private:
                                        const lsp::RequestContext& ctx) const;
     const ModuleDocIndex& moduleDocIndex(const lsp::RequestContext& ctx) const;
 
-    /// The Slang documents this compilation is based on, keyed by their absolute source path so
-    /// path-driven lookups (LSP URIs, symbol source locations) avoid scanning every doc.
-    std::unordered_map<std::string, std::shared_ptr<SlangDoc>> m_documents;
+    /// The compilation units in SourceLoader order, with path-driven lookups into that sequence.
+    std::vector<std::shared_ptr<SlangDoc>> m_documents;
+    std::unordered_map<std::string, size_t> m_documentIndices;
 
     /// Maps a declared module (/interface/program/class) name to the document that declares it.
     /// Built on demand when the full model owns the exact module-document input trees.

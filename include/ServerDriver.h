@@ -51,6 +51,11 @@ class ServerDriver {
     friend class SlangDoc;
     std::shared_ptr<driver::Driver> m_driverOwner;
     std::shared_ptr<SourceStorageRegistry> m_sourceRegistry;
+    struct RenameEdits {
+        std::string_view name;
+        std::string_view spelling;
+        std::vector<std::pair<lsp::Location, std::string>> connections;
+    };
     bool m_stagedRetirement = false;
     static std::unique_ptr<ServerDriver> isolateFixedProviderSources(
         std::unique_ptr<ServerDriver> prepared, const std::vector<std::string>& buildfiles,
@@ -379,7 +384,15 @@ public:
     std::optional<std::vector<lsp::Location>> getDocReferences(const URI& uri,
                                                                const lsp::Position& position,
                                                                bool includeDeclaration,
-                                                               const lsp::RequestContext& ctx = {});
+                                                               const lsp::RequestContext& ctx = {},
+                                                               RenameEdits* rename = nullptr);
+
+    std::vector<lsp::CallHierarchyItem> getCallableHierarchyItems(
+        const URI& uri, const lsp::Position& position, const lsp::RequestContext& ctx);
+    std::vector<lsp::CallHierarchyIncomingCall> getCallableHierarchyIncoming(
+        const lsp::CallHierarchyItem& item, const lsp::RequestContext& ctx);
+    std::vector<lsp::CallHierarchyOutgoingCall> getCallableHierarchyOutgoing(
+        const lsp::CallHierarchyItem& item, const lsp::RequestContext& ctx);
 
     /// @brief Renames a symbol in a document
     /// @param uri The URI of the document
@@ -414,9 +427,6 @@ public:
     size_t getWsRelativePathOffset(std::string_view path) const {
         return path.starts_with(m_workspacePathPrefix) ? m_workspacePathPrefix.size() : 0;
     }
-
-    /// Map from macro name to the config/build file that defined it
-    flat_hash_map<std::string, std::filesystem::path> m_defineSources;
 
     /// When true (default in `SLANG_DEBUG` builds), `getDocHover` returns a synthetic
     /// `**Token:** ...` hover for tokens with no resolved definition. Tests turn this off so
@@ -485,6 +495,11 @@ private:
                                                          const parsing::Token& token,
                                                          const syntax::SyntaxNode& referenceSyntax,
                                                          const lsp::RequestContext& ctx);
+    std::optional<DefinitionInfo> traceNestedMacroDefinitions(const ShallowAnalysis& analysis,
+                                                               const parsing::Token& token,
+                                                               const lsp::RequestContext& ctx);
+    std::optional<PackageIncludeContext> getMacroTraceContext(const ShallowAnalysis& analysis,
+                                                              const lsp::RequestContext& ctx);
 
     /// Set of URIs for documents that are explicitly opened by the client
     flat_hash_set<URI> m_openDocs;
@@ -707,6 +722,11 @@ private:
     void addMemberReferences(std::vector<lsp::Location>& references,
                              const ast::Symbol& parentSymbol, const ast::Symbol& targetSymbol,
                              bool isTypeMember = false, const lsp::RequestContext& ctx = {});
+
+    bool addCompilationUnitReferences(std::vector<lsp::Location>& references,
+                                      const ShallowAnalysis& analysis, const ast::Scope& unit,
+                                      SourceLocation declaration, std::string_view name,
+                                      bool forRename, const lsp::RequestContext& ctx);
 
     void publishInactiveRegions(SlangDoc& doc, const lsp::RequestContext& ctx = {},
                                 std::shared_ptr<ShallowAnalysis> analysis = {});

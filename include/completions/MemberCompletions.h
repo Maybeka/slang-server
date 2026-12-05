@@ -33,8 +33,11 @@ namespace server::completions {
 class MemberCompletionQuery : public CompletionQuery {
 public:
     static std::unique_ptr<CompletionQuery> createLexical(lsp::Range replacementRange,
+                                                          slang::SourceLocation cursor,
                                                           bool followedByCall,
-                                                          bool followedByInstantiation);
+                                                          bool followedByInstantiation,
+                                                          const slang::parsing::Token*
+                                                              constructorPrefix = nullptr);
 
     static std::unique_ptr<CompletionQuery> createMemberAccess(lsp::Range replacementRange,
                                                                const slang::parsing::Token* dot,
@@ -79,6 +82,11 @@ protected:
         std::string_view documentUri, bool labelOnly = false, bool deferCallableEdit = false,
         std::string_view completionLabel = {}, const slang::parsing::Token* receiver = nullptr);
 
+    static lsp::CompletionItem getCompletion(const slang::ast::Symbol& symbol,
+                                             const slang::ast::Scope* currentScope,
+                                             std::string_view documentUri, bool labelOnly,
+                                             bool deferCallableEdit);
+
 private:
     struct CompletionData {
         std::string documentUri;
@@ -94,10 +102,6 @@ private:
     };
 
     static lsp::CompletionItemKind getCompletionKind(const slang::ast::Symbol& symbol);
-    static lsp::CompletionItem getCompletion(const slang::ast::Symbol& symbol,
-                                             const slang::ast::Scope* currentScope,
-                                             std::string_view documentUri, bool labelOnly,
-                                             bool deferCallableEdit);
 };
 
 } // namespace server::completions

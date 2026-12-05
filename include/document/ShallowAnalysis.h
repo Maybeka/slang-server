@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "slang/analysis/AnalysisManager.h"
@@ -34,6 +35,7 @@
 #include "slang/syntax/SyntaxTree.h"
 #include "slang/text/SourceLocation.h"
 #include "slang/text/SourceManager.h"
+#include "slang/util/FlatMap.h"
 namespace slang {
 class DiagnosticEngine;
 }
@@ -103,14 +105,47 @@ public:
     // @return *Pointer* to the referenced symbol, or nullptr if not found
     const slang::ast::Symbol* getSymbolAt(slang::SourceLocation loc) const;
 
-    const ast::SubroutineSymbol* getArgumentSubroutine(
+    class CallFormals {
+    public:
+        using SubroutineFormals = std::span<const ast::FormalArgumentSymbol* const>;
+        using AssertionFormals = std::span<const ast::AssertionPortSymbol* const>;
+
+        CallFormals(SubroutineFormals formals) : entries(formals) {}
+        CallFormals(AssertionFormals formals) : entries(formals) {}
+
+        size_t size() const;
+        const ast::Symbol* operator[](size_t index) const;
+        std::optional<size_t> indexOf(std::string_view name) const;
+
+    private:
+        std::variant<SubroutineFormals, AssertionFormals> entries;
+    };
+
+    static std::optional<CallFormals> getCallableFormals(const ast::Symbol& target);
+    std::optional<CallFormals> getArgumentFormals(
         const syntax::ArgumentListSyntax& arguments) const;
+    const ast::CheckerInstanceSymbol* getCheckerInstance(
+        const syntax::HierarchicalInstanceSyntax& instance) const;
+    const ast::Type* getConstructedType(const syntax::NewClassExpressionSyntax& expression) const;
+    const ast::Type* getNewCompletionTarget(const parsing::Token& keywordPrefix) const;
+    static const ast::GenericClassDefSymbol* findGenericClass(
+        const syntax::ClassNameSyntax& name, const ast::ASTContext& context);
 
     /// Bind the receiver of a written member access when symbol lookup is insufficient.
     const ast::Expression* getMemberReceiver(const parsing::Token& dot, bool macroOnly) const;
     const ast::Type* getMemberReceiverType(const parsing::Token& dot, bool macroOnly) const;
-    const SystemTaskDoc* getBuiltinCallDoc(const parsing::Token& name) const;
-    bool isArrayIteratorReceiver(const parsing::Token& dot) const;
+    const SystemTaskDoc* getBuiltinCallDoc(
+        const parsing::Token& name,
+        std::optional<lsp::SignatureInformation>* arraySignature = nullptr,
+        parsing::Token* declaration = nullptr) const;
+    std::string_view getArrayIteratorIndexMethod(const parsing::Token& dot,
+                                                parsing::Token* declaration = nullptr) const;
+    struct RandomizeCompletions {
+        std::vector<const ast::Symbol*> members;
+        const ast::Scope* caller = nullptr;
+    };
+    std::optional<RandomizeCompletions> getRandomizeCompletions(SourceLocation loc,
+                                                              bool localOnly) const;
 
     /// @brief Gets the AST scope at a specific source location
     /// @param loc The source location to query
@@ -176,6 +211,37 @@ public:
     std::optional<std::string> getDesignInstancePathAtToken(
         const slang::parsing::Token* token) const;
 
+    /// Resolve an instantiation or hierarchical name in the already active configured design.
+    SymbolList getBoundProviderSymbolsAtToken(const slang::parsing::Token& token,
+                                              const slang::syntax::SyntaxNode& syntax) const;
+
+    struct InterfaceTypeMemberBindings {
+        SymbolList symbols;
+        bool complete = true;
+    };
+    /// Resolve a class member reached through a shared interface-port typedef in each instance.
+    std::optional<InterfaceTypeMemberBindings> getInterfaceTypeMemberBindings(
+        const slang::parsing::Token& token, const slang::syntax::SyntaxNode& syntax) const;
+    /// Resolve configuration syntax by its role in the active design.
+    std::optional<SymbolList> getConfigSymbolsAtToken(const slang::parsing::Token& token,
+                                                     const slang::syntax::SyntaxNode& syntax) const;
+    SymbolList getReferenceSymbolsAtToken(const slang::parsing::Token* token) const;
+
+    struct ClockingSignalBinding {
+        const ast::ClockVarSymbol* clockvar;
+        const ast::Symbol* source;
+    };
+    slang::SmallVector<ClockingSignalBinding, 2> getImplicitClockingSignals(
+        const slang::parsing::Token& token) const;
+    const ast::Type* getCoverageBinItemType(slang::SourceLocation loc) const;
+    /// Collect resolved rule references in the full design, including other configuration files.
+    bool addConfigReferences(std::vector<lsp::Location>& references,
+                             slang::SourceLocation targetLocation, std::string_view name,
+                             bool forRename, const lsp::RequestContext& ctx) const;
+    bool addBindReferences(std::vector<lsp::Location>& references,
+                           slang::SourceLocation targetLocation, std::string_view name,
+                           bool forRename, const lsp::RequestContext& ctx) const;
+
     /// Return the selected full-design connection for an interface port, if available.
     const InterfaceConnection* getActiveInterfaceConnection(
         const slang::ast::InterfacePortSymbol& port) const {
@@ -195,7 +261,15 @@ public:
     /// @brief Gets all AST symbols that a token refers to. A source token can denote multiple
     /// elaborated symbols, or both sides of an implicit connection.
     slang::SmallVector<const slang::ast::Symbol*, 2> getSymbolsAtToken(
-        const slang::parsing::Token* node) const;
+        const slang::parsing::Token* node, const slang::syntax::SyntaxNode* parent = nullptr) const;
+
+    struct ExternFormalBinding {
+        const slang::ast::Symbol* symbol;
+        const slang::syntax::SyntaxNode* prototypeDeclaration;
+        slang::parsing::Token prototypeName;
+    };
+    std::optional<ExternFormalBinding> getExternFormalBinding(
+        const slang::parsing::Token& token, const slang::syntax::SyntaxNode& syntax) const;
 
     /// @brief Gets the implicit per-iteration parameters for a loop-header genvar token.
     std::span<const slang::ast::ParameterSymbol* const> getGenvarIterationParametersAtToken(
@@ -242,6 +316,26 @@ public:
                             slang::SourceLocation targetLocation, std::string_view targetName,
                             const lsp::RequestContext& ctx = {}) const;
 
+    struct PathPulseTerminal {
+        const slang::ast::Symbol* symbol;
+        slang::SourceRange range;
+    };
+
+    /// Returns the port bindings and physical subranges within a PATHPULSE identifier.
+    slang::SmallVector<PathPulseTerminal, 2> getPathPulseTerminals(
+        const slang::parsing::Token& token) const;
+
+    static bool hasExpandedName(const slang::syntax::SyntaxTree& tree, std::string_view name,
+                                const lsp::RequestContext& ctx);
+
+    bool collectMacroRenameUses(std::span<const slang::SourceLocation> targets,
+                                std::string_view name, std::vector<lsp::Location>& edits,
+                                std::vector<lsp::Location>& otherBindings,
+                                const lsp::RequestContext& ctx) const;
+
+    static std::optional<slang::SourceRange> editableMacroArgument(
+        slang::SourceLocation location, std::string_view name, const SourceManager& sources);
+
     /// @brief Runs analysis on the shallow compilation and returns diagnostics
     /// @return The analysis diagnostics (owned by internal AnalysisManager)
     const Diagnostics& getAnalysisDiags() { return m_shallowCompilation->getAnalysisDiags(); }
@@ -263,8 +357,35 @@ private:
 
     /// Symbol indexer for syntax->symbol mappings of definitions; Used for lookups
     mutable SymbolIndexer m_symbolIndexer;
+    mutable std::optional<std::vector<const ast::InstanceSymbol*>> m_boundInstances;
+    const std::vector<const ast::InstanceSymbol*>& getBoundInstances() const;
+    std::optional<SymbolList> getBindSymbolsAtToken(const parsing::Token& token,
+                                                   const syntax::SyntaxNode& syntax) const;
     mutable slang::flat_hash_map<const slang::parsing::Token*, const slang::ast::Expression*>
         m_memberReceivers;
+    struct RandomizeCallQuery {
+        const ast::Scope* objectClass = nullptr;
+        const ast::Scope* caller = nullptr;
+        const syntax::ParenExpressionListSyntax* restrictions = nullptr;
+        slang::SmallVector<std::string_view, 2> restrictedNames;
+        struct ConstraintLoop {
+            SourceRange body;
+            slang::SmallVector<const ast::Symbol*, 2> variables;
+        };
+        std::vector<ConstraintLoop> loops;
+        slang::flat_hash_map<SourceLocation, const ast::Symbol*> bindings;
+    };
+    enum class RandomizeRegion { Arguments, Restrictions, Body };
+    struct RandomizeSite {
+        const RandomizeCallQuery* call;
+        RandomizeRegion region;
+    };
+    mutable slang::flat_hash_map<const syntax::SyntaxNode*, RandomizeCallQuery> m_randomizeCalls;
+    std::optional<RandomizeSite> getRandomizeSite(const syntax::SyntaxNode& syntax,
+                                                  SourceLocation loc) const;
+    void bindRandomizeCall(RandomizeCallQuery& query, const syntax::ExpressionSyntax& method,
+                           const syntax::InvocationExpressionSyntax* invocation,
+                           const syntax::ArrayOrRandomizeMethodExpressionSyntax* with) const;
 
     struct IncludeTargets {
         slang::flat_hash_map<slang::SourceLocation, slang::BufferID> byDirective;
@@ -291,16 +412,36 @@ private:
     };
     mutable slang::flat_hash_map<const slang::syntax::SyntaxNode*, std::vector<ArrayIteratorScope>>
         m_arrayIteratorScopes;
+    mutable slang::flat_hash_map<const slang::syntax::ExpressionSyntax*,
+                                 const slang::ast::Expression*>
+        m_arrayMethodCalls;
+    mutable slang::flat_hash_set<const slang::syntax::SyntaxNode*> m_boundPatternRegions;
+    mutable slang::flat_hash_map<slang::SourceLocation, SymbolList> m_patternBindings;
+    mutable slang::flat_hash_map<const slang::syntax::SyntaxNode*, InterfaceTypeMemberBindings>
+        m_interfaceTypeMemberBindings;
+    std::optional<SymbolList> getPatternBindings(const parsing::Token& token,
+                                                 const syntax::SyntaxNode& syntax) const;
+    mutable slang::flat_hash_set<const slang::syntax::SyntaxNode*> m_indexedConstraintLoops;
+    mutable slang::flat_hash_map<slang::SourceLocation, SymbolList> m_constraintLoopBindings;
+    const SymbolList* getConstraintLoopBindings(const parsing::Token& token,
+                                                const syntax::SyntaxNode& syntax) const;
+    const slang::ast::Expression& bindArrayMethodCall(const syntax::ExpressionSyntax& syntax,
+                                                       const ast::Scope& scope) const;
+    std::optional<lsp::SignatureInformation> getArrayMethodSignature(
+        const parsing::Token& dot, const ast::Type& receiver, const ast::SystemSubroutine& method,
+        const SystemTaskDoc& docs) const;
     const slang::ast::Scope* getArrayIteratorScope(const slang::syntax::SyntaxNode& syntax,
                                                    slang::SourceLocation loc) const;
 
     const GenvarElaboration* getGenvarElaborationAtToken(const slang::parsing::Token* node) const;
 
-    const ast::SubroutineSymbol* getConstructor(
-        const syntax::NewClassExpressionSyntax& expression) const;
+    const ast::Scope* getDeclaredAggregateScope(const syntax::StructUnionTypeSyntax& type) const;
+    const ast::CoverageBinSymbol* getCoverageWithBin(const syntax::SyntaxNode* syntax,
+                                                     slang::SourceLocation loc) const;
 
     const slang::ast::Symbol* getAssignmentPatternTargetSymbol(
         const slang::syntax::AssignmentPatternExpressionSyntax& pattern) const;
+    const ast::Symbol* getExpressionTargetSymbol(const syntax::ExpressionSyntax& expression) const;
 
     const slang::ast::Scope* getAssignmentPatternTargetScope(
         const slang::syntax::AssignmentPatternExpressionSyntax& pattern) const;

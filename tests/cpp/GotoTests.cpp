@@ -373,7 +373,8 @@ endmodule
 )");
     CHECK(doc.getDiagnostics().empty());
     for (const auto& [call, method, signature] : {
-             std::tuple{"a.randomize(value)", "randomize", "function int randomize([variable_list])"},
+             std::tuple{"a.randomize(value)", "randomize",
+                        "function int randomize([null | variable_list])"},
              std::tuple{"a.srandom(7)", "srandom", "function void srandom(input int seed)"},
              std::tuple{"a.rand_mode(0)", "rand_mode", "function void rand_mode(input bit"},
              std::tuple{"a.constraint_mode(0)", "constraint_mode", "function void constraint_mode(input bit"},
@@ -1101,8 +1102,15 @@ TEST_CASE("GotoDefinition_AllIndexedMacroDefinitions") {
     auto use = server.openFile("use_macro.sv", R"(
 `ifdef DUPLICATE_MACRO
 `endif
+module top;
+    initial $display(`DUPLICATE_MACRO);
+endmodule
 )");
-    auto cursor = use.after("`ifdef ");
+    auto condition = use.after("`ifdef ");
+    CHECK(condition.getDefinitions().empty());
+    CHECK_FALSE(use.getHoverAt(condition.m_offset));
+
+    auto cursor = use.after("$display(");
 
     auto defs = cursor.getDefinitions();
     REQUIRE(defs.size() == 2);

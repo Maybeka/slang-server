@@ -1,0 +1,6132 @@
+[
+  {
+    "id": "module-class-single-property",
+    "lrm": "8.5",
+    "files": {
+      "top.sv": "module top;\n class A;\n  int «decl:value»=1;\n endclass\n A obj=new;\n initial $display(obj.«use:value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Property",
+          "int"
+        ]
+      }
+    ],
+    "defects": [
+      "S001"
+    ]
+  },
+  {
+    "id": "module-class-single-property-no-build",
+    "lrm": "8.5",
+    "files": {
+      "top.sv": "module top;\n class A;\n  int «decl:value»=1;\n endclass\n A obj=new;\n initial $display(obj.«use:value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Property",
+          "int"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S001"
+    ]
+  },
+  {
+    "id": "package-class-single-property",
+    "lrm": "8.5",
+    "files": {
+      "top.sv": "package library_pkg;\n class A;\n  int «decl:value»=1;\n endclass\nendpackage\nmodule top;\n library_pkg::A obj=new;\n initial $display(obj.«use:value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "Property",
+          "int"
+        ]
+      }
+    ],
+    "defects": [
+      "S001"
+    ]
+  },
+  {
+    "id": "std-user-enum-control",
+    "lrm": "6.19,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nclass Worker; typedef enum {«wait_def:WAITING», WORK} state; endclass\n    Worker::state s = Worker::«use:WAITING»;\n    initial $display(s);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "wait_def"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S001"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-group-methods-and-formals",
+    "lrm": "19.3,19.8",
+    "files": {
+      "top.sv": "module top;\n covergroup «group:counter_group»(int «bound:limit»)\n   with function sample(int «formal:amount», bit «enabled:active»);\n  cp: coverpoint «use_amount:amount» iff («use_active:active») {\n   bins low[]={[0:«use_limit:limit»]};\n  }\n  second: coverpoint active;\n  x: cross cp, second;\n endgroup\n int covered,total;\n real r;\n counter_group h = «new:new»(.«named_limit:limit»(«ctor_arg:3»));\n initial begin\n  h.«sample:sample»(.«amount:amount»(«amount_value:2»), .«sample_active:active»(1'b1));\n  h.«name:set_inst_name»(«name_arg:\"example\"»);\n  h.«start:start»();\n  h.«stop:stop»();\n  r=h.«per:get_inst_coverage»(«covered_arg:covered»,total);\n  r=counter_group::«scope_cov:get_coverage»(«static_arg:covered»,total);\n  r=h.«member_cov:get_coverage»();\n  $display(r);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use_amount",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "use_active",
+        "definition": [
+          "enabled"
+        ]
+      },
+      {
+        "at": "use_limit",
+        "definition": [
+          "bound"
+        ]
+      },
+      {
+        "at": "new",
+        "hover": [
+          "counter_group"
+        ],
+        "definition": []
+      },
+      {
+        "at": "named_limit",
+        "definition": [
+          "bound"
+        ],
+        "completion": {
+          "limit": true
+        }
+      },
+      {
+        "at": "ctor_arg",
+        "signature": "function new(input int limit)"
+      },
+      {
+        "at": "sample",
+        "hover": [
+          "Built-in method",
+          "function void sample(input int amount, input bit active)"
+        ],
+        "definition": []
+      },
+      {
+        "at": "amount",
+        "definition": [
+          "formal"
+        ],
+        "completion": {
+          "amount": true
+        }
+      },
+      {
+        "at": "sample_active",
+        "definition": [
+          "enabled"
+        ],
+        "completion": {
+          "active": true
+        }
+      },
+      {
+        "at": "amount_value",
+        "signature": "function void sample(input int amount, input bit active)"
+      },
+      {
+        "at": "name",
+        "hover": [
+          "Built-in method",
+          "set_inst_name"
+        ],
+        "definition": []
+      },
+      {
+        "at": "name_arg",
+        "signature": "function void set_inst_name(input string name)"
+      },
+      {
+        "at": "start",
+        "hover": [
+          "Built-in method",
+          "start"
+        ],
+        "definition": []
+      },
+      {
+        "at": "stop",
+        "hover": [
+          "Built-in method",
+          "stop"
+        ],
+        "definition": []
+      },
+      {
+        "at": "per",
+        "hover": [
+          "Built-in method",
+          "get_inst_coverage"
+        ],
+        "definition": []
+      },
+      {
+        "at": "scope_cov",
+        "hover": [
+          "Built-in method",
+          "get_coverage"
+        ],
+        "definition": []
+      },
+      {
+        "at": "member_cov",
+        "hover": [
+          "Built-in method",
+          "get_coverage"
+        ],
+        "definition": []
+      },
+      {
+        "at": "covered_arg",
+        "signature": "function real get_inst_coverage(ref int covered_bins = 0, ref int total_bins = 0)"
+      },
+      {
+        "at": "static_arg",
+        "signature": "function real get_coverage(ref int covered_bins = 0, ref int total_bins = 0)"
+      }
+    ],
+    "defects": [
+      "S001",
+      "S068"
+    ]
+  },
+  {
+    "id": "coverage-group-methods-and-formals-no-build",
+    "lrm": "19.3,19.8",
+    "files": {
+      "top.sv": "module top;\n covergroup «group:counter_group»(int «bound:limit»)\n   with function sample(int «formal:amount», bit «enabled:active»);\n  cp: coverpoint «use_amount:amount» iff («use_active:active») {\n   bins low[]={[0:«use_limit:limit»]};\n  }\n  second: coverpoint active;\n  x: cross cp, second;\n endgroup\n int covered,total;\n real r;\n counter_group h = «new:new»(.«named_limit:limit»(«ctor_arg:3»));\n initial begin\n  h.«sample:sample»(.«amount:amount»(«amount_value:2»), .«sample_active:active»(1'b1));\n  h.«name:set_inst_name»(«name_arg:\"example\"»);\n  h.«start:start»();\n  h.«stop:stop»();\n  r=h.«per:get_inst_coverage»(«covered_arg:covered»,total);\n  r=counter_group::«scope_cov:get_coverage»(«static_arg:covered»,total);\n  r=h.«member_cov:get_coverage»();\n  $display(r);\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use_amount",
+        "definition": [
+          "formal"
+        ],
+        "hover": [
+          "amount"
+        ]
+      },
+      {
+        "at": "use_active",
+        "definition": [
+          "enabled"
+        ],
+        "hover": [
+          "active"
+        ]
+      },
+      {
+        "at": "use_limit",
+        "definition": [
+          "bound"
+        ],
+        "hover": [
+          "limit"
+        ]
+      },
+      {
+        "at": "new",
+        "hover": [
+          "counter_group"
+        ],
+        "definition": []
+      },
+      {
+        "at": "named_limit",
+        "definition": [
+          "bound"
+        ],
+        "completion": {
+          "limit": true
+        }
+      },
+      {
+        "at": "ctor_arg",
+        "signature": "function new(input int limit)"
+      },
+      {
+        "at": "sample",
+        "hover": [
+          "Built-in method",
+          "function void sample(input int amount, input bit active)"
+        ],
+        "definition": []
+      },
+      {
+        "at": "amount",
+        "definition": [
+          "formal"
+        ],
+        "completion": {
+          "amount": true
+        }
+      },
+      {
+        "at": "sample_active",
+        "definition": [
+          "enabled"
+        ],
+        "completion": {
+          "active": true
+        }
+      },
+      {
+        "at": "amount_value",
+        "signature": "function void sample(input int amount, input bit active)"
+      },
+      {
+        "at": "name",
+        "hover": [
+          "Built-in method",
+          "set_inst_name"
+        ],
+        "definition": []
+      },
+      {
+        "at": "name_arg",
+        "signature": "function void set_inst_name(input string name)"
+      },
+      {
+        "at": "start",
+        "hover": [
+          "Built-in method",
+          "start"
+        ],
+        "definition": []
+      },
+      {
+        "at": "stop",
+        "hover": [
+          "Built-in method",
+          "stop"
+        ],
+        "definition": []
+      },
+      {
+        "at": "per",
+        "hover": [
+          "Built-in method",
+          "get_inst_coverage"
+        ],
+        "definition": []
+      },
+      {
+        "at": "scope_cov",
+        "hover": [
+          "Built-in method",
+          "get_coverage"
+        ],
+        "definition": []
+      },
+      {
+        "at": "member_cov",
+        "hover": [
+          "Built-in method",
+          "get_coverage"
+        ],
+        "definition": []
+      },
+      {
+        "at": "covered_arg",
+        "signature": "function real get_inst_coverage(ref int covered_bins = 0, ref int total_bins = 0)"
+      },
+      {
+        "at": "static_arg",
+        "signature": "function real get_coverage(ref int covered_bins = 0, ref int total_bins = 0)"
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S001",
+      "S068"
+    ]
+  },
+  {
+    "id": "coverage-transition-constructor-repeat",
+    "lrm": "19.5",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  localparam int «begin_state:START» = 0;\n  localparam int «end_state:DONE» = 3;\n  bit [1:0] «state:status»;\n  bit «enabled:enabled»;\n  covergroup «type:cg»(input int «count:TICKS») @(posedge clk);\n    «point:cp»: coverpoint «source:status» iff («guard:enabled») {\n      bins «stable:stable»[] = («first:START» => «last:DONE»[*«repeats:TICKS»]);\n      bins hold = (START[*1:2] => DONE);\n      wildcard bins wildcard_values[] = {2'b?1};\n      ignore_bins ignored = {2};\n      illegal_bins illegal_value = {3'b001};\n      bins others = default sequence;\n    }\n  endgroup\n  cg h = new(2);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "repeats",
+        "definition": [
+          "count"
+        ]
+      }
+    ],
+    "defects": [
+      "S001",
+      "S072"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-transition-constructor-repeat-no-build",
+    "lrm": "19.5",
+    "files": {
+      "top.sv": "module top(input bit clk);\n  localparam int «begin_state:START» = 0;\n  localparam int «end_state:DONE» = 3;\n  bit [1:0] «state:status»;\n  bit «enabled:enabled»;\n  covergroup «type:cg»(input int «count:TICKS») @(posedge clk);\n    «point:cp»: coverpoint «source:status» iff («guard:enabled») {\n      bins «stable:stable»[] = («first:START» => «last:DONE»[*«repeats:TICKS»]);\n      bins hold = (START[*1:2] => DONE);\n      wildcard bins wildcard_values[] = {2'b?1};\n      ignore_bins ignored = {2};\n      illegal_bins illegal_value = {3'b001};\n      bins others = default sequence;\n    }\n  endgroup\n  cg h = new(2);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "repeats",
+        "definition": [
+          "count"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S001",
+      "S072"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "coverage-sample-guard-scopes",
+    "lrm": "19.8.1",
+    "files": {
+      "top.sv": "module top;\n  bit «outer:enabled»;\n  int outer_value;\n  covergroup cg(int «bound:bound») with function sample(int «signal:sampled», bit «guard:enabled»);\n    cp: coverpoint «read:sampled» iff («point_guard:enabled») {\n      bins active = {[0:«limit:bound»]} iff («bin_guard:enabled»);\n    }\n    static_cp: coverpoint outer_value;\n    mix: cross cp,static_cp iff («cross_guard:enabled»);\n  endgroup\n  cg h = new(3);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "point_guard",
+        "definition": [
+          "guard"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "bound"
+        ]
+      },
+      {
+        "at": "bin_guard",
+        "definition": [
+          "guard"
+        ]
+      },
+      {
+        "at": "cross_guard",
+        "definition": [
+          "guard"
+        ]
+      }
+    ],
+    "defects": [
+      "S001"
+    ]
+  },
+  {
+    "id": "coverage-sample-guard-scopes-no-build",
+    "lrm": "19.8.1",
+    "files": {
+      "top.sv": "module top;\n  bit «outer:enabled»;\n  int outer_value;\n  covergroup cg(int «bound:bound») with function sample(int «signal:sampled», bit «guard:enabled»);\n    cp: coverpoint «read:sampled» iff («point_guard:enabled») {\n      bins active = {[0:«limit:bound»]} iff («bin_guard:enabled»);\n    }\n    static_cp: coverpoint outer_value;\n    mix: cross cp,static_cp iff («cross_guard:enabled»);\n  endgroup\n  cg h = new(3);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "read",
+        "definition": [
+          "signal"
+        ]
+      },
+      {
+        "at": "point_guard",
+        "definition": [
+          "guard"
+        ]
+      },
+      {
+        "at": "limit",
+        "definition": [
+          "bound"
+        ]
+      },
+      {
+        "at": "bin_guard",
+        "definition": [
+          "guard"
+        ]
+      },
+      {
+        "at": "cross_guard",
+        "definition": [
+          "guard"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S001"
+    ]
+  },
+  {
+    "id": "decl-shapes-unpacked-struct-random-members",
+    "lrm": "7.2; 18.4; A.10 note 20",
+    "files": {
+      "top.sv": "\nmodule top;\n  class Packet;\n    rand struct {\n      (* note = \"random subtype\" *) rand int «next:next_value»;\n      randc bit [1:0] «state:state»;\n    } «inner:values»;\n    constraint c { «ref:values».«read:next_value» inside {[1:4]}; }\n    function int collect();\n      return «ref2:values».«read2:next_value» + «ref3:values».«read3:state»;\n    endfunction\n  endclass\n  Packet h = new;\n  initial $display(h.«object_values:values».«outside:next_value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ref",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "next"
+        ]
+      },
+      {
+        "at": "ref2",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "read2",
+        "definition": [
+          "next"
+        ]
+      },
+      {
+        "at": "ref3",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "read3",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "object_values",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "next"
+        ]
+      }
+    ],
+    "defects": [
+      "S001",
+      "S030"
+    ]
+  },
+  {
+    "id": "decl-shapes-unpacked-struct-random-members-package",
+    "lrm": "7.2; 18.4; A.10 note 20",
+    "files": {
+      "top.sv": "\npackage p;\n  class Packet;\n    rand struct {\n      (* note = \"random subtype\" *) rand int «next:next_value»;\n      randc bit [1:0] «state:state»;\n    } «inner:values»;\n    constraint c { «ref:values».«read:next_value» inside {[1:4]}; }\n    function int collect();\n      return «ref2:values».«read2:next_value» + «ref3:values».«read3:state»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Packet h = new;\n  initial $display(h.«object_values:values».«outside:next_value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ref",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "next"
+        ]
+      },
+      {
+        "at": "ref2",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "read2",
+        "definition": [
+          "next"
+        ]
+      },
+      {
+        "at": "ref3",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "read3",
+        "definition": [
+          "state"
+        ]
+      },
+      {
+        "at": "object_values",
+        "definition": [
+          "inner"
+        ]
+      },
+      {
+        "at": "outside",
+        "definition": [
+          "next"
+        ]
+      }
+    ],
+    "defects": [
+      "S001",
+      "S030"
+    ]
+  },
+  {
+    "id": "super-constructor-minimal",
+    "lrm": "8.17",
+    "files": {
+      "top.sv": "class Parent;\n function «def:new»(int arg); endfunction\nendclass\nclass Child extends Parent;\n function new(); super.«use:new»(1); endfunction\nendclass\nmodule top; Child handle = new(); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "def"
+        ]
+      }
+    ],
+    "defects": [
+      "S002"
+    ]
+  },
+  {
+    "id": "scoped-parameterized-constructor",
+    "lrm": "8.8,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Parent;\n  int n;\n  function «parent_ctor:new»(int n); this.n=n; endfunction\n endclass\n class Child #(type T=int) extends Parent;\n  T sample;\n  function «child_ctor:new»(T initial_value); super.«superctor:new»(1); this.sample=initial_value; endfunction\n endclass\n Parent obj = Child#(byte)::«typed:new»(«arg:3»);\n initial $display(obj.n);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "superctor",
+        "definition": [
+          "parent_ctor"
+        ]
+      },
+      {
+        "at": "typed",
+        "definition": [
+          "child_ctor"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function new(input T (aka byte) initial_value)"
+      }
+    ],
+    "defects": [
+      "S002"
+    ]
+  },
+  {
+    "id": "typed-constructor-specialization",
+    "lrm": "8.8,8.25",
+    "files": {
+      "top.sv": "class Parent; endclass\nclass Child #(type T=int) extends Parent;\n T data;\n function «def:new»(T data); this.data=data; endfunction\nendclass\nmodule top;\n Parent handle = Child#(byte)::«use:new»(«arg:1»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "def"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function new(input T (aka byte) data)"
+      }
+    ],
+    "defects": [
+      "S002"
+    ]
+  },
+  {
+    "id": "base-typed-constructor-control",
+    "lrm": "8.8",
+    "files": {
+      "top.sv": "class Base; endclass\nclass Child extends Base;\n function «def:new»(int value); endfunction\nendclass\nmodule top;\n Base handle = Child::«use:new»(«arg:1»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use",
+        "definition": [
+          "def"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function new(input int value)"
+      }
+    ],
+    "defects": [
+      "S002"
+    ]
+  },
+  {
+    "id": "class-visibility-completion",
+    "lrm": "8.18",
+    "files": {
+      "top.sv": "\nmodule top;\n class Base;\n  local int secret=1;\n  protected int inherited=2;\n  int public_field=3;\n  local function int secret_method(); return secret; endfunction\n  protected function int protected_method(); return inherited; endfunction\n  function int in_base();\n   return this.«base:public_field» + secret_method() + protected_method();\n  endfunction\n endclass\n class Child extends Base;\n  local int only_local=4;\n  function int in_child();\n   return this.«child:public_field» + this.inherited + protected_method() + only_local;\n  endfunction\n endclass\n Child inst=new;\n initial $display(inst.«outside:public_field»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "base",
+        "completion": {
+          "secret": 10,
+          "inherited": 10,
+          "public_field": 10,
+          "secret_method": 2,
+          "protected_method": 2
+        }
+      },
+      {
+        "at": "child",
+        "completion": {
+          "secret": null,
+          "inherited": 10,
+          "public_field": 10,
+          "secret_method": null,
+          "protected_method": 2,
+          "only_local": 10
+        }
+      },
+      {
+        "at": "outside",
+        "completion": {
+          "secret": null,
+          "inherited": null,
+          "public_field": 10,
+          "secret_method": null,
+          "protected_method": null,
+          "only_local": null
+        }
+      }
+    ],
+    "defects": [
+      "S004"
+    ]
+  },
+  {
+    "id": "class-contextual-visibility",
+    "lrm": "8.9–8.10; 8.18",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    local int «hidden:secret»;\n    protected int «protected:family»;\n    static int «static:global_count»;\n    int «public:visible»;\n    function int peek(Base other);\n      return other.«own_local:secret» + other.«own_protected:family»;\n    endfunction\n  endclass\n\n  class «derived:Child» extends Base;\n    local int «child_private:token»;\n    function int inspect(Base peer, Child sibling);\n      return peer.«base_prot:family» + sibling.«sibling_prot:family» +\n             sibling.«sibling_priv:token» + sibling.«sibling_public:visible»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Child «object:h» = new;\n  int value;\n  initial value = h.«use:visible» + p::Base::«type_static:global_count»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "own_local",
+        "definition": [
+          "hidden"
+        ]
+      },
+      {
+        "at": "own_protected",
+        "definition": [
+          "protected"
+        ]
+      },
+      {
+        "at": "base_prot",
+        "definition": [
+          "protected"
+        ]
+      },
+      {
+        "at": "sibling_prot",
+        "definition": [
+          "protected"
+        ]
+      },
+      {
+        "at": "sibling_priv",
+        "definition": [
+          "child_private"
+        ]
+      },
+      {
+        "at": "sibling_public",
+        "definition": [
+          "public"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "public"
+        ]
+      },
+      {
+        "at": "type_static",
+        "definition": [
+          "static"
+        ]
+      },
+      {
+        "at": "own_local",
+        "completion": {
+          "secret": true,
+          "family": true,
+          "visible": true
+        }
+      },
+      {
+        "at": "base_prot",
+        "completion": {
+          "secret": null,
+          "family": true,
+          "visible": true
+        }
+      },
+      {
+        "at": "sibling_priv",
+        "completion": {
+          "token": true,
+          "secret": null,
+          "visible": true
+        }
+      },
+      {
+        "at": "use",
+        "completion": {
+          "token": null,
+          "family": null,
+          "secret": null,
+          "visible": true
+        }
+      }
+    ],
+    "defects": [
+      "S004"
+    ]
+  },
+  {
+    "id": "class-contextual-visibility-no-build",
+    "lrm": "8.9–8.10; 8.18",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    local int «hidden:secret»;\n    protected int «protected:family»;\n    static int «static:global_count»;\n    int «public:visible»;\n    function int peek(Base other);\n      return other.«own_local:secret» + other.«own_protected:family»;\n    endfunction\n  endclass\n\n  class «derived:Child» extends Base;\n    local int «child_private:token»;\n    function int inspect(Base peer, Child sibling);\n      return peer.«base_prot:family» + sibling.«sibling_prot:family» +\n             sibling.«sibling_priv:token» + sibling.«sibling_public:visible»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Child «object:h» = new;\n  int value;\n  initial value = h.«use:visible» + p::Base::«type_static:global_count»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "own_local",
+        "definition": [
+          "hidden"
+        ]
+      },
+      {
+        "at": "own_protected",
+        "definition": [
+          "protected"
+        ]
+      },
+      {
+        "at": "base_prot",
+        "definition": [
+          "protected"
+        ]
+      },
+      {
+        "at": "sibling_prot",
+        "definition": [
+          "protected"
+        ]
+      },
+      {
+        "at": "sibling_priv",
+        "definition": [
+          "child_private"
+        ]
+      },
+      {
+        "at": "sibling_public",
+        "definition": [
+          "public"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "public"
+        ]
+      },
+      {
+        "at": "type_static",
+        "definition": [
+          "static"
+        ]
+      },
+      {
+        "at": "own_local",
+        "completion": {
+          "secret": true,
+          "family": true,
+          "visible": true
+        }
+      },
+      {
+        "at": "base_prot",
+        "completion": {
+          "secret": null,
+          "family": true,
+          "visible": true
+        }
+      },
+      {
+        "at": "sibling_priv",
+        "completion": {
+          "token": true,
+          "secret": null,
+          "visible": true
+        }
+      },
+      {
+        "at": "use",
+        "completion": {
+          "token": null,
+          "family": null,
+          "secret": null,
+          "visible": true
+        }
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S004"
+    ]
+  },
+  {
+    "id": "class-scope-static-completion",
+    "lrm": "8.9,8.10,8.23",
+    "files": {
+      "top.sv": "\nmodule top;\n class Packet;\n  static int total=1;\n  int data=2;\n  local static int internal=3;\n  static function int count(); return total+internal; endfunction\n  function int read(); return data; endfunction\n  typedef int word_t;\n endclass\n initial $display(Packet::«select:count»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "select",
+        "completion": {
+          "count": 2,
+          "total": 10,
+          "data": null,
+          "read": null,
+          "internal": null
+        }
+      }
+    ],
+    "defects": [
+      "S005"
+    ]
+  },
+  {
+    "id": "std-process-static-member-completion",
+    "lrm": "8,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process p = std::process::«self:self»();\n    std::process::state state_value;\n    initial begin\n      state_value = p.«status:status»();\n      p.«await_call:await»;\n      p.«kill_call:kill»;\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "self",
+        "definition": [],
+        "hover": [
+          "self",
+          "process"
+        ],
+        "completion": {
+          "FINISHED": true,
+          "RUNNING": true,
+          "WAITING": true,
+          "SUSPENDED": true,
+          "KILLED": true,
+          "state": true,
+          "self": true,
+          "kill": null,
+          "await": null,
+          "status": null,
+          "new": null
+        }
+      },
+      {
+        "at": "status",
+        "definition": [],
+        "hover": [
+          "status",
+          "state"
+        ],
+        "completion": {
+          "status": true,
+          "kill": true,
+          "await": true
+        }
+      },
+      {
+        "at": "await_call",
+        "definition": [],
+        "hover": [
+          "task",
+          "await"
+        ]
+      },
+      {
+        "at": "kill_call",
+        "definition": [],
+        "hover": [
+          "function",
+          "kill"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S005"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-process-static-member-completion-no-build",
+    "lrm": "8,9.7,G.6",
+    "files": {
+      "top.sv": "module host;\nstd::process p = std::process::«self:self»();\n    std::process::state state_value;\n    initial begin\n      state_value = p.«status:status»();\n      p.«await_call:await»;\n      p.«kill_call:kill»;\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "self",
+        "definition": [],
+        "hover": [
+          "self",
+          "process"
+        ],
+        "completion": {
+          "FINISHED": true,
+          "RUNNING": true,
+          "WAITING": true,
+          "SUSPENDED": true,
+          "KILLED": true,
+          "state": true,
+          "self": true,
+          "kill": null,
+          "await": null,
+          "status": null,
+          "new": null
+        }
+      },
+      {
+        "at": "status",
+        "definition": [],
+        "hover": [
+          "status",
+          "state"
+        ],
+        "completion": {
+          "status": true,
+          "kill": true,
+          "await": true
+        }
+      },
+      {
+        "at": "await_call",
+        "definition": [],
+        "hover": [
+          "task",
+          "await"
+        ]
+      },
+      {
+        "at": "kill_call",
+        "definition": [],
+        "hover": [
+          "function",
+          "kill"
+        ]
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": false,
+    "defects": [
+      "S005"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-weak-reference-named-and-statics",
+    "lrm": "8.30,G.7",
+    "files": {
+      "top.sv": "class «class_a:Node»;\n    int value;\nendclass\nmodule host;\n    Node «handle:object_a» = new;\n    «weak_class:weak_reference» #(Node) holder = «ctor:new»(.«referent_label:referent»(«arg:object_a»));\n    Node recovered;\n    initial begin\n       recovered = holder.«get:get»();\n       holder.«clear:clear»;\n       $display(std::weak_reference #(«type_arg:Node»)::«id:get_id»(.«obj_label:obj»(«id_arg:object_a»)));\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "weak_class",
+        "definition": [],
+        "hover": [
+          "weak_reference"
+        ]
+      },
+      {
+        "at": "ctor",
+        "definition": [],
+        "hover": [
+          "referent"
+        ]
+      },
+      {
+        "at": "referent_label",
+        "definition": [],
+        "completion": {
+          "referent": true
+        }
+      },
+      {
+        "at": "arg",
+        "definition": [
+          "handle"
+        ]
+      },
+      {
+        "at": "type_arg",
+        "definition": [
+          "class_a"
+        ]
+      },
+      {
+        "at": "id_arg",
+        "definition": [
+          "handle"
+        ]
+      },
+      {
+        "at": "get",
+        "definition": [],
+        "hover": [
+          "get",
+          "Node"
+        ],
+        "completion": {
+          "get": true,
+          "clear": true
+        }
+      },
+      {
+        "at": "clear",
+        "definition": [],
+        "hover": [
+          "clear"
+        ]
+      },
+      {
+        "at": "id",
+        "definition": [],
+        "hover": [
+          "longint",
+          "get_id"
+        ],
+        "completion": {
+          "get_id": true,
+          "clear": null,
+          "get": null
+        }
+      },
+      {
+        "at": "obj_label",
+        "definition": [],
+        "completion": {
+          "obj": true
+        }
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "Node",
+          "referent"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "id_arg",
+        "signatureContains": [
+          "Node",
+          "obj"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S005",
+      "S078"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-weak-reference-named-and-statics-no-build",
+    "lrm": "8.30,G.7",
+    "files": {
+      "top.sv": "class «class_a:Node»;\n    int value;\nendclass\nmodule host;\n    Node «handle:object_a» = new;\n    «weak_class:weak_reference» #(Node) holder = «ctor:new»(.«referent_label:referent»(«arg:object_a»));\n    Node recovered;\n    initial begin\n       recovered = holder.«get:get»();\n       holder.«clear:clear»;\n       $display(std::weak_reference #(«type_arg:Node»)::«id:get_id»(.«obj_label:obj»(«id_arg:object_a»)));\n    end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "weak_class",
+        "definition": [],
+        "hover": [
+          "weak_reference"
+        ]
+      },
+      {
+        "at": "ctor",
+        "definition": [],
+        "hover": [
+          "referent"
+        ]
+      },
+      {
+        "at": "referent_label",
+        "definition": [],
+        "completion": {
+          "referent": true
+        }
+      },
+      {
+        "at": "arg",
+        "definition": [
+          "handle"
+        ]
+      },
+      {
+        "at": "type_arg",
+        "definition": [
+          "class_a"
+        ]
+      },
+      {
+        "at": "id_arg",
+        "definition": [
+          "handle"
+        ]
+      },
+      {
+        "at": "get",
+        "definition": [],
+        "hover": [
+          "get",
+          "Node"
+        ],
+        "completion": {
+          "get": true,
+          "clear": true
+        }
+      },
+      {
+        "at": "clear",
+        "definition": [],
+        "hover": [
+          "clear"
+        ]
+      },
+      {
+        "at": "id",
+        "definition": [],
+        "hover": [
+          "longint",
+          "get_id"
+        ],
+        "completion": {
+          "get_id": true,
+          "clear": null,
+          "get": null
+        }
+      },
+      {
+        "at": "obj_label",
+        "definition": [],
+        "completion": {
+          "obj": true
+        }
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "Node",
+          "referent"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "id_arg",
+        "signatureContains": [
+          "Node",
+          "obj"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": false,
+    "defects": [
+      "S005",
+      "S078"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "class-specialization-overrides",
+    "lrm": "8.14,8.20,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Packet #(type «typ:T» = int, int «val:W» = 5);\n  T «property:value»;\n  bit [W-1:0] «wide:mask»;\n  virtual function T «method:convert»(T data);\n   return data;\n  endfunction\n endclass\n Packet #(.«type_name:T»(byte), .«value_name:W»(3)) narrow=new;\n Packet #(.T(int), .W(11)) wide=new;\n initial begin\n  narrow.«n_prop:value»=1;\n  wide.«w_prop:value»=2;\n  $display(narrow.«n_mask:mask», wide.«w_mask:mask»);\n  $display(narrow.«n_call:convert»(«n_arg:1»), wide.«w_call:convert»(«w_arg:2»));\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_name",
+        "definition": [
+          "typ"
+        ]
+      },
+      {
+        "at": "value_name",
+        "definition": [
+          "val"
+        ]
+      },
+      {
+        "at": "n_prop",
+        "definition": [
+          "property"
+        ],
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "w_prop",
+        "definition": [
+          "property"
+        ],
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "n_mask",
+        "definition": [
+          "wide"
+        ],
+        "hover": [
+          "[2:0]"
+        ]
+      },
+      {
+        "at": "w_mask",
+        "definition": [
+          "wide"
+        ],
+        "hover": [
+          "[10:0]"
+        ]
+      },
+      {
+        "at": "n_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "w_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "n_arg",
+        "signature": "function T (aka byte) convert(input T (aka byte) data)"
+      },
+      {
+        "at": "w_arg",
+        "signature": "function T (aka int) convert(input T (aka int) data)"
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "class-specialization-overrides-no-build",
+    "lrm": "8.14,8.20,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Packet #(type «typ:T» = int, int «val:W» = 5);\n  T «property:value»;\n  bit [W-1:0] «wide:mask»;\n  virtual function T «method:convert»(T data);\n   return data;\n  endfunction\n endclass\n Packet #(.«type_name:T»(byte), .«value_name:W»(3)) narrow=new;\n Packet #(.T(int), .W(11)) wide=new;\n initial begin\n  narrow.«n_prop:value»=1;\n  wide.«w_prop:value»=2;\n  $display(narrow.«n_mask:mask», wide.«w_mask:mask»);\n  $display(narrow.«n_call:convert»(«n_arg:1»), wide.«w_call:convert»(«w_arg:2»));\n end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_name",
+        "definition": [
+          "typ"
+        ]
+      },
+      {
+        "at": "value_name",
+        "definition": [
+          "val"
+        ]
+      },
+      {
+        "at": "n_prop",
+        "definition": [
+          "property"
+        ],
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "w_prop",
+        "definition": [
+          "property"
+        ],
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "n_mask",
+        "definition": [
+          "wide"
+        ],
+        "hover": [
+          "[2:0]"
+        ]
+      },
+      {
+        "at": "w_mask",
+        "definition": [
+          "wide"
+        ],
+        "hover": [
+          "[10:0]"
+        ]
+      },
+      {
+        "at": "n_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "w_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "n_arg",
+        "signature": "function T (aka byte) convert(input T (aka byte) data)"
+      },
+      {
+        "at": "w_arg",
+        "signature": "function T (aka int) convert(input T (aka int) data)"
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "named-parameters-from-extension",
+    "lrm": "8.13,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Base #(type «name:T»=int, int «width:N»=4);\n  T «property:data»;\n endclass\n class Derived extends Base#(.«tname:T»(byte), .«nname:N»(3));\n endclass\n Derived child=new;\n initial $display(child.«use:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "tname",
+        "definition": [
+          "name"
+        ]
+      },
+      {
+        "at": "nname",
+        "definition": [
+          "width"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "property"
+        ],
+        "hover": [
+          "byte"
+        ]
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "named-parameters-from-extension-no-build",
+    "lrm": "8.13,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Base #(type «name:T»=int, int «width:N»=4);\n  T «property:data»;\n endclass\n class Derived extends Base#(.«tname:T»(byte), .«nname:N»(3));\n endclass\n Derived child=new;\n initial $display(child.«use:data»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "tname",
+        "definition": [
+          "name"
+        ]
+      },
+      {
+        "at": "nname",
+        "definition": [
+          "width"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "property"
+        ],
+        "hover": [
+          "byte"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "interface-class-pure-method",
+    "lrm": "8.26",
+    "files": {
+      "top.sv": "\nmodule top;\n interface class Source #(type «type_param:T»=int);\n  pure virtual function T «prototype:read»(input T fallback);\n endclass\n class Reader implements «implements:Source»#(.«named_type:T»(int));\n  virtual function int «body:read»(input int fallback); return fallback + 1; endfunction\n endclass\n Reader obj=new;\n Source #(int) source=obj;\n initial $display(obj.«concrete:read»(1), source.«abstract:read»(«abstract_arg:2»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "named_type",
+        "definition": [
+          "type_param"
+        ]
+      },
+      {
+        "at": "concrete",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "abstract",
+        "definition": [
+          "prototype"
+        ],
+        "hover": [
+          "function"
+        ]
+      },
+      {
+        "at": "abstract_arg",
+        "signature": "function T (aka int) read(input T (aka int) fallback)"
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "interface-class-pure-method-no-build",
+    "lrm": "8.26",
+    "files": {
+      "top.sv": "\nmodule top;\n interface class Source #(type «type_param:T»=int);\n  pure virtual function T «prototype:read»(input T fallback);\n endclass\n class Reader implements «implements:Source»#(.«named_type:T»(int));\n  virtual function int «body:read»(input int fallback); return fallback + 1; endfunction\n endclass\n Reader obj=new;\n Source #(int) source=obj;\n initial $display(obj.«concrete:read»(1), source.«abstract:read»(«abstract_arg:2»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "named_type",
+        "definition": [
+          "type_param"
+        ]
+      },
+      {
+        "at": "concrete",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "abstract",
+        "definition": [
+          "prototype"
+        ],
+        "hover": [
+          "function"
+        ]
+      },
+      {
+        "at": "abstract_arg",
+        "signature": "function T (aka int) read(input T (aka int) fallback)"
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "package-class-named-specialization",
+    "lrm": "8.25",
+    "files": {
+      "top.sv": "package library_pkg;\n class A #(type «tdecl:T»=int, int «wdecl:W»=3);\n  T «decl:value»;\n endclass\nendpackage\nmodule top;\n library_pkg::A #(.«type_name:T»(byte), .«value_name:W»(6)) obj=new;\n initial $display(obj.«use:value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_name",
+        "definition": [
+          "tdecl"
+        ]
+      },
+      {
+        "at": "value_name",
+        "definition": [
+          "wdecl"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "byte"
+        ]
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "nested-specialized-type-members",
+    "lrm": "8.23,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Box #(type T=int);\n  typedef T «alias:word_t»;\n  class «nested:Nested»;\n   T «payload:payload»;\n  endclass\n endclass\n Box#(byte)::«use_alias:word_t» value;\n Box#(longint)::«use_nested:Nested» nested=new;\n initial $display(value,nested.«use_payload:payload»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use_alias",
+        "definition": [
+          "alias"
+        ],
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "use_nested",
+        "definition": [
+          "nested"
+        ]
+      },
+      {
+        "at": "use_payload",
+        "definition": [
+          "payload"
+        ],
+        "hover": [
+          "longint"
+        ]
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "nested-specialized-type-members-no-build",
+    "lrm": "8.23,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Box #(type T=int);\n  typedef T «alias:word_t»;\n  class «nested:Nested»;\n   T «payload:payload»;\n  endclass\n endclass\n Box#(byte)::«use_alias:word_t» value;\n Box#(longint)::«use_nested:Nested» nested=new;\n initial $display(value,nested.«use_payload:payload»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "use_alias",
+        "definition": [
+          "alias"
+        ],
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "use_nested",
+        "definition": [
+          "nested"
+        ]
+      },
+      {
+        "at": "use_payload",
+        "definition": [
+          "payload"
+        ],
+        "hover": [
+          "longint"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "specialization-class-scope-static",
+    "lrm": "8.9,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Box #(type T=int);\n  static T «value:sample»=1;\n  static function T «method:convert»(T value); return value; endfunction\n endclass\n initial $display(Box#(byte)::«byte_value:sample», Box#(longint)::«wide_call:convert»(«arg:2»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "byte_value",
+        "definition": [
+          "value"
+        ],
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "wide_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function T (aka longint) convert(input T (aka longint) value)"
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "specialization-class-scope-static-no-build",
+    "lrm": "8.9,8.25",
+    "files": {
+      "top.sv": "\nmodule top;\n class Box #(type T=int);\n  static T «value:sample»=1;\n  static function T «method:convert»(T value); return value; endfunction\n endclass\n initial $display(Box#(byte)::«byte_value:sample», Box#(longint)::«wide_call:convert»(«arg:2»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "byte_value",
+        "definition": [
+          "value"
+        ],
+        "hover": [
+          "byte"
+        ]
+      },
+      {
+        "at": "wide_call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "arg",
+        "signature": "function T (aka longint) convert(input T (aka longint) value)"
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "subroutine-parameterized-class-wrapper",
+    "lrm": "13.8",
+    "files": {
+      "top.sv": "package p;\n  class «type:Tools» #(type «param:T» = int, int «count:COUNT» = 2);\n    static function «ret:T» «method:sum»(input «port:T» «formal:value»,\n                                        input int «formal_count:n» = «default:COUNT»);\n      return «use:value» * «use_n:n»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  logic [7:0] result;\n  initial result = p::«cls:Tools»#(.«type_key:T»(byte), .«count_key:COUNT»(3))::\n      «call:sum»(.«named:value»(2), .«named_count:n»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ret",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "default",
+        "definition": [
+          "count"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "use_n",
+        "definition": [
+          "formal_count"
+        ]
+      },
+      {
+        "at": "cls",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "type_key",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "count_key",
+        "definition": [
+          "count"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "named_count",
+        "definition": [
+          "formal_count"
+        ]
+      },
+      {
+        "at": "named_count",
+        "signatureContains": [
+          "byte",
+          "int n"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "subroutine-parameterized-class-wrapper-no-build",
+    "lrm": "13.8",
+    "files": {
+      "top.sv": "package p;\n  class «type:Tools» #(type «param:T» = int, int «count:COUNT» = 2);\n    static function «ret:T» «method:sum»(input «port:T» «formal:value»,\n                                        input int «formal_count:n» = «default:COUNT»);\n      return «use:value» * «use_n:n»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  logic [7:0] result;\n  initial result = p::«cls:Tools»#(.«type_key:T»(byte), .«count_key:COUNT»(3))::\n      «call:sum»(.«named:value»(2), .«named_count:n»());\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ret",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "port",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "default",
+        "definition": [
+          "count"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "use_n",
+        "definition": [
+          "formal_count"
+        ]
+      },
+      {
+        "at": "cls",
+        "definition": [
+          "type"
+        ]
+      },
+      {
+        "at": "type_key",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "count_key",
+        "definition": [
+          "count"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "named_count",
+        "definition": [
+          "formal_count"
+        ]
+      },
+      {
+        "at": "named_count",
+        "signatureContains": [
+          "byte",
+          "int n"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "subroutine-parameterized-class-wrapper-formal",
+    "lrm": "13.8",
+    "files": {
+      "top.sv": "package p;\n  class «type:Tools» #(type «param:T» = int, int «count:COUNT» = 2);\n    static function «ret:T» «method:sum»(input «port:T» «formal:value»,\n                                        input int «formal_count:n» = «default:COUNT»);\n      return «use:value» * «use_n:n»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  logic [7:0] result;\n  initial result = p::«cls:Tools»#(.«type_key:T»(byte), .«count_key:COUNT»(3))::\n      «call:sum»(.«named:value»(2), .«named_count:n»());\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "item",
+        "edits": {
+          "formal": "item",
+          "use": "item",
+          "named": "item"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "subroutine-parameterized-class-wrapper-count",
+    "lrm": "13.8",
+    "files": {
+      "top.sv": "package p;\n  class «type:Tools» #(type «param:T» = int, int «count:COUNT» = 2);\n    static function «ret:T» «method:sum»(input «port:T» «formal:value»,\n                                        input int «formal_count:n» = «default:COUNT»);\n      return «use:value» * «use_n:n»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  logic [7:0] result;\n  initial result = p::«cls:Tools»#(.«type_key:T»(byte), .«count_key:COUNT»(3))::\n      «call:sum»(.«named:value»(2), .«named_count:n»());\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "count",
+        "newName": "MULT",
+        "edits": {
+          "count": "MULT",
+          "default": "MULT",
+          "count_key": "MULT"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "forward-parameterized-class-and-mutual-reference",
+    "lrm": "6.18; 8.25; 8.27",
+    "files": {
+      "top.sv": "package p;\n  typedef class «forward:Packet»;\n  class «index:Indexer»;\n    «early:Packet»#(.«early_ty:T»(byte), .«early_w:WIDTH»(8)) items[$];\n  endclass\n  class «body:Packet» #(type «t:T» = int, int «w:WIDTH» = 4);\n    «type_use:T» «value:result»;\n    logic [«width_use:WIDTH»-1:0] data_bits;\n    «use_index:Indexer» owner;\n  endclass : «close:Packet»\nendpackage\nmodule top;\n  p::«late:Packet»#(.«late_ty:T»(byte), .«late_w:WIDTH»(8)) h = new;\n  p::Indexer i = new;\n  byte «destination:observed»;\n  initial begin\n    i.items.push_back(h);\n    «dest_use:observed» = i.items[0].«member:result»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "early",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "early_ty",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "early_w",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "width_use",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "use_index",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "close",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "late",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "late_ty",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "late_w",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "dest_use",
+        "definition": [
+          "destination"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "body",
+        "references": [
+          "early",
+          "close",
+          "late"
+        ]
+      }
+    ],
+    "defects": [
+      "S006",
+      "S009"
+    ]
+  },
+  {
+    "id": "forward-parameterized-class-and-mutual-reference-no-build",
+    "lrm": "6.18; 8.25; 8.27",
+    "files": {
+      "top.sv": "package p;\n  typedef class «forward:Packet»;\n  class «index:Indexer»;\n    «early:Packet»#(.«early_ty:T»(byte), .«early_w:WIDTH»(8)) items[$];\n  endclass\n  class «body:Packet» #(type «t:T» = int, int «w:WIDTH» = 4);\n    «type_use:T» «value:result»;\n    logic [«width_use:WIDTH»-1:0] data_bits;\n    «use_index:Indexer» owner;\n  endclass : «close:Packet»\nendpackage\nmodule top;\n  p::«late:Packet»#(.«late_ty:T»(byte), .«late_w:WIDTH»(8)) h = new;\n  p::Indexer i = new;\n  byte «destination:observed»;\n  initial begin\n    i.items.push_back(h);\n    «dest_use:observed» = i.items[0].«member:result»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "early",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "early_ty",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "early_w",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "type_use",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "width_use",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "use_index",
+        "definition": [
+          "index"
+        ]
+      },
+      {
+        "at": "close",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "late",
+        "definition": [
+          "body"
+        ]
+      },
+      {
+        "at": "late_ty",
+        "definition": [
+          "t"
+        ]
+      },
+      {
+        "at": "late_w",
+        "definition": [
+          "w"
+        ]
+      },
+      {
+        "at": "dest_use",
+        "definition": [
+          "destination"
+        ]
+      },
+      {
+        "at": "member",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "body",
+        "references": [
+          "early",
+          "close",
+          "late"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S006",
+      "S009"
+    ]
+  },
+  {
+    "id": "decl-shapes-incomplete-nested-class-selector",
+    "lrm": "6.18; 8.23; A.2.2.1",
+    "files": {
+      "top.sv": "\npackage p;\n  typedef class «fwd:Forward»;\n  typedef «prefix:Forward»::«middle:Inner»#(.«type_label:T»(byte))::«word:Word» «result:Resolved»;\n  class «root:Forward»;\n    class «nested:Inner» #(parameter type «T:T»=int);\n      typedef «tuse:T» «word_decl:Word»;\n    endclass\n  endclass\nendpackage\nmodule top;\n  p::«resolved_use:Resolved» «local:value»;\n  initial $display(«use:value»);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "prefix",
+        "definition": [
+          "root"
+        ]
+      },
+      {
+        "at": "middle",
+        "definition": [
+          "nested"
+        ]
+      },
+      {
+        "at": "type_label",
+        "definition": [
+          "T"
+        ]
+      },
+      {
+        "at": "word",
+        "definition": [
+          "word_decl"
+        ]
+      },
+      {
+        "at": "tuse",
+        "definition": [
+          "T"
+        ]
+      },
+      {
+        "at": "resolved_use",
+        "definition": [
+          "result"
+        ]
+      },
+      {
+        "at": "use",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "use",
+        "hover": [
+          "byte"
+        ]
+      }
+    ],
+    "defects": [
+      "S006"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "decl-shapes-incomplete-nested-class-selector-T",
+    "lrm": "6.18; 8.23; A.2.2.1",
+    "files": {
+      "top.sv": "\npackage p;\n  typedef class «fwd:Forward»;\n  typedef «prefix:Forward»::«middle:Inner»#(.«type_label:T»(byte))::«word:Word» «result:Resolved»;\n  class «root:Forward»;\n    class «nested:Inner» #(parameter type «T:T»=int);\n      typedef «tuse:T» «word_decl:Word»;\n    endclass\n  endclass\nendpackage\nmodule top;\n  p::«resolved_use:Resolved» «local:value»;\n  initial $display(«use:value»);\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "T",
+        "newName": "Element",
+        "edits": {
+          "T": "Element",
+          "tuse": "Element",
+          "type_label": "Element"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S006"
+    ]
+  },
+  {
+    "id": "std-mailbox-completion-while-typing-new",
+    "lrm": "8.7,15.4,G.4",
+    "files": {
+      "top.sv": "module host;\nstd::mailbox #(int) handle = ne«cursor:;»\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:bound}": "0"
+          }
+        }
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S007"
+    ]
+  },
+  {
+    "id": "std-user-completion-while-typing-new",
+    "lrm": "8.7,13.5",
+    "files": {
+      "top.sv": "class Custom; endclass\nmodule host;\nCustom handle = ne«cursor:;»\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "cursor",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new"
+        }
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S007"
+    ]
+  },
+  {
+    "id": "std-user-constructor-completion-control",
+    "lrm": "8.7,13.5,15.4",
+    "files": {
+      "top.sv": "class Custom;\n    function new(int «size:bound»=0); endfunction\nendclass\nmodule host;\n    Custom handle = «ctor:new»(.«bound_label:bound»(«arg:4»));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ctor",
+        "completion": {
+          "new": true
+        }
+      },
+      {
+        "at": "bound_label",
+        "completion": {
+          "bound": true
+        },
+        "definition": [
+          "size"
+        ]
+      },
+      {
+        "at": "arg",
+        "signatureContains": [
+          "bound",
+          "= 0"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S007"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-mailbox-named-type-parameter",
+    "lrm": "8.25,15.4,G.4",
+    "files": {
+      "top.sv": "class «packet:Packet»; endclass\nmodule host;\n    std::mailbox #(.«param:T»(«type_actual:Packet»)) box = new;\n    Packet thing = new;\n    initial box.put(thing);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_actual",
+        "definition": [
+          "packet"
+        ]
+      },
+      {
+        "at": "param",
+        "definition": [],
+        "completion": {
+          "T": true
+        }
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S008"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "std-user-named-type-parameter-control",
+    "lrm": "8.25,15.4",
+    "files": {
+      "top.sv": "class Container #(type «generic:T»=int); endclass\nclass «packet:Packet»; endclass\nmodule host;\n    Container #(.«param:T»(«type_actual:Packet»)) box = new;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type_actual",
+        "definition": [
+          "packet"
+        ]
+      },
+      {
+        "at": "param",
+        "definition": [
+          "generic"
+        ],
+        "completion": {
+          "T": true
+        }
+      }
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "defects": [
+      "S008"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "forward-typedef",
+    "lrm": "6.18,8.27",
+    "files": {
+      "test.sv": "module top;\n typedef class «forward:Target»;\n class Owner;\n  «before:Target» handle;\n endclass\n class «def:Target»;\n  int payload;\n endclass : «ending:Target»\n «after:Target» item=new();\n initial $display(item.payload);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "def",
+        "newName": "Replacement",
+        "edits": {
+          "forward": "Replacement",
+          "before": "Replacement",
+          "def": "Replacement",
+          "ending": "Replacement",
+          "after": "Replacement"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "forward",
+        "newName": "Replacement",
+        "edits": {
+          "forward": "Replacement",
+          "before": "Replacement",
+          "def": "Replacement",
+          "ending": "Replacement",
+          "after": "Replacement"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S009"
+    ]
+  },
+  {
+    "id": "forward-struct-typedef",
+    "lrm": "6.18",
+    "files": {
+      "top.sv": "module top;\n  typedef struct «forward:record_t»;\n  «early:record_t» x;\n  typedef «second:record_t»;\n  typedef struct packed { logic [7:0] «field:data»; } «decl:record_t»;\n  «late:record_t» y;\n  initial x.«first_read:data» = y.«second_read:data»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "early",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "late",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "first_read",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "second_read",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "early",
+          "late"
+        ]
+      },
+      {
+        "at": "early",
+        "hover": [
+          "record_t"
+        ]
+      }
+    ],
+    "defects": [
+      "S009"
+    ]
+  },
+  {
+    "id": "forward-struct-typedef-no-build",
+    "lrm": "6.18",
+    "files": {
+      "top.sv": "module top;\n  typedef struct «forward:record_t»;\n  «early:record_t» x;\n  typedef «second:record_t»;\n  typedef struct packed { logic [7:0] «field:data»; } «decl:record_t»;\n  «late:record_t» y;\n  initial x.«first_read:data» = y.«second_read:data»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "early",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "late",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "first_read",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "second_read",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "decl",
+        "references": [
+          "early",
+          "late"
+        ]
+      },
+      {
+        "at": "early",
+        "hover": [
+          "record_t"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S009"
+    ]
+  },
+  {
+    "id": "forward-struct-typedef-decl",
+    "lrm": "6.18",
+    "files": {
+      "top.sv": "module top;\n  typedef struct «forward:record_t»;\n  «early:record_t» x;\n  typedef «second:record_t»;\n  typedef struct packed { logic [7:0] «field:data»; } «decl:record_t»;\n  «late:record_t» y;\n  initial x.«first_read:data» = y.«second_read:data»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "packet_t",
+        "edits": {
+          "decl": "packet_t",
+          "forward": "packet_t",
+          "second": "packet_t",
+          "early": "packet_t",
+          "late": "packet_t"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S009"
+    ]
+  },
+  {
+    "id": "forward-parameterized-class-and-mutual-reference-body",
+    "lrm": "6.18; 8.25; 8.27",
+    "files": {
+      "top.sv": "package p;\n  typedef class «forward:Packet»;\n  class «index:Indexer»;\n    «early:Packet»#(.«early_ty:T»(byte), .«early_w:WIDTH»(8)) items[$];\n  endclass\n  class «body:Packet» #(type «t:T» = int, int «w:WIDTH» = 4);\n    «type_use:T» «value:result»;\n    logic [«width_use:WIDTH»-1:0] data_bits;\n    «use_index:Indexer» owner;\n  endclass : «close:Packet»\nendpackage\nmodule top;\n  p::«late:Packet»#(.«late_ty:T»(byte), .«late_w:WIDTH»(8)) h = new;\n  p::Indexer i = new;\n  byte «destination:observed»;\n  initial begin\n    i.items.push_back(h);\n    «dest_use:observed» = i.items[0].«member:result»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "body",
+        "newName": "Frame",
+        "edits": {
+          "forward": "Frame",
+          "early": "Frame",
+          "body": "Frame",
+          "close": "Frame",
+          "late": "Frame"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S009"
+    ]
+  },
+  {
+    "id": "forward-parameterized-class-and-mutual-reference-forward",
+    "lrm": "6.18; 8.25; 8.27",
+    "files": {
+      "top.sv": "package p;\n  typedef class «forward:Packet»;\n  class «index:Indexer»;\n    «early:Packet»#(.«early_ty:T»(byte), .«early_w:WIDTH»(8)) items[$];\n  endclass\n  class «body:Packet» #(type «t:T» = int, int «w:WIDTH» = 4);\n    «type_use:T» «value:result»;\n    logic [«width_use:WIDTH»-1:0] data_bits;\n    «use_index:Indexer» owner;\n  endclass : «close:Packet»\nendpackage\nmodule top;\n  p::«late:Packet»#(.«late_ty:T»(byte), .«late_w:WIDTH»(8)) h = new;\n  p::Indexer i = new;\n  byte «destination:observed»;\n  initial begin\n    i.items.push_back(h);\n    «dest_use:observed» = i.items[0].«member:result»;\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "forward",
+        "newName": "Frame",
+        "edits": {
+          "forward": "Frame",
+          "early": "Frame",
+          "body": "Frame",
+          "close": "Frame",
+          "late": "Frame"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S009"
+    ]
+  },
+  {
+    "id": "class-dynamic-cast-static-receiver",
+    "lrm": "8.13–8.16; 8.20–8.22",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    virtual function int «base_method:measure»(int «base_arg:input_value»);\n      return input_value;\n    endfunction\n  endclass\n  class «child:Child» extends «extends:Base»;\n    virtual function int «method:measure»(int «child_arg:input_value»);\n      return «arg_ref:input_value» + 1;\n    endfunction\n    int «field:detail»;\n  endclass\nendpackage\nmodule top;\n  p::Base «handle:source»;\n  p::Child «result:target»;\n  p::Child «object:original» = new;\n  initial begin\n    source = «upcast:original»;\n    if ($cast(«cast_target:target», «cast_source:source»)) begin\n      target.«field_use:detail» = target.«call:measure»(.«child_named:input_value»(2));\n    end\n    $display(source.«base_call:measure»(.«base_named:input_value»(1)));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "extends",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "arg_ref",
+        "definition": [
+          "child_arg"
+        ]
+      },
+      {
+        "at": "upcast",
+        "definition": [
+          "object"
+        ]
+      },
+      {
+        "at": "cast_target",
+        "definition": [
+          "result"
+        ]
+      },
+      {
+        "at": "cast_source",
+        "definition": [
+          "handle"
+        ]
+      },
+      {
+        "at": "field_use",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "child_named",
+        "definition": [
+          "child_arg"
+        ]
+      },
+      {
+        "at": "base_call",
+        "definition": [
+          "base_method"
+        ]
+      },
+      {
+        "at": "base_named",
+        "definition": [
+          "base_arg"
+        ]
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "class-dynamic-cast-static-receiver-no-build",
+    "lrm": "8.13–8.16; 8.20–8.22",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    virtual function int «base_method:measure»(int «base_arg:input_value»);\n      return input_value;\n    endfunction\n  endclass\n  class «child:Child» extends «extends:Base»;\n    virtual function int «method:measure»(int «child_arg:input_value»);\n      return «arg_ref:input_value» + 1;\n    endfunction\n    int «field:detail»;\n  endclass\nendpackage\nmodule top;\n  p::Base «handle:source»;\n  p::Child «result:target»;\n  p::Child «object:original» = new;\n  initial begin\n    source = «upcast:original»;\n    if ($cast(«cast_target:target», «cast_source:source»)) begin\n      target.«field_use:detail» = target.«call:measure»(.«child_named:input_value»(2));\n    end\n    $display(source.«base_call:measure»(.«base_named:input_value»(1)));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "extends",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "arg_ref",
+        "definition": [
+          "child_arg"
+        ]
+      },
+      {
+        "at": "upcast",
+        "definition": [
+          "object"
+        ]
+      },
+      {
+        "at": "cast_target",
+        "definition": [
+          "result"
+        ]
+      },
+      {
+        "at": "cast_source",
+        "definition": [
+          "handle"
+        ]
+      },
+      {
+        "at": "field_use",
+        "definition": [
+          "field"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "child_named",
+        "definition": [
+          "child_arg"
+        ]
+      },
+      {
+        "at": "base_call",
+        "definition": [
+          "base_method"
+        ]
+      },
+      {
+        "at": "base_named",
+        "definition": [
+          "base_arg"
+        ]
+      },
+      {
+        "at": "base_method",
+        "newName": "reading",
+        "edits": {}
+      },
+      {
+        "at": "child_named",
+        "newName": "operand",
+        "edits": {}
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "class-virtual-explicit-override",
+    "lrm": "8.14; 8.20",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    virtual function int «base_method:measure»(int «base_arg:input_value»);\n      return input_value;\n    endfunction\n  endclass\n  class «child:Child» extends «extends:Base»;\n    virtual function :extends int «method:measure»(int «child_arg:input_value»);\n      return «arg_ref:input_value» + 1;\n    endfunction\n    int «field:detail»;\n  endclass\nendpackage\nmodule top;\n  p::Base «handle:source»;\n  p::Child «result:target»;\n  p::Child «object:original» = new;\n  initial begin\n    source = «upcast:original»;\n    if ($cast(«cast_target:target», «cast_source:source»)) begin\n      target.«field_use:detail» = target.«call:measure»(.«child_named:input_value»(2));\n    end\n    $display(source.«base_call:measure»(.«base_named:input_value»(1)));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "base_call",
+        "definition": [
+          "base_method"
+        ]
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "class-virtual-explicit-override-no-build",
+    "lrm": "8.14; 8.20",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    virtual function int «base_method:measure»(int «base_arg:input_value»);\n      return input_value;\n    endfunction\n  endclass\n  class «child:Child» extends «extends:Base»;\n    virtual function :extends int «method:measure»(int «child_arg:input_value»);\n      return «arg_ref:input_value» + 1;\n    endfunction\n    int «field:detail»;\n  endclass\nendpackage\nmodule top;\n  p::Base «handle:source»;\n  p::Child «result:target»;\n  p::Child «object:original» = new;\n  initial begin\n    source = «upcast:original»;\n    if ($cast(«cast_target:target», «cast_source:source»)) begin\n      target.«field_use:detail» = target.«call:measure»(.«child_named:input_value»(2));\n    end\n    $display(source.«base_call:measure»(.«base_named:input_value»(1)));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "call",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "base_call",
+        "definition": [
+          "base_method"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "class-dynamic-cast-static-receiver-base_method",
+    "lrm": "8.13–8.16; 8.20–8.22",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    virtual function int «base_method:measure»(int «base_arg:input_value»);\n      return input_value;\n    endfunction\n  endclass\n  class «child:Child» extends «extends:Base»;\n    virtual function int «method:measure»(int «child_arg:input_value»);\n      return «arg_ref:input_value» + 1;\n    endfunction\n    int «field:detail»;\n  endclass\nendpackage\nmodule top;\n  p::Base «handle:source»;\n  p::Child «result:target»;\n  p::Child «object:original» = new;\n  initial begin\n    source = «upcast:original»;\n    if ($cast(«cast_target:target», «cast_source:source»)) begin\n      target.«field_use:detail» = target.«call:measure»(.«child_named:input_value»(2));\n    end\n    $display(source.«base_call:measure»(.«base_named:input_value»(1)));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "base_method",
+        "newName": "reading",
+        "edits": {
+          "base_method": "reading",
+          "method": "reading",
+          "call": "reading",
+          "base_call": "reading"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "class-virtual-explicit-override-base_method",
+    "lrm": "8.14; 8.20",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    virtual function int «base_method:measure»(int «base_arg:input_value»);\n      return input_value;\n    endfunction\n  endclass\n  class «child:Child» extends «extends:Base»;\n    virtual function :extends int «method:measure»(int «child_arg:input_value»);\n      return «arg_ref:input_value» + 1;\n    endfunction\n    int «field:detail»;\n  endclass\nendpackage\nmodule top;\n  p::Base «handle:source»;\n  p::Child «result:target»;\n  p::Child «object:original» = new;\n  initial begin\n    source = «upcast:original»;\n    if ($cast(«cast_target:target», «cast_source:source»)) begin\n      target.«field_use:detail» = target.«call:measure»(.«child_named:input_value»(2));\n    end\n    $display(source.«base_call:measure»(.«base_named:input_value»(1)));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "base_method",
+        "newName": "reading",
+        "edits": {
+          "base_method": "reading",
+          "method": "reading",
+          "call": "reading",
+          "base_call": "reading"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "pure-virtual-prototype-in-two-abstract-levels-prototype",
+    "lrm": "8.20–8.22",
+    "files": {
+      "top.sv": "package types;\n  virtual class «base:Base»;\n    int «raw:raw»;\n    function new(int «seed:seed» = 9); raw = «seed_use:seed»; endfunction\n    pure virtual function int «prototype:read»(input int «formal:slot»);\n  endclass\n  virtual class «middle:Bridge» extends «extends_base:Base»;\n    pure virtual function int «middle_proto:read»(input int «middle_arg:slot»);\n  endclass\n  class «concrete:Concrete» extends «extends_m:Bridge»;\n    function int «implementation:read»(input int «impl_arg:slot»);\n      return «property:raw» + «impl_arg_use:slot»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  types::Concrete implementation = new;\n  types::Base «object:under_test» = implementation;\n  int result;\n  initial result = «view:under_test».«call:read»(.«named:slot»(1)) +\n                   implementation.«impl_call:read»(.«impl_named:slot»(2));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "prototype",
+        "newName": "read_value",
+        "edits": {
+          "prototype": "read_value",
+          "middle_proto": "read_value",
+          "implementation": "read_value",
+          "call": "read_value",
+          "impl_call": "read_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "pure-virtual-prototype-in-two-abstract-levels-formal",
+    "lrm": "8.20–8.22",
+    "files": {
+      "top.sv": "package types;\n  virtual class «base:Base»;\n    int «raw:raw»;\n    function new(int «seed:seed» = 9); raw = «seed_use:seed»; endfunction\n    pure virtual function int «prototype:read»(input int «formal:slot»);\n  endclass\n  virtual class «middle:Bridge» extends «extends_base:Base»;\n    pure virtual function int «middle_proto:read»(input int «middle_arg:slot»);\n  endclass\n  class «concrete:Concrete» extends «extends_m:Bridge»;\n    function int «implementation:read»(input int «impl_arg:slot»);\n      return «property:raw» + «impl_arg_use:slot»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  types::Concrete implementation = new;\n  types::Base «object:under_test» = implementation;\n  int result;\n  initial result = «view:under_test».«call:read»(.«named:slot»(1)) +\n                   implementation.«impl_call:read»(.«impl_named:slot»(2));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "channel",
+        "edits": {
+          "formal": "channel",
+          "middle_arg": "channel",
+          "impl_arg": "channel",
+          "impl_arg_use": "channel",
+          "named": "channel",
+          "impl_named": "channel"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "virtual-method-rename-closed-callers",
+    "lrm": "8.14; 8.20",
+    "files": {
+      "base.sv": "package base_pkg;\n class Base;\n  virtual function int «base_method:step»(int «base_arg:amount»);\n   return «base_use:amount»;\n  endfunction : «base_end:step»\n endclass\n class Separate;\n  function int step(int amount); return amount; endfunction\n endclass\nendpackage\n",
+      "derived.sv": "package derived_pkg;\n class Derived extends base_pkg::Base;\n  function int «child_method:step»(int «child_arg:amount»);\n   «result:step» = «child_use:amount» + 1;\n  endfunction : «child_end:step»\n endclass\n class Grandchild extends Derived;\n  int blocked;\n endclass\nendpackage\n",
+      "top.sv": "module top;\n base_pkg::Base base_handle;\n derived_pkg::Grandchild derived_handle = new;\n base_pkg::Separate separate_handle = new;\n initial begin\n  base_handle = derived_handle;\n  void'(base_handle.«base_call:step»(.«base_label:amount»(1)));\n  void'(derived_handle.«child_call:step»(.«child_label:amount»(2)));\n  void'(separate_handle.step(.amount(3)));\n end\nendmodule\n"
+    },
+    "open": [
+      "base.sv"
+    ],
+    "queries": [
+      {
+        "at": "base_method",
+        "newName": "advance",
+        "edits": [
+          "base_method",
+          "base_end",
+          "child_method",
+          "child_end",
+          "result",
+          "base_call",
+          "child_call"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "base_arg",
+        "newName": "quantity",
+        "edits": [
+          "base_arg",
+          "base_use",
+          "child_arg",
+          "child_use",
+          "base_label",
+          "child_label"
+        ],
+        "compileRename": true
+      },
+      {
+        "at": "base_method",
+        "newName": "blocked",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "virtual-method-rename-multiple-caller-bindings",
+    "lrm": "8.14; 8.20",
+    "files": {
+      "top.sv": "package api;\n class Base;\n  virtual function int «method:read»(int «formal:amount»); return amount; endfunction\n endclass\n class Unrelated;\n  function int read(int amount); return amount; endfunction\n endclass\nendpackage\nmodule caller #(type T = api::Base);\n T handle = new;\n initial void'(handle.read(.amount(1)));\nendmodule\nmodule top;\n caller #(api::Base) first();\n caller #(api::Unrelated) second();\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "method",
+        "newName": "fetch",
+        "edits": {}
+      },
+      {
+        "at": "formal",
+        "newName": "quantity",
+        "edits": {}
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "nonvirtual-independent-control",
+    "lrm": "8.20–8.22; 8.26",
+    "files": {
+      "top.sv": "class Plain;\n   function int «decl:read»(); return 1; endfunction\n endclass\n class Other;\n   virtual function int «other:read»(); return 2; endfunction\n endclass\n module top;\n   Plain p = new;\n   Other o = new;\n   initial begin void'(p.«use:read»()); void'(o.«other_use:read»()); end\n endmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "observe",
+        "edits": {
+          "decl": "observe",
+          "use": "observe"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "final-class-independent-virtual-control",
+    "lrm": "8.20–8.22; 8.26",
+    "files": {
+      "top.sv": "class :final Sealed;\n   virtual function int «decl:read»(int n); return n; endfunction\n endclass\n module top;\n   Sealed p = new;\n   initial void'(p.«use:read»(.n(1)));\n endmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "observe",
+        "edits": {
+          "decl": "observe",
+          "use": "observe"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "nonvirtual-formal-control",
+    "lrm": "8.20–8.22; 8.26",
+    "files": {
+      "top.sv": "class Plain;\n   function int read(int «decl:value», int other); return «use:value» + other; endfunction\n endclass\n module top;\n   Plain p = new;\n   initial void'(p.read(.«label:value»(1), .other(3)));\n endmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "parameter_value",
+        "edits": {
+          "decl": "parameter_value",
+          "use": "parameter_value",
+          "label": "parameter_value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S011"
+    ]
+  },
+  {
+    "id": "class-interface-diamond-dispatch",
+    "lrm": "8.20; 8.26",
+    "files": {
+      "top.sv": "package p;\n  interface class «base:Reader» #(type «param:T» = int);\n    pure virtual function «ret:T» «decl:get»(input int «arg:slot» = 0);\n  endclass\n  interface class «left:Left» extends «left_base:Reader»#(byte);\n  endclass\n  interface class «right:Right» extends «right_base:Reader»#(byte);\n  endclass\n  interface class «diamond:Both» extends «dleft:Left», «dright:Right»;\n  endclass\n  class «impl:Model» implements «impl_if:Both»;\n    virtual function byte «method:get»(input int «method_arg:slot» = 0);\n      return byte'(«arg_use:slot»);\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Model obj = new;\n  p::Both «view:consumer» = obj;\n  byte result_a, result_b;\n  initial begin\n    result_a = consumer.«ifcall:get»(.«ifarg:slot»(1));\n    result_b = obj.«classcall:get»(.«classarg:slot»(2));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ret",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "left_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "right_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "dleft",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "dright",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "impl_if",
+        "definition": [
+          "diamond"
+        ]
+      },
+      {
+        "at": "arg_use",
+        "definition": [
+          "method_arg"
+        ]
+      },
+      {
+        "at": "ifcall",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "ifarg",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "classcall",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "classarg",
+        "definition": [
+          "method_arg"
+        ]
+      },
+      {
+        "at": "ifarg",
+        "signatureContains": [
+          "get",
+          "byte",
+          "slot"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "classarg",
+        "signatureContains": [
+          "get",
+          "byte",
+          "slot"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S012",
+      "S013"
+    ]
+  },
+  {
+    "id": "class-interface-diamond-dispatch-no-build",
+    "lrm": "8.20; 8.26",
+    "files": {
+      "top.sv": "package p;\n  interface class «base:Reader» #(type «param:T» = int);\n    pure virtual function «ret:T» «decl:get»(input int «arg:slot» = 0);\n  endclass\n  interface class «left:Left» extends «left_base:Reader»#(byte);\n  endclass\n  interface class «right:Right» extends «right_base:Reader»#(byte);\n  endclass\n  interface class «diamond:Both» extends «dleft:Left», «dright:Right»;\n  endclass\n  class «impl:Model» implements «impl_if:Both»;\n    virtual function byte «method:get»(input int «method_arg:slot» = 0);\n      return byte'(«arg_use:slot»);\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Model obj = new;\n  p::Both «view:consumer» = obj;\n  byte result_a, result_b;\n  initial begin\n    result_a = consumer.«ifcall:get»(.«ifarg:slot»(1));\n    result_b = obj.«classcall:get»(.«classarg:slot»(2));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "ret",
+        "definition": [
+          "param"
+        ]
+      },
+      {
+        "at": "left_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "right_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "dleft",
+        "definition": [
+          "left"
+        ]
+      },
+      {
+        "at": "dright",
+        "definition": [
+          "right"
+        ]
+      },
+      {
+        "at": "impl_if",
+        "definition": [
+          "diamond"
+        ]
+      },
+      {
+        "at": "arg_use",
+        "definition": [
+          "method_arg"
+        ]
+      },
+      {
+        "at": "ifcall",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "ifarg",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "classcall",
+        "definition": [
+          "method"
+        ]
+      },
+      {
+        "at": "classarg",
+        "definition": [
+          "method_arg"
+        ]
+      },
+      {
+        "at": "ifarg",
+        "signatureContains": [
+          "get",
+          "byte",
+          "slot"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "classarg",
+        "signatureContains": [
+          "get",
+          "byte",
+          "slot"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "decl",
+        "newName": "fetch",
+        "edits": {}
+      },
+      {
+        "at": "classarg",
+        "newName": "index_value",
+        "edits": {}
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S012",
+      "S013"
+    ]
+  },
+  {
+    "id": "class-interface-diamond-dispatch-decl",
+    "lrm": "8.20; 8.26",
+    "files": {
+      "top.sv": "package p;\n  interface class «base:Reader» #(type «param:T» = int);\n    pure virtual function «ret:T» «decl:get»(input int «arg:slot» = 0);\n  endclass\n  interface class «left:Left» extends «left_base:Reader»#(byte);\n  endclass\n  interface class «right:Right» extends «right_base:Reader»#(byte);\n  endclass\n  interface class «diamond:Both» extends «dleft:Left», «dright:Right»;\n  endclass\n  class «impl:Model» implements «impl_if:Both»;\n    virtual function byte «method:get»(input int «method_arg:slot» = 0);\n      return byte'(«arg_use:slot»);\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Model obj = new;\n  p::Both «view:consumer» = obj;\n  byte result_a, result_b;\n  initial begin\n    result_a = consumer.«ifcall:get»(.«ifarg:slot»(1));\n    result_b = obj.«classcall:get»(.«classarg:slot»(2));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "decl",
+        "newName": "fetch",
+        "edits": {
+          "decl": "fetch",
+          "method": "fetch",
+          "ifcall": "fetch",
+          "classcall": "fetch"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S012"
+    ]
+  },
+  {
+    "id": "class-interface-diamond-dispatch-method",
+    "lrm": "8.20; 8.26",
+    "files": {
+      "top.sv": "package p;\n  interface class «base:Reader» #(type «param:T» = int);\n    pure virtual function «ret:T» «decl:get»(input int «arg:slot» = 0);\n  endclass\n  interface class «left:Left» extends «left_base:Reader»#(byte);\n  endclass\n  interface class «right:Right» extends «right_base:Reader»#(byte);\n  endclass\n  interface class «diamond:Both» extends «dleft:Left», «dright:Right»;\n  endclass\n  class «impl:Model» implements «impl_if:Both»;\n    virtual function byte «method:get»(input int «method_arg:slot» = 0);\n      return byte'(«arg_use:slot»);\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Model obj = new;\n  p::Both «view:consumer» = obj;\n  byte result_a, result_b;\n  initial begin\n    result_a = consumer.«ifcall:get»(.«ifarg:slot»(1));\n    result_b = obj.«classcall:get»(.«classarg:slot»(2));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "method",
+        "newName": "fetch",
+        "edits": {
+          "decl": "fetch",
+          "method": "fetch",
+          "ifcall": "fetch",
+          "classcall": "fetch"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S012"
+    ]
+  },
+  {
+    "id": "class-interface-diamond-dispatch-arg",
+    "lrm": "8.20; 8.26",
+    "files": {
+      "top.sv": "package p;\n  interface class «base:Reader» #(type «param:T» = int);\n    pure virtual function «ret:T» «decl:get»(input int «arg:slot» = 0);\n  endclass\n  interface class «left:Left» extends «left_base:Reader»#(byte);\n  endclass\n  interface class «right:Right» extends «right_base:Reader»#(byte);\n  endclass\n  interface class «diamond:Both» extends «dleft:Left», «dright:Right»;\n  endclass\n  class «impl:Model» implements «impl_if:Both»;\n    virtual function byte «method:get»(input int «method_arg:slot» = 0);\n      return byte'(«arg_use:slot»);\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Model obj = new;\n  p::Both «view:consumer» = obj;\n  byte result_a, result_b;\n  initial begin\n    result_a = consumer.«ifcall:get»(.«ifarg:slot»(1));\n    result_b = obj.«classcall:get»(.«classarg:slot»(2));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "arg",
+        "newName": "index_value",
+        "edits": {
+          "arg": "index_value",
+          "method_arg": "index_value",
+          "arg_use": "index_value",
+          "ifarg": "index_value",
+          "classarg": "index_value"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "classarg",
+        "newName": "index_value",
+        "edits": [
+          "arg",
+          "method_arg",
+          "arg_use",
+          "ifarg",
+          "classarg"
+        ],
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S012"
+    ]
+  },
+  {
+    "id": "pure-virtual-prototype-in-two-abstract-levels",
+    "lrm": "8.20–8.22",
+    "files": {
+      "top.sv": "package types;\n  virtual class «base:Base»;\n    int «raw:raw»;\n    function new(int «seed:seed» = 9); raw = «seed_use:seed»; endfunction\n    pure virtual function int «prototype:read»(input int «formal:slot»);\n  endclass\n  virtual class «middle:Bridge» extends «extends_base:Base»;\n    pure virtual function int «middle_proto:read»(input int «middle_arg:slot»);\n  endclass\n  class «concrete:Concrete» extends «extends_m:Bridge»;\n    function int «implementation:read»(input int «impl_arg:slot»);\n      return «property:raw» + «impl_arg_use:slot»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  types::Concrete implementation = new;\n  types::Base «object:under_test» = implementation;\n  int result;\n  initial result = «view:under_test».«call:read»(.«named:slot»(1)) +\n                   implementation.«impl_call:read»(.«impl_named:slot»(2));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "seed_use",
+        "definition": [
+          "seed"
+        ]
+      },
+      {
+        "at": "extends_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "extends_m",
+        "definition": [
+          "middle"
+        ]
+      },
+      {
+        "at": "property",
+        "definition": [
+          "raw"
+        ]
+      },
+      {
+        "at": "impl_arg_use",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "view",
+        "definition": [
+          "object"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "prototype"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "impl_call",
+        "definition": [
+          "implementation"
+        ]
+      },
+      {
+        "at": "impl_named",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "read",
+          "slot"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S013"
+    ]
+  },
+  {
+    "id": "pure-virtual-prototype-in-two-abstract-levels-no-build",
+    "lrm": "8.20–8.22",
+    "files": {
+      "top.sv": "package types;\n  virtual class «base:Base»;\n    int «raw:raw»;\n    function new(int «seed:seed» = 9); raw = «seed_use:seed»; endfunction\n    pure virtual function int «prototype:read»(input int «formal:slot»);\n  endclass\n  virtual class «middle:Bridge» extends «extends_base:Base»;\n    pure virtual function int «middle_proto:read»(input int «middle_arg:slot»);\n  endclass\n  class «concrete:Concrete» extends «extends_m:Bridge»;\n    function int «implementation:read»(input int «impl_arg:slot»);\n      return «property:raw» + «impl_arg_use:slot»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  types::Concrete implementation = new;\n  types::Base «object:under_test» = implementation;\n  int result;\n  initial result = «view:under_test».«call:read»(.«named:slot»(1)) +\n                   implementation.«impl_call:read»(.«impl_named:slot»(2));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "seed_use",
+        "definition": [
+          "seed"
+        ]
+      },
+      {
+        "at": "extends_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "extends_m",
+        "definition": [
+          "middle"
+        ]
+      },
+      {
+        "at": "property",
+        "definition": [
+          "raw"
+        ]
+      },
+      {
+        "at": "impl_arg_use",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "view",
+        "definition": [
+          "object"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "prototype"
+        ]
+      },
+      {
+        "at": "named",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "impl_call",
+        "definition": [
+          "implementation"
+        ]
+      },
+      {
+        "at": "impl_named",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "named",
+        "signatureContains": [
+          "read",
+          "slot"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S013"
+    ]
+  },
+  {
+    "id": "class-const-outside-write",
+    "lrm": "8.19",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Node»;\n    const int «id:serial»;\n    const static int «tag:category» = 2;\n    int «value:value»;\n    function new(input int «arg:id_value»);\n      «assign:serial» = «arg_ref:id_value»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Node «origin:original» = new(3);\n  p::Node «copy:cloned»;\n  p::Node «alias:alias_handle»;\n  int out;\n  initial begin\n    «clone_lhs:cloned» = new «clone_source:original»;\n    «alias_lhs:alias_handle» = «alias_source:original»;\n    cloned.serial = 4;\n    out = cloned.«read:serial» + p::Node::«static_ref:category»;\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S014"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable"
+      ]
+    }
+  },
+  {
+    "id": "class-const-second-constructor-write",
+    "lrm": "8.19",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Node»;\n    const int «id:serial»;\n    const static int «tag:category» = 2;\n    int «value:value»;\n    function new(input int «arg:id_value»);\n      «assign:serial» = «arg_ref:id_value»;\n      serial = id_value + 1;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Node «origin:original» = new(3);\n  p::Node «copy:cloned»;\n  p::Node «alias:alias_handle»;\n  int out;\n  initial begin\n    «clone_lhs:cloned» = new «clone_source:original»;\n    «alias_lhs:alias_handle» = «alias_source:original»;\n    alias_handle.«mutable:value» = 4;\n    out = cloned.«read:serial» + p::Node::«static_ref:category»;\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S014"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable"
+      ]
+    }
+  },
+  {
+    "id": "class-const-global-write-in-constructor",
+    "lrm": "8.19",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Node»;\n    const int «id:serial» = 2;\n    const static int «tag:category» = 2;\n    int «value:value»;\n    function new(input int «arg:id_value»);\n      «assign:serial» = «arg_ref:id_value»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Node «origin:original» = new(3);\n  p::Node «copy:cloned»;\n  p::Node «alias:alias_handle»;\n  int out;\n  initial begin\n    «clone_lhs:cloned» = new «clone_source:original»;\n    «alias_lhs:alias_handle» = «alias_source:original»;\n    alias_handle.«mutable:value» = 4;\n    out = cloned.«read:serial» + p::Node::«static_ref:category»;\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S014"
+    ],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable"
+      ]
+    }
+  },
+  {
+    "id": "class-const-static-no-init",
+    "lrm": "8.19",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Node»;\n    const int «id:serial»;\n    const static int «tag:category»;\n    int «value:value»;\n    function new(input int «arg:id_value»);\n      «assign:serial» = «arg_ref:id_value»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Node «origin:original» = new(3);\n  p::Node «copy:cloned»;\n  p::Node «alias:alias_handle»;\n  int out;\n  initial begin\n    «clone_lhs:cloned» = new «clone_source:original»;\n    «alias_lhs:alias_handle» = «alias_source:original»;\n    alias_handle.«mutable:value» = 4;\n    out = cloned.«read:serial» + p::Node::«static_ref:category»;\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S014"
+    ],
+    "errors": {
+      "top.sv": [
+        "static constant class properties must have initializers"
+      ]
+    }
+  },
+  {
+    "id": "class-const-skip-constructor-init",
+    "lrm": "8.19",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Node»;\n    const int «id:serial»;\n    const static int «tag:category» = 2;\n    int «value:value»;\n    function new(input int «arg:id_value»);\n      \n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Node «origin:original» = new(3);\n  p::Node «copy:cloned»;\n  p::Node «alias:alias_handle»;\n  int out;\n  initial begin\n    «clone_lhs:cloned» = new «clone_source:original»;\n    «alias_lhs:alias_handle» = «alias_source:original»;\n    alias_handle.«mutable:value» = 4;\n    out = cloned.«read:serial» + p::Node::«static_ref:category»;\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S014"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "class-copy-const-constructor",
+    "lrm": "8.7; 8.9; 8.12; 8.19",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Node»;\n    const int «id:serial»;\n    const static int «tag:category» = 2;\n    int «value:value»;\n    function new(input int «arg:id_value»);\n      «assign:serial» = «arg_ref:id_value»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Node «origin:original» = new(3);\n  p::Node «copy:cloned»;\n  p::Node «alias:alias_handle»;\n  int out;\n  initial begin\n    «clone_lhs:cloned» = new «clone_source:original»;\n    «alias_lhs:alias_handle» = «alias_source:original»;\n    alias_handle.«mutable:value» = 4;\n    out = cloned.«read:serial» + p::Node::«static_ref:category»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "assign",
+        "definition": [
+          "id"
+        ]
+      },
+      {
+        "at": "arg_ref",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "clone_lhs",
+        "definition": [
+          "copy"
+        ]
+      },
+      {
+        "at": "clone_source",
+        "definition": [
+          "origin"
+        ]
+      },
+      {
+        "at": "alias_lhs",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "alias_source",
+        "definition": [
+          "origin"
+        ]
+      },
+      {
+        "at": "mutable",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "id"
+        ]
+      },
+      {
+        "at": "static_ref",
+        "definition": [
+          "tag"
+        ]
+      }
+    ],
+    "defects": [
+      "S014"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "class-copy-const-constructor-no-build",
+    "lrm": "8.7; 8.9; 8.12; 8.19",
+    "files": {
+      "top.sv": "package p;\n  class «cls:Node»;\n    const int «id:serial»;\n    const static int «tag:category» = 2;\n    int «value:value»;\n    function new(input int «arg:id_value»);\n      «assign:serial» = «arg_ref:id_value»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Node «origin:original» = new(3);\n  p::Node «copy:cloned»;\n  p::Node «alias:alias_handle»;\n  int out;\n  initial begin\n    «clone_lhs:cloned» = new «clone_source:original»;\n    «alias_lhs:alias_handle» = «alias_source:original»;\n    alias_handle.«mutable:value» = 4;\n    out = cloned.«read:serial» + p::Node::«static_ref:category»;\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "assign",
+        "definition": [
+          "id"
+        ]
+      },
+      {
+        "at": "arg_ref",
+        "definition": [
+          "arg"
+        ]
+      },
+      {
+        "at": "clone_lhs",
+        "definition": [
+          "copy"
+        ]
+      },
+      {
+        "at": "clone_source",
+        "definition": [
+          "origin"
+        ]
+      },
+      {
+        "at": "alias_lhs",
+        "definition": [
+          "alias"
+        ]
+      },
+      {
+        "at": "alias_source",
+        "definition": [
+          "origin"
+        ]
+      },
+      {
+        "at": "mutable",
+        "definition": [
+          "value"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "id"
+        ]
+      },
+      {
+        "at": "static_ref",
+        "definition": [
+          "tag"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S014"
+    ],
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "class-const-mutually-exclusive-constructor-writes",
+    "lrm": "8.19",
+    "defects": [
+      "S014"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    const int serial;\n    const int other;\n    function new(bit flag);\n      if (flag)\n        this.serial = 1;\n      else\n        serial = 2;\n      if (flag)\n        other = 3;\n      if (!flag)\n        other = 4;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new(1);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-const-mutually-exclusive-constructor-writes-no-build",
+    "lrm": "8.19",
+    "defects": [
+      "S014"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    const int serial;\n    const int other;\n    function new(bit flag);\n      if (flag)\n        this.serial = 1;\n      else\n        serial = 2;\n      if (flag)\n        other = 3;\n      if (!flag)\n        other = 4;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new(1);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-const-repeated-after-branch-join",
+    "lrm": "8.19",
+    "defects": [
+      "S014"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    const int serial;\n    const int other;\n    function new(bit flag);\n      if (flag)\n        this.serial = 1;\n      else\n        serial = 2;\n      serial = 3;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new(1);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable 'serial'"
+      ]
+    },
+    "cliErrors": [
+      "AssignmentToConstVar"
+    ]
+  },
+  {
+    "id": "class-const-repeated-after-branch-join-no-build",
+    "lrm": "8.19",
+    "defects": [
+      "S014"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    const int serial;\n    const int other;\n    function new(bit flag);\n      if (flag)\n        this.serial = 1;\n      else\n        serial = 2;\n      serial = 3;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new(1);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable 'serial'"
+      ]
+    },
+    "cliErrors": [
+      "AssignmentToConstVar"
+    ]
+  },
+  {
+    "id": "class-const-unreachable-and-early-return",
+    "lrm": "8.19",
+    "defects": [
+      "S014"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    const int serial;\n    const int other;\n    function new(bit flag);\n      repeat (0) begin\n        serial = 1;\n        serial = 2;\n      end\n      if (flag) begin\n        serial = 3;\n        return;\n      end\n      serial = 4;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new(1);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-const-constant-for-iterations",
+    "lrm": "8.19",
+    "defects": [
+      "S014"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\n  class Packet;\n    const int serial;\n    const int other;\n    function new(bit flag);\n      for (int i = 0; i < 2; i++)\n        this.serial = i;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Packet packet = new(1);\nendmodule\n"
+    },
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "cannot assign to read-only variable 'serial'"
+      ]
+    },
+    "cliErrors": [
+      "AssignmentToConstVar"
+    ]
+  },
+  {
+    "id": "class-interface-default-mismatch",
+    "lrm": "8.26.5–8.26.8",
+    "files": {
+      "top.sv": "package p;\n  interface class «base:Reader» #(type «param:T» = int);\n    pure virtual function «ret:T» «decl:get»(input int «arg:slot» = 0);\n  endclass\n  interface class «left:Left» extends «left_base:Reader»#(byte);\n  endclass\n  interface class «right:Right» extends «right_base:Reader»#(byte);\n  endclass\n  interface class «diamond:Both» extends «dleft:Left», «dright:Right»;\n  endclass\n  class «impl:Model» implements «impl_if:Both»;\n    virtual function byte «method:get»(input int «method_arg:slot» = «actual_default:1»);\n      return byte'(«arg_use:slot»);\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Model obj = new;\n  p::Both «view:consumer» = obj;\n  byte result_a, result_b;\n  initial begin\n    result_a = consumer.«ifcall:get»(.«ifarg:slot»(1));\n    result_b = obj.«classcall:get»(.«classarg:slot»(2));\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S015"
+    ],
+    "errors": {
+      "top.sv": [
+        "default value for interface method argument 'slot' is 1 but its prototype specifies 0"
+      ]
+    },
+    "cliErrors": [
+      "InterfaceArgDefaultMismatch"
+    ],
+    "diagnosticAnchors": {
+      "actual_default": {
+        "message": "default value for interface method argument 'slot'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-scopes",
+    "lrm": "8.26.8",
+    "files": {
+      "top.sv": "package p;\n  localparam int «base_constant:DEFAULT» = 2;\n  interface class «type:Reader»;\n    pure virtual function int «proto:get»(int «formal:slot» = «base_use:DEFAULT»);\n  endclass\n  class «c1:One» implements Reader;\n    localparam int «first_constant:DEFAULT» = 2;\n    virtual function int «method1:get»(int «arg1:slot» = «first_use:DEFAULT»);\n      return slot + 10;\n    endfunction\n  endclass\n  class «c2:Two» implements Reader;\n    localparam int «second_constant:DEFAULT» = 4;\n    virtual function int «method2:get»(int «arg2:slot» = «second_use:DEFAULT»);\n      return slot + 20;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::One a = new;\n  p::Two b = new;\n  p::Reader view = b;\n  int x, y, z;\n  initial begin\n    x = a.«first_call:get»();\n    y = b.«second_call:get»();\n    z = view.«view_call:get»();\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "base_use",
+        "definition": [
+          "base_constant"
+        ]
+      },
+      {
+        "at": "first_use",
+        "definition": [
+          "first_constant"
+        ]
+      },
+      {
+        "at": "second_use",
+        "definition": [
+          "second_constant"
+        ]
+      },
+      {
+        "at": "first_call",
+        "definition": [
+          "method1"
+        ]
+      },
+      {
+        "at": "second_call",
+        "definition": [
+          "method2"
+        ]
+      },
+      {
+        "at": "view_call",
+        "definition": [
+          "proto"
+        ]
+      }
+    ],
+    "defects": [
+      "S015"
+    ],
+    "errors": {
+      "top.sv": [
+        "default value for interface method argument 'slot' is 4 but its prototype specifies 2"
+      ]
+    },
+    "cliErrors": [
+      "InterfaceArgDefaultMismatch"
+    ],
+    "diagnosticAnchors": {
+      "second_use": {
+        "message": "default value for interface method argument 'slot'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-scopes-no-build",
+    "lrm": "8.26.8",
+    "files": {
+      "top.sv": "package p;\n  localparam int «base_constant:DEFAULT» = 2;\n  interface class «type:Reader»;\n    pure virtual function int «proto:get»(int «formal:slot» = «base_use:DEFAULT»);\n  endclass\n  class «c1:One» implements Reader;\n    localparam int «first_constant:DEFAULT» = 2;\n    virtual function int «method1:get»(int «arg1:slot» = «first_use:DEFAULT»);\n      return slot + 10;\n    endfunction\n  endclass\n  class «c2:Two» implements Reader;\n    localparam int «second_constant:DEFAULT» = 4;\n    virtual function int «method2:get»(int «arg2:slot» = «second_use:DEFAULT»);\n      return slot + 20;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::One a = new;\n  p::Two b = new;\n  p::Reader view = b;\n  int x, y, z;\n  initial begin\n    x = a.«first_call:get»();\n    y = b.«second_call:get»();\n    z = view.«view_call:get»();\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "base_use",
+        "definition": [
+          "base_constant"
+        ]
+      },
+      {
+        "at": "first_use",
+        "definition": [
+          "first_constant"
+        ]
+      },
+      {
+        "at": "second_use",
+        "definition": [
+          "second_constant"
+        ]
+      },
+      {
+        "at": "first_call",
+        "definition": [
+          "method1"
+        ]
+      },
+      {
+        "at": "second_call",
+        "definition": [
+          "method2"
+        ]
+      },
+      {
+        "at": "view_call",
+        "definition": [
+          "proto"
+        ]
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S015"
+    ],
+    "errors": {
+      "top.sv": [
+        "default value for interface method argument 'slot' is 4 but its prototype specifies 2"
+      ]
+    },
+    "cliErrors": [
+      "InterfaceArgDefaultMismatch"
+    ],
+    "diagnosticAnchors": {
+      "second_use": {
+        "message": "default value for interface method argument 'slot'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-equal-value",
+    "lrm": "8.26.8",
+    "files": {
+      "top.sv": "package p;\n  localparam int «base_constant:DEFAULT» = 2;\n  interface class «type:Reader»;\n    pure virtual function int «proto:get»(int «formal:slot» = «base_use:DEFAULT»);\n  endclass\n  class «c1:One» implements Reader;\n    localparam int «first_constant:DEFAULT» = 2;\n    virtual function int «method1:get»(int «arg1:slot» = «first_use:DEFAULT»);\n      return slot + 10;\n    endfunction\n  endclass\n  class «c2:Two» implements Reader;\n    localparam int «second_constant:DEFAULT» = 1 + 1;\n    virtual function int «method2:get»(int «arg2:slot» = «second_use:DEFAULT»);\n      return slot + 20;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::One a = new;\n  p::Two b = new;\n  p::Reader view = b;\n  int x, y, z;\n  initial begin\n    x = a.«first_call:get»();\n    y = b.«second_call:get»();\n    z = view.«view_call:get»();\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S015"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-interface-default-nonconstant",
+    "lrm": "8.26.8",
+    "files": {
+      "top.sv": "package p;\n  int «base_constant:DEFAULT» = 2;\n  interface class «type:Reader»;\n    pure virtual function int «proto:get»(int «formal:slot» = «base_use:DEFAULT»);\n  endclass\n  class «c1:One» implements Reader;\n    localparam int «first_constant:DEFAULT» = 2;\n    virtual function int «method1:get»(int «arg1:slot» = «first_use:DEFAULT»);\n      return slot + 10;\n    endfunction\n  endclass\n  class «c2:Two» implements Reader;\n    localparam int «second_constant:DEFAULT» = 2;\n    virtual function int «method2:get»(int «arg2:slot» = «second_use:DEFAULT»);\n      return slot + 20;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::One a = new;\n  p::Two b = new;\n  p::Reader view = b;\n  int x, y, z;\n  initial begin\n    x = a.«first_call:get»();\n    y = b.«second_call:get»();\n    z = view.«view_call:get»();\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S015"
+    ],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'DEFAULT'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "base_use": {
+        "message": "reference to non-constant variable 'DEFAULT'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "default-constructor-and-class-final",
+    "lrm": "8.3; 8.13; 8.17; 8.20",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    int «member:width»;\n    function new(input int «formal:capacity», input int «formal2:depth» = 1);\n      width = «reference:capacity» + «reference2:depth»;\n    endfunction\n  endclass\n  class «auto:Automatic» extends «auto_base:Base»(default);\n  endclass\n  class :final «leaf:Concrete» extends «leaf_base:Base»;\n    int «flag:enabled»;\n    function new(input bit «local:enable», default);\n      super.new(default);\n      enabled = «local_use:enable»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Automatic a = new(.«auto_arg:capacity»(3), .«auto_depth:depth»(2));\n  p::Concrete b = new(.«child_arg:capacity»(5), .«child_enable:enable»(1));\n  int total;\n  initial total = a.«value:width» + b.«use_flag:enabled»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "reference",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "reference2",
+        "definition": [
+          "formal2"
+        ]
+      },
+      {
+        "at": "auto_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "leaf_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "local_use",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "auto_arg",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "auto_depth",
+        "definition": [
+          "formal2"
+        ]
+      },
+      {
+        "at": "child_arg",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "child_enable",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "use_flag",
+        "definition": [
+          "flag"
+        ]
+      },
+      {
+        "at": "auto_arg",
+        "signatureContains": [
+          "capacity",
+          "depth"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "auto_depth",
+        "signatureContains": [
+          "capacity",
+          "depth"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "child_arg",
+        "signatureContains": [
+          "enable",
+          "capacity",
+          "depth"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "defects": [
+      "S016"
+    ]
+  },
+  {
+    "id": "default-constructor-and-class-final-no-build",
+    "lrm": "8.3; 8.13; 8.17; 8.20",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    int «member:width»;\n    function new(input int «formal:capacity», input int «formal2:depth» = 1);\n      width = «reference:capacity» + «reference2:depth»;\n    endfunction\n  endclass\n  class «auto:Automatic» extends «auto_base:Base»(default);\n  endclass\n  class :final «leaf:Concrete» extends «leaf_base:Base»;\n    int «flag:enabled»;\n    function new(input bit «local:enable», default);\n      super.new(default);\n      enabled = «local_use:enable»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Automatic a = new(.«auto_arg:capacity»(3), .«auto_depth:depth»(2));\n  p::Concrete b = new(.«child_arg:capacity»(5), .«child_enable:enable»(1));\n  int total;\n  initial total = a.«value:width» + b.«use_flag:enabled»;\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "reference",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "reference2",
+        "definition": [
+          "formal2"
+        ]
+      },
+      {
+        "at": "auto_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "leaf_base",
+        "definition": [
+          "base"
+        ]
+      },
+      {
+        "at": "local_use",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "auto_arg",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "auto_depth",
+        "definition": [
+          "formal2"
+        ]
+      },
+      {
+        "at": "child_arg",
+        "definition": [
+          "formal"
+        ]
+      },
+      {
+        "at": "child_enable",
+        "definition": [
+          "local"
+        ]
+      },
+      {
+        "at": "value",
+        "definition": [
+          "member"
+        ]
+      },
+      {
+        "at": "use_flag",
+        "definition": [
+          "flag"
+        ]
+      },
+      {
+        "at": "auto_arg",
+        "signatureContains": [
+          "capacity",
+          "depth"
+        ],
+        "activeParameter": 0
+      },
+      {
+        "at": "auto_depth",
+        "signatureContains": [
+          "capacity",
+          "depth"
+        ],
+        "activeParameter": 1
+      },
+      {
+        "at": "child_arg",
+        "signatureContains": [
+          "enable",
+          "capacity",
+          "depth"
+        ],
+        "activeParameter": 1
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S016"
+    ]
+  },
+  {
+    "id": "default-constructor-and-class-final-formal",
+    "lrm": "8.3; 8.13; 8.17; 8.20",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    int «member:width»;\n    function new(input int «formal:capacity», input int «formal2:depth» = 1);\n      width = «reference:capacity» + «reference2:depth»;\n    endfunction\n  endclass\n  class «auto:Automatic» extends «auto_base:Base»(default);\n  endclass\n  class :final «leaf:Concrete» extends «leaf_base:Base»;\n    int «flag:enabled»;\n    function new(input bit «local:enable», default);\n      super.new(default);\n      enabled = «local_use:enable»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Automatic a = new(.«auto_arg:capacity»(3), .«auto_depth:depth»(2));\n  p::Concrete b = new(.«child_arg:capacity»(5), .«child_enable:enable»(1));\n  int total;\n  initial total = a.«value:width» + b.«use_flag:enabled»;\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "formal",
+        "newName": "size",
+        "edits": {
+          "formal": "size",
+          "reference": "size",
+          "auto_arg": "size",
+          "child_arg": "size"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S016"
+    ]
+  },
+  {
+    "id": "extern-class-method",
+    "lrm": "8.24",
+    "files": {
+      "decl.sv": "package pkg;\n class C;\n  extern function int «decl:collect»(int «formal:amount»);\n endclass\n class Other;\n  function int collect(int amount);\n   return amount;\n  endfunction\n endclass\n function int C::«impl:collect»(int «impl_formal:amount»);\n  begin\n   int local_name = 1;\n   «result:collect» = «body:amount» + local_name;\n  end\n endfunction : «ending:collect»\nendpackage\n",
+      "top.sv": "module top;\n pkg::C obj = new();\n pkg::Other other = new();\n initial $display(obj.«use:collect»(.«named:amount»(2)), other.collect(.amount(3)));\nendmodule\n"
+    },
+    "open": [
+      "decl.sv"
+    ],
+    "queries": [
+      {
+        "at": "decl",
+        "references": [
+          "result",
+          "ending",
+          "use"
+        ]
+      },
+      {
+        "at": "ending",
+        "references": [
+          "decl",
+          "impl",
+          "result",
+          "ending",
+          "use"
+        ],
+        "includeDeclaration": true
+      },
+      {
+        "at": "decl",
+        "newName": "combine",
+        "edits": {
+          "decl": "combine",
+          "impl": "combine",
+          "result": "combine",
+          "ending": "combine",
+          "use": "combine"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "impl",
+        "newName": "combine",
+        "edits": {
+          "decl": "combine",
+          "impl": "combine",
+          "result": "combine",
+          "ending": "combine",
+          "use": "combine"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "formal",
+        "newName": "qty",
+        "edits": {
+          "formal": "qty",
+          "impl_formal": "qty",
+          "body": "qty",
+          "named": "qty"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "body",
+        "references": [
+          "body",
+          "named"
+        ],
+        "newName": "qty",
+        "edits": {
+          "formal": "qty",
+          "impl_formal": "qty",
+          "body": "qty",
+          "named": "qty"
+        },
+        "compileRename": true
+      },
+      {
+        "at": "formal",
+        "newName": "local_name",
+        "edits": {}
+      },
+      {
+        "at": "named",
+        "newName": "qty",
+        "edits": {
+          "formal": "qty",
+          "impl_formal": "qty",
+          "body": "qty",
+          "named": "qty"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S017"
+    ]
+  },
+  {
+    "id": "subroutine-extern-method-prototype",
+    "lrm": "8.24; 13.5.3–13.5.4",
+    "files": {
+      "top.sv": "package p;\n  class «decl:Worker»;\n    extern function int «proto:build»(input int «proto_arg:arg» = 2);\n    extern task «task_proto:consume»(input int «task_proto_arg:n»);\n  endclass\n  function int «type:Worker»::«impl:build»(input int «impl_arg:arg»);\n    return «arg_ref:arg» + 1;\n  endfunction : «impl_end:build»\n  task «task_class:Worker»::«task_impl:consume»(input int «task_arg:n»);\n    $display(«task_ref:n»);\n  endtask : «task_end:consume»\nendpackage\nmodule top;\n  p::Worker w = new;\n  int actual;\n  initial begin\n    actual = w.«call:build»(.«label:arg»());\n    w.«task_call:consume»(.«task_label:n»(actual));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "task_class",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "arg_ref",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "task_ref",
+        "definition": [
+          "task_arg"
+        ]
+      },
+      {
+        "at": "impl_end",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "task_end",
+        "definition": [
+          "task_impl"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "task_call",
+        "definition": [
+          "task_impl"
+        ]
+      },
+      {
+        "at": "task_label",
+        "definition": [
+          "task_arg"
+        ]
+      },
+      {
+        "at": "label",
+        "signatureContains": [
+          "build",
+          "arg",
+          "= 2"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S017"
+    ]
+  },
+  {
+    "id": "subroutine-extern-method-prototype-no-build",
+    "lrm": "8.24; 13.5.3–13.5.4",
+    "files": {
+      "top.sv": "package p;\n  class «decl:Worker»;\n    extern function int «proto:build»(input int «proto_arg:arg» = 2);\n    extern task «task_proto:consume»(input int «task_proto_arg:n»);\n  endclass\n  function int «type:Worker»::«impl:build»(input int «impl_arg:arg»);\n    return «arg_ref:arg» + 1;\n  endfunction : «impl_end:build»\n  task «task_class:Worker»::«task_impl:consume»(input int «task_arg:n»);\n    $display(«task_ref:n»);\n  endtask : «task_end:consume»\nendpackage\nmodule top;\n  p::Worker w = new;\n  int actual;\n  initial begin\n    actual = w.«call:build»(.«label:arg»());\n    w.«task_call:consume»(.«task_label:n»(actual));\n  end\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "type",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "task_class",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "arg_ref",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "task_ref",
+        "definition": [
+          "task_arg"
+        ]
+      },
+      {
+        "at": "impl_end",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "task_end",
+        "definition": [
+          "task_impl"
+        ]
+      },
+      {
+        "at": "call",
+        "definition": [
+          "impl"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "impl_arg"
+        ]
+      },
+      {
+        "at": "task_call",
+        "definition": [
+          "task_impl"
+        ]
+      },
+      {
+        "at": "task_label",
+        "definition": [
+          "task_arg"
+        ]
+      },
+      {
+        "at": "label",
+        "signatureContains": [
+          "build",
+          "arg",
+          "= 2"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "configureBuild": false,
+    "defects": [
+      "S017"
+    ]
+  },
+  {
+    "id": "subroutine-extern-method-prototype-proto_arg",
+    "lrm": "8.24; 13.5.3–13.5.4",
+    "files": {
+      "top.sv": "package p;\n  class «decl:Worker»;\n    extern function int «proto:build»(input int «proto_arg:arg» = 2);\n    extern task «task_proto:consume»(input int «task_proto_arg:n»);\n  endclass\n  function int «type:Worker»::«impl:build»(input int «impl_arg:arg»);\n    return «arg_ref:arg» + 1;\n  endfunction : «impl_end:build»\n  task «task_class:Worker»::«task_impl:consume»(input int «task_arg:n»);\n    $display(«task_ref:n»);\n  endtask : «task_end:consume»\nendpackage\nmodule top;\n  p::Worker w = new;\n  int actual;\n  initial begin\n    actual = w.«call:build»(.«label:arg»());\n    w.«task_call:consume»(.«task_label:n»(actual));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "proto_arg",
+        "newName": "value",
+        "edits": {
+          "proto_arg": "value",
+          "impl_arg": "value",
+          "arg_ref": "value",
+          "label": "value"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S017"
+    ]
+  },
+  {
+    "id": "subroutine-extern-method-prototype-task_proto",
+    "lrm": "8.24; 13.5.3–13.5.4",
+    "files": {
+      "top.sv": "package p;\n  class «decl:Worker»;\n    extern function int «proto:build»(input int «proto_arg:arg» = 2);\n    extern task «task_proto:consume»(input int «task_proto_arg:n»);\n  endclass\n  function int «type:Worker»::«impl:build»(input int «impl_arg:arg»);\n    return «arg_ref:arg» + 1;\n  endfunction : «impl_end:build»\n  task «task_class:Worker»::«task_impl:consume»(input int «task_arg:n»);\n    $display(«task_ref:n»);\n  endtask : «task_end:consume»\nendpackage\nmodule top;\n  p::Worker w = new;\n  int actual;\n  initial begin\n    actual = w.«call:build»(.«label:arg»());\n    w.«task_call:consume»(.«task_label:n»(actual));\n  end\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "task_proto",
+        "newName": "report",
+        "edits": {
+          "task_proto": "report",
+          "task_impl": "report",
+          "task_end": "report",
+          "task_call": "report"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S017"
+    ]
+  },
+  {
+    "id": "header-out-of-class-constructor",
+    "lrm": "8.7; 8.24; A.1.9",
+    "files": {
+      "top.sv": "package p;\n  class «decl:C»;\n    int «data:value»;\n    extern function «proto:new»(int «proto_arg:x»=3);\n  endclass\n  function «outside:C»::«definition:new»(int «body_arg:x»);\n    «write:value» = «read:x»;\n  endfunction\nendpackage\nmodule top;\n  p::C c = «create:new»(.«label:x»(1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outside",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "body_arg"
+        ]
+      },
+      {
+        "at": "create",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "body_arg"
+        ]
+      },
+      {
+        "at": "label",
+        "signatureContains": [
+          "new",
+          "x",
+          "3"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "defects": [
+      "S017"
+    ]
+  },
+  {
+    "id": "header-out-of-class-constructor-no-build",
+    "lrm": "8.7; 8.24; A.1.9",
+    "files": {
+      "top.sv": "package p;\n  class «decl:C»;\n    int «data:value»;\n    extern function «proto:new»(int «proto_arg:x»=3);\n  endclass\n  function «outside:C»::«definition:new»(int «body_arg:x»);\n    «write:value» = «read:x»;\n  endfunction\nendpackage\nmodule top;\n  p::C c = «create:new»(.«label:x»(1));\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "outside",
+        "definition": [
+          "decl"
+        ]
+      },
+      {
+        "at": "write",
+        "definition": [
+          "data"
+        ]
+      },
+      {
+        "at": "read",
+        "definition": [
+          "body_arg"
+        ]
+      },
+      {
+        "at": "create",
+        "definition": [
+          "definition"
+        ]
+      },
+      {
+        "at": "label",
+        "definition": [
+          "body_arg"
+        ]
+      },
+      {
+        "at": "label",
+        "signatureContains": [
+          "new",
+          "x",
+          "3"
+        ],
+        "activeParameter": 0
+      }
+    ],
+    "configureBuild": false,
+    "settleDiagnostics": true,
+    "defects": [
+      "S017"
+    ]
+  },
+  {
+    "id": "header-out-of-class-constructor-proto_arg",
+    "files": {
+      "top.sv": "package p;\n  class «decl:C»;\n    int «data:value»;\n    extern function «proto:new»(int «proto_arg:x»=3);\n  endclass\n  function «outside:C»::«definition:new»(int «body_arg:x»);\n    «write:value» = «read:x»;\n  endfunction\nendpackage\nmodule top;\n  p::C c = «create:new»(.«label:x»(1));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "proto_arg",
+        "newName": "seed",
+        "edits": {
+          "proto_arg": "seed",
+          "body_arg": "seed",
+          "read": "seed",
+          "label": "seed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S017"
+    ],
+    "lrm": "8.20,8.26"
+  },
+  {
+    "id": "header-out-of-class-constructor-body_arg",
+    "files": {
+      "top.sv": "package p;\n  class «decl:C»;\n    int «data:value»;\n    extern function «proto:new»(int «proto_arg:x»=3);\n  endclass\n  function «outside:C»::«definition:new»(int «body_arg:x»);\n    «write:value» = «read:x»;\n  endfunction\nendpackage\nmodule top;\n  p::C c = «create:new»(.«label:x»(1));\nendmodule\n"
+    },
+    "flags": [
+      "--std",
+      "1800-2023"
+    ],
+    "queries": [
+      {
+        "at": "body_arg",
+        "newName": "seed",
+        "edits": {
+          "proto_arg": "seed",
+          "body_arg": "seed",
+          "read": "seed",
+          "label": "seed"
+        },
+        "compileRename": true
+      }
+    ],
+    "defects": [
+      "S017"
+    ],
+    "lrm": "8.20,8.26"
+  },
+  {
+    "id": "class-access-diagnostic-control",
+    "lrm": "8.18",
+    "files": {
+      "top.sv": "\nmodule top;\n class Packet;\n  local int secret=1;\n  protected int shared_value=2;\n  int id=3;\n endclass\n Packet item=new;\n initial $display(item.secret,item.shared_value,item.id);\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S004"
+    ],
+    "errors": {
+      "top.sv": [
+        "is a local member",
+        "is a protected member"
+      ]
+    }
+  },
+  {
+    "id": "class-scope-static-diagnostic-control",
+    "lrm": "8.9,8.10,8.18",
+    "files": {
+      "top.sv": "module top;\n class C;\n  local static int hidden=2;\n  int data=1;\n  function int read(); return data; endfunction\n endclass\n initial $display(C::hidden, C::data, C::read());\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S005"
+    ],
+    "errors": {
+      "top.sv": [
+        "is a local member",
+        "is a local member",
+        "invalid use of non-static class property",
+        "call to non-static member function without object handle"
+      ]
+    }
+  },
+  {
+    "id": "class-visibility-external-child-local",
+    "lrm": "8.18; 8.23",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    local int «hidden:secret»;\n    protected int «protected:family»;\n    static int «static:global_count»;\n    int «public:visible»;\n    function int peek(Base other);\n      return other.«own_local:secret» + other.«own_protected:family»;\n    endfunction\n  endclass\n\n  class «derived:Child» extends Base;\n    local int «child_private:token»;\n    function int inspect(Base peer, Child sibling);\n      return peer.«base_prot:family» + sibling.«sibling_prot:family» +\n             sibling.«sibling_priv:token» + sibling.«sibling_public:visible»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Child «object:h» = new;\n  int value;\n  initial value = h.token + p::Base::«type_static:global_count»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S004"
+    ],
+    "errors": {
+      "top.sv": [
+        "'token' is a local member of 'Child'"
+      ]
+    }
+  },
+  {
+    "id": "class-visibility-external-parent-protected",
+    "lrm": "8.18; 8.23",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    local int «hidden:secret»;\n    protected int «protected:family»;\n    static int «static:global_count»;\n    int «public:visible»;\n    function int peek(Base other);\n      return other.«own_local:secret» + other.«own_protected:family»;\n    endfunction\n  endclass\n\n  class «derived:Child» extends Base;\n    local int «child_private:token»;\n    function int inspect(Base peer, Child sibling);\n      return peer.«base_prot:family» + sibling.«sibling_prot:family» +\n             sibling.«sibling_priv:token» + sibling.«sibling_public:visible»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Child «object:h» = new;\n  int value;\n  initial value = h.family + p::Base::«type_static:global_count»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S004"
+    ],
+    "errors": {
+      "top.sv": [
+        "'family' is a protected member of 'Base'"
+      ]
+    }
+  },
+  {
+    "id": "class-visibility-subclass-local-parent",
+    "lrm": "8.18; 8.23",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    local int «hidden:secret»;\n    protected int «protected:family»;\n    static int «static:global_count»;\n    int «public:visible»;\n    function int peek(Base other);\n      return other.«own_local:secret» + other.«own_protected:family»;\n    endfunction\n  endclass\n\n  class «derived:Child» extends Base;\n    local int «child_private:token»;\n    function int inspect(Base peer, Child sibling);\n      return peer.secret + sibling.«sibling_prot:family» +\n             sibling.«sibling_priv:token» + sibling.«sibling_public:visible»;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::Child «object:h» = new;\n  int value;\n  initial value = h.«use:visible» + p::Base::«type_static:global_count»;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S004"
+    ],
+    "errors": {
+      "top.sv": [
+        "'secret' is a local member of 'Base'"
+      ]
+    }
+  },
+  {
+    "id": "forward-incomplete",
+    "lrm": "6.18",
+    "files": {
+      "top.sv": "module top; typedef struct record_t; record_t x; endmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S009"
+    ],
+    "errors": {
+      "top.sv": [
+        "does not resolve to a data type",
+        "use of undeclared identifier"
+      ]
+    }
+  },
+  {
+    "id": "forward-kind-mismatch",
+    "lrm": "6.18",
+    "files": {
+      "top.sv": "module top; typedef struct record_t; typedef int record_t; endmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S009"
+    ],
+    "errors": {
+      "top.sv": [
+        "does not match declaration"
+      ]
+    }
+  },
+  {
+    "id": "forward-class-unresolved",
+    "lrm": "8.27",
+    "files": {
+      "top.sv": "package p;\n  typedef class «forward:Packet»;\n  class «index:Indexer»;\n    «early:Packet»#(.«early_ty:T»(byte), .«early_w:WIDTH»(8)) items[$];\n  endclass\n  class «body:Other» #(type «t:T» = int, int «w:WIDTH» = 4);\n    «type_use:T» «value:result»;\n    logic [«width_use:WIDTH»-1:0] data_bits;\n    «use_index:Indexer» owner;\n  endclass : «close:Other»\nendpackage\nmodule top;\n  p::«late:Packet»#(.«late_ty:T»(byte), .«late_w:WIDTH»(8)) h = new;\n  p::Indexer i = new;\n  byte «destination:observed»;\n  initial begin\n    i.items.push_back(h);\n    «dest_use:observed» = i.items[0].«member:result»;\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S009"
+    ],
+    "errors": {
+      "top.sv": [
+        "does not resolve to a data type",
+        "use of undeclared identifier",
+        "no member named"
+      ]
+    }
+  },
+  {
+    "id": "forward-class-definition-different-scope",
+    "lrm": "6.18; 8.27",
+    "files": {
+      "top.sv": "\npackage outer;\n  typedef class Item;\n  Item queue[$];\n  class Container;\n    class Item;\n    endclass\n  endclass\nendpackage\nmodule top;\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S009"
+    ],
+    "errors": {
+      "top.sv": [
+        "does not resolve to a data type",
+        "use of undeclared identifier"
+      ]
+    }
+  },
+  {
+    "id": "class-virtual-explicit-override-2017",
+    "lrm": "8.14; 8.20",
+    "files": {
+      "top.sv": "package p;\n  class «base:Base»;\n    virtual function int «base_method:measure»(int «base_arg:input_value»);\n      return input_value;\n    endfunction\n  endclass\n  class «child:Child» extends «extends:Base»;\n    virtual function :extends int «method:measure»(int «child_arg:input_value»);\n      return «arg_ref:input_value» + 1;\n    endfunction\n    int «field:detail»;\n  endclass\nendpackage\nmodule top;\n  p::Base «handle:source»;\n  p::Child «result:target»;\n  p::Child «object:original» = new;\n  initial begin\n    source = «upcast:original»;\n    if ($cast(«cast_target:target», «cast_source:source»)) begin\n      target.«field_use:detail» = target.«call:measure»(.«child_named:input_value»(2));\n    end\n    $display(source.«base_call:measure»(.«base_named:input_value»(1)));\n  end\nendmodule\n"
+    },
+    "queries": [],
+    "standard": "1800-2017",
+    "defects": [
+      "S011"
+    ],
+    "errors": {
+      "top.sv": [
+        "language feature is not supported in version 1800-2017"
+      ]
+    }
+  },
+  {
+    "id": "header-out-of-class-constructor-mismatch",
+    "lrm": "8.7; 8.24",
+    "files": {
+      "top.sv": "package p;\n  class «decl:C»;\n    int «data:value»;\n    extern function «proto:new»(int «proto_arg:x»=3);\n  endclass\n  function «outside:C»::«definition:new»(byte «body_arg:x»);\n    «write:value» = «read:x»;\n  endfunction\nendpackage\nmodule top;\n  p::C c = «create:new»(.«label:x»(1));\nendmodule\n"
+    },
+    "queries": [],
+    "defects": [
+      "S017"
+    ],
+    "errors": {
+      "top.sv": [
+        "differs from 'int' given in its prototype"
+      ]
+    }
+  },
+  {
+    "id": "forward-types-2023",
+    "lrm": "6.18,6.23",
+    "files": {
+      "top.sv": "\ntypedef C;\nvar type(C::«operator:T») value;\nparameter type PT = C::«parameter:T»;\nclass C;\n typedef int «decl:T»;\nendclass\nmodule top;\n PT obj = 1;\n initial $display(obj);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "operator",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "parameter",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "int"
+        ]
+      }
+    ],
+    "defects": [
+      "S010"
+    ],
+    "standard": "1800-2023",
+    "configureBuild": true,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "forward-type-pair-references-declaration-filter",
+    "lrm": "6.18; 8.27",
+    "files": {
+      "top.sv": "package p;\n  typedef class «first:Node»;\n  typedef «second:Node»;\n  class Holder; «early:Node» value; endclass\n  class «body:Node»; int value; endclass : «end:Node»\n  class Other;\n    typedef int «unrelated:Node»;\n    «unrelated_use:Node» count;\n  endclass\nendpackage\nmodule top; p::«late:Node» item = new; endmodule\n"
+    },
+    "queries": [
+      {"at": "first", "definition": ["body"], "references": ["early", "end", "late"]},
+      {"at": "second", "definition": ["body"], "includeDeclaration": true,
+       "references": ["first", "second", "early", "body", "end", "late"]},
+      {"at": "unrelated_use", "definition": ["unrelated"]},
+      {"at": "second", "newName": "Entry", "compileRename": true,
+       "edits": {"first": "Entry", "second": "Entry", "early": "Entry", "body": "Entry",
+                 "end": "Entry", "late": "Entry"}}
+    ],
+    "defects": ["S009"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "forward-type-rename-rejects-capture-in-use-scope",
+    "lrm": "6.18; 8.27",
+    "files": {
+      "top.sv": "package p;\n  typedef class «forward:Node»;\n  class Holder;\n    typedef int Entry;\n    «early:Node» value;\n  endclass\n  class «body:Node»; int payload; endclass\nendpackage\nmodule top; p::Node value; endmodule\n"
+    },
+    "queries": [
+      {"at": "forward", "definition": ["body"], "newName": "Entry", "edits": {}},
+      {"at": "early", "definition": ["body"], "newName": "Entry", "edits": {}}
+    ],
+    "defects": ["S009"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "forward-qualified-type-with-nested-parentheses",
+    "lrm": "6.18; 6.23",
+    "standard": "1800-2023",
+    "files": {
+      "top.sv": "typedef C;\nvar type((C::«member:T»)) value;\nclass C; typedef int «decl:T»; endclass\nmodule top; endmodule\n"
+    },
+    "queries": [{"at": "member", "definition": ["decl"], "hover": ["int"]}],
+    "defects": ["S010"],
+    "errors": {"top.sv": []}
+  },
+  {
+    "id": "forward-types-2023-no-build",
+    "lrm": "6.18,6.23",
+    "files": {
+      "top.sv": "\ntypedef C;\nvar type(C::«operator:T») value;\nparameter type PT = C::«parameter:T»;\nclass C;\n typedef int «decl:T»;\nendclass\nmodule top;\n PT obj = 1;\n initial $display(obj);\nendmodule\n"
+    },
+    "queries": [
+      {
+        "at": "operator",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "int"
+        ]
+      },
+      {
+        "at": "parameter",
+        "definition": [
+          "decl"
+        ],
+        "hover": [
+          "int"
+        ]
+      }
+    ],
+    "defects": [
+      "S010"
+    ],
+    "standard": "1800-2023",
+    "configureBuild": false,
+    "errors": {
+      "top.sv": []
+    }
+  },
+  {
+    "id": "class-parameter-completion-qualified",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; p::Box#(.Width(3), .«at:T»(byte)) h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "T": true,
+          "Width": null,
+          "Hidden": null
+        },
+        "compileCompletion": {
+          "label": "T",
+          "replacePlaceholders": {}
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-parameter-completion-qualified-no-build",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; p::Box#(.Width(3), .«at:T»(byte)) h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "T": true,
+          "Width": null,
+          "Hidden": null
+        },
+        "compileCompletion": {
+          "label": "T",
+          "replacePlaceholders": {}
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-parameter-completion-partial",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; p::Box#(.T(byte), .«at:)» h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "T": null,
+          "Width": true,
+          "Hidden": null
+        },
+        "compileCompletion": {
+          "label": "Width",
+          "replacePlaceholders": {
+            "${1:Width}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-parameter-completion-partial-no-build",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; p::Box#(.T(byte), .«at:)» h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "T": null,
+          "Width": true,
+          "Hidden": null
+        },
+        "compileCompletion": {
+          "label": "Width",
+          "replacePlaceholders": {
+            "${1:Width}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-parameter-completion-nested",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; p::Outer#(byte)::Box#(.Capacity(3), .«at:Element»(longint)) h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "Capacity": null,
+          "Element": true,
+          "T": null
+        },
+        "compileCompletion": {
+          "label": "Element",
+          "replacePlaceholders": {}
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-parameter-completion-nested-no-build",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; p::Outer#(byte)::Box#(.Capacity(3), .«at:Element»(longint)) h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "Capacity": null,
+          "Element": true,
+          "T": null
+        },
+        "compileCompletion": {
+          "label": "Element",
+          "replacePlaceholders": {}
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-parameter-completion-mailbox",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; std::mailbox #(.«at:)» h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "T": true
+        },
+        "compileCompletion": {
+          "label": "T",
+          "replacePlaceholders": {
+            "${1:T}": "int"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-parameter-completion-mailbox-no-build",
+    "lrm": "8.25",
+    "defects": [
+      "S008"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "package p;\nclass Box #(type T=int, int Width=2, localparam int Hidden=1); endclass\nclass Outer #(type T=int);\n    class Box #(type Element=T, int Capacity=2); endclass\nendclass\nendpackage\nmodule top; std::mailbox #(.«at:)» h; endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "T": true
+        },
+        "compileCompletion": {
+          "label": "T",
+          "replacePlaceholders": {
+            "${1:T}": "int"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-required-argument",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; function new(int value); endfunction endclass\nmodule top; Item item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value /* int */}": "4"
+          },
+          "insertedText": "new(4)"
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-required-argument-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; function new(int value); endfunction endclass\nmodule top; Item item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value /* int */}": "4"
+          },
+          "insertedText": "new(4)"
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-existing-arguments",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; function new(int value); endfunction endclass\nmodule top; Item item = ne«at:(»4); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-existing-arguments-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; function new(int value); endfunction endclass\nmodule top; Item item = ne«at:(»4); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-written-keyword",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; function new(int value); endfunction endclass\nmodule top; Item item = «at:new»(4); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-written-keyword-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; function new(int value); endfunction endclass\nmodule top; Item item = «at:new»(4); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-assignment",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; endclass module top; Item item; initial item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-assignment-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; endclass module top; Item item; initial item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-indexed-assignment",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; endclass module top; Item items[1]; initial items[0] = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-indexed-assignment-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; endclass module top; Item items[1]; initial items[0] = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-return",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; endclass module top; function Item make(); return ne«at:;» endfunction endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-return-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; endclass module top; function Item make(); return ne«at:;» endfunction endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-named-call",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; endclass module top; function void accept(Item item); endfunction initial accept(.item(ne«at:)»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-named-call-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; endclass module top; function void accept(Item item); endfunction initial accept(.item(ne«at:)»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": true
+        },
+        "compileCompletion": {
+          "label": "new",
+          "replacePlaceholders": {
+            "${1:value}": "4"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-abstract",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "virtual class Item; endclass module top; Item item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-abstract-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "virtual class Item; endclass module top; Item item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-local",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; local function new(); endfunction endclass module top; Item item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-local-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; local function new(); endfunction endclass module top; Item item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-scalar",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "module top; int item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-scalar-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "module top; int item = ne«at:;» endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-callee",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": true,
+    "files": {
+      "top.sv": "class Item; endclass module top; Item item = ne(«at:1»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "constructor-completion-callee-no-build",
+    "lrm": "8.7–8.8,15.4",
+    "defects": [
+      "S007"
+    ],
+    "configureBuild": false,
+    "files": {
+      "top.sv": "class Item; endclass module top; Item item = ne(«at:1»); endmodule\n"
+    },
+    "queries": [
+      {
+        "at": "at",
+        "completion": {
+          "new": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "class-interface-default-different-syntax-equal-value",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader #(int BASE = 12);\n    pure virtual function int get(int value = BASE + 1);\n  endclass\n  class Impl implements Reader#(12);\n    localparam int LOCAL = 13;\n    virtual function int get(int value = LOCAL); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Reader#(12) r;\n  p::Impl model = new;\n  initial begin\n    r = model;\n    $display(r.get(), model.get());\n  end\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-interface-default-different-syntax-equal-value-no-build",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader #(int BASE = 12);\n    pure virtual function int get(int value = BASE + 1);\n  endclass\n  class Impl implements Reader#(12);\n    localparam int LOCAL = 13;\n    virtual function int get(int value = LOCAL); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Reader#(12) r;\n  p::Impl model = new;\n  initial begin\n    r = model;\n    $display(r.get(), model.get());\n  end\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-interface-default-nonconstant-prototype-without-implementation",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  int not_constant = 2;\n  interface class Reader;\n    pure virtual function int get(int value = «at:not_constant»);\n  endclass\nendpackage\nmodule top;\n  p::Reader r;\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'not_constant'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "reference to non-constant variable 'not_constant'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-nonconstant-prototype-without-implementation-no-build",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  int not_constant = 2;\n  interface class Reader;\n    pure virtual function int get(int value = «at:not_constant»);\n  endclass\nendpackage\nmodule top;\n  p::Reader r;\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'not_constant'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "reference to non-constant variable 'not_constant'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-nonconstant-concrete-implementation",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader;\n    pure virtual function int get(int value = 2);\n  endclass\n  int not_constant = 2;\n  class Impl implements Reader;\n    virtual function int get(int value = «at:not_constant»); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Impl model = new;\n  initial $display(model.get());\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'not_constant'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "reference to non-constant variable 'not_constant'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-nonconstant-concrete-implementation-no-build",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader;\n    pure virtual function int get(int value = 2);\n  endclass\n  int not_constant = 2;\n  class Impl implements Reader;\n    virtual function int get(int value = «at:not_constant»); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Impl model = new;\n  initial $display(model.get());\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "reference to non-constant variable 'not_constant'"
+      ]
+    },
+    "cliErrors": [
+      "ConstEvalNonConstVariable"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "reference to non-constant variable 'not_constant'",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-interface-redeclaration",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Parent;\n    pure virtual function int get(int value = 1);\n  endclass\n  interface class Child extends Parent;\n    pure virtual function int get(int value = «at:2»);\n  endclass\nendpackage\nmodule top;\n  p::Child c;\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "default value for interface method argument 'value' is 2 but its prototype specifies 1"
+      ]
+    },
+    "cliErrors": [
+      "InterfaceArgDefaultMismatch"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "default value for interface method argument 'value' is 2 but its prototype specifies 1",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-interface-redeclaration-no-build",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Parent;\n    pure virtual function int get(int value = 1);\n  endclass\n  interface class Child extends Parent;\n    pure virtual function int get(int value = «at:2»);\n  endclass\nendpackage\nmodule top;\n  p::Child c;\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "default value for interface method argument 'value' is 2 but its prototype specifies 1"
+      ]
+    },
+    "cliErrors": [
+      "InterfaceArgDefaultMismatch"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "default value for interface method argument 'value' is 2 but its prototype specifies 1",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-reference-and-runtime-default-controls",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  int variable_a, variable_b;\n  interface class Writer;\n    pure virtual function void put(ref int x);\n  endclass\n  class Impl implements Writer;\n    virtual function void put(ref int x); x = 5; endfunction\n  endclass\n  class OrdinaryBase;\n    virtual function void write(ref int x = variable_a, int value = variable_b);\n      x = value;\n    endfunction\n  endclass\n  class OrdinaryDerived extends OrdinaryBase;\n    virtual function void write(ref int x = variable_b, int value = variable_a);\n      x = value;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::OrdinaryDerived d = new;\n  p::Writer writer;\n  p::Impl model = new;\n  initial begin\n    d.write();\n    writer = model;\n    writer.put(p::variable_a);\n  end\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-interface-default-reference-and-runtime-default-controls-no-build",
+    "lrm": "8.26.8,13.5.3",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  int variable_a, variable_b;\n  interface class Writer;\n    pure virtual function void put(ref int x);\n  endclass\n  class Impl implements Writer;\n    virtual function void put(ref int x); x = 5; endfunction\n  endclass\n  class OrdinaryBase;\n    virtual function void write(ref int x = variable_a, int value = variable_b);\n      x = value;\n    endfunction\n  endclass\n  class OrdinaryDerived extends OrdinaryBase;\n    virtual function void write(ref int x = variable_b, int value = variable_a);\n      x = value;\n    endfunction\n  endclass\nendpackage\nmodule top;\n  p::OrdinaryDerived d = new;\n  p::Writer writer;\n  p::Impl model = new;\n  initial begin\n    d.write();\n    writer = model;\n    writer.put(p::variable_a);\n  end\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-interface-default-inherited-implementation-mismatch",
+    "lrm": "8.26.7–8.26.8",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader;\n    pure virtual function int get(int value = 13);\n  endclass\n  class Base;\n    virtual function int get(int value = 13); return value; endfunction\n  endclass\n  class ImplementsReader extends Base implements Reader;\n  endclass\n  class Derived extends ImplementsReader;\n    virtual function int get(int value = «at:14»); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  p::Reader r;\n  initial begin\n    r = d;\n    $display(d.get(), r.get());\n  end\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "default value for interface method argument 'value' is 14 but its prototype specifies 13"
+      ]
+    },
+    "cliErrors": [
+      "InterfaceArgDefaultMismatch"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "default value for interface method argument 'value' is 14 but its prototype specifies 13",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-inherited-implementation-mismatch-no-build",
+    "lrm": "8.26.7–8.26.8",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader;\n    pure virtual function int get(int value = 13);\n  endclass\n  class Base;\n    virtual function int get(int value = 13); return value; endfunction\n  endclass\n  class ImplementsReader extends Base implements Reader;\n  endclass\n  class Derived extends ImplementsReader;\n    virtual function int get(int value = «at:14»); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  p::Reader r;\n  initial begin\n    r = d;\n    $display(d.get(), r.get());\n  end\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [],
+    "errors": {
+      "top.sv": [
+        "default value for interface method argument 'value' is 14 but its prototype specifies 13"
+      ]
+    },
+    "cliErrors": [
+      "InterfaceArgDefaultMismatch"
+    ],
+    "diagnosticAnchors": {
+      "at": {
+        "message": "default value for interface method argument 'value' is 14 but its prototype specifies 13",
+        "severity": 1
+      }
+    }
+  },
+  {
+    "id": "class-interface-default-inherited-implementation-equal",
+    "lrm": "8.26.7–8.26.8",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader;\n    pure virtual function int get(int value = 13);\n  endclass\n  class Base;\n    virtual function int get(int value = 13); return value; endfunction\n  endclass\n  class ImplementsReader extends Base implements Reader;\n  endclass\n  class Derived extends ImplementsReader;\n    virtual function int get(int value = 12 + 1); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  p::Reader r;\n  initial begin\n    r = d;\n    $display(d.get(), r.get());\n  end\nendmodule\n"
+    },
+    "configureBuild": true,
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  },
+  {
+    "id": "class-interface-default-inherited-implementation-equal-no-build",
+    "lrm": "8.26.7–8.26.8",
+    "defects": [
+      "S015"
+    ],
+    "files": {
+      "top.sv": "package p;\n  interface class Reader;\n    pure virtual function int get(int value = 13);\n  endclass\n  class Base;\n    virtual function int get(int value = 13); return value; endfunction\n  endclass\n  class ImplementsReader extends Base implements Reader;\n  endclass\n  class Derived extends ImplementsReader;\n    virtual function int get(int value = 12 + 1); return value; endfunction\n  endclass\nendpackage\nmodule top;\n  p::Derived d = new;\n  p::Reader r;\n  initial begin\n    r = d;\n    $display(d.get(), r.get());\n  end\nendmodule\n"
+    },
+    "configureBuild": false,
+    "queries": [],
+    "errors": {
+      "top.sv": []
+    },
+    "cliErrors": []
+  }
+]
