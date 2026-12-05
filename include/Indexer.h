@@ -40,6 +40,8 @@ struct Indexer {
     // Configure threading
     void setNumThreads(uint32_t numThreads) { numThreads_ = numThreads; }
     void setReuseStandaloneSources(bool enabled);
+    bool setPreprocessorMacros(std::vector<std::string> defines,
+                               std::vector<std::string> undefines);
 
     //////////////////////////////////////////
     // Updating interface
@@ -81,6 +83,7 @@ struct Indexer {
     std::vector<std::filesystem::path> getFilesForSymbol(std::string_view name) const;
     std::vector<std::filesystem::path> getFilesForMacro(std::string_view name) const;
     std::vector<std::filesystem::path> getFilesReferencingSymbol(std::string_view name) const;
+    std::vector<std::filesystem::path> getIndexedFiles() const;
 
     /// Find files from the last full index whose path ends with the relative include path.
     std::vector<std::filesystem::path> getFilesForInclude(std::string_view path) const;
@@ -272,7 +275,7 @@ private:
 
     /// Extract macros defined in the primary buffer.
     template<typename MacroRange>
-    static void extractMacros(const MacroRange& macros, const slang::SourceManager& sourceManager,
+    static void extractMacros(MacroRange&& macros, const slang::SourceManager& sourceManager,
                               slang::BufferID primaryBuffer, IndexedPath& dest);
 
     /// Extract outermost declarations from headers and files with top-level classes.
@@ -292,6 +295,8 @@ private:
     // Threading - uses reader-writer lock pattern
     uint32_t numThreads_ = 0;
     bool reuseStandaloneSources_ = false;
+    std::vector<std::string> predefines_;
+    std::vector<std::string> undefines_;
     uint64_t revision_ = 0;
     mutable std::shared_mutex indexMutex_;
     mutable std::condition_variable_any indexingCondition_;

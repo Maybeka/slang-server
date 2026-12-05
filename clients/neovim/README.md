@@ -12,6 +12,10 @@ This plugin provides features which extend the standard LSP interface, such as:
 * Search the hierarchy with FzfLua, Telescope, Snacks Picker, or `vim.ui`.
 * Select active instances and iterations from code lenses or the
   hierarchy views.
+* Navigate upstream with `:SlangServer drivers` or downstream with
+  `:SlangServer loads` from a signal in the elaborated design. When there is
+  more than one instance or endpoint, the command offers a choice. Results
+  open at the endpoint signal's declaration.
 * Open waveforms and add signals to them (experimental).
 
 See the [Neovim feature guide](../../docs/features/hdl/neovim.md).

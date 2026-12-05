@@ -291,7 +291,7 @@ TEST_CASE("Background diagnostics preserve the last sole instance across unsaved
     CHECK(active->instPath == "top.b");
 }
 
-TEST_CASE("First configured hierarchy uses projection only with cooperative analysis",
+TEST_CASE("First configured hierarchy projects repeated bodies in both analysis modes",
           "[projection]") {
     const bool cooperative = GENERATE(false, true);
     ServerHarness server("active_instance_hover");
@@ -308,7 +308,7 @@ TEST_CASE("First configured hierarchy uses projection only with cooperative anal
     REQUIRE(paths.size() == 2);
     CHECK(paths[0].instPath == "top.leaf8");
     CHECK(paths[1].instPath == "top.leaf16");
-    CHECK(projected == cooperative);
+    CHECK(projected);
 }
 
 TEST_CASE("First definition and hover keep current overrides in a request-only view",

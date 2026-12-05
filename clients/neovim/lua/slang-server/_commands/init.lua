@@ -7,5 +7,6 @@ M = vim.tbl_deep_extend("error", M, require("slang-server._commands.searchHierar
 M = vim.tbl_deep_extend("error", M, require("slang-server._commands.selectActive"))
 M = vim.tbl_deep_extend("error", M, require("slang-server._commands.openWaveform"))
 M = vim.tbl_deep_extend("error", M, require("slang-server._commands.addToWaves"))
+M = vim.tbl_deep_extend("error", M, require("slang-server._commands.signalCone"))
 
 return M

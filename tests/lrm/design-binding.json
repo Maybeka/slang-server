@@ -2552,19 +2552,24 @@
     "expectError": false
   },
   {
-    "id": "enum-generated-single-rename-a0",
+    "id": "enum-generated-rename-from-member",
     "defects": [
       "D019"
     ],
     "lrm": "6.19.2",
     "files": {
-      "top.sv": "package state_pkg;\n  typedef enum logic [3:0] {\n    «family:A[2]», «down:B»[3:1] = 4, «up:C»[9:10], «plain:DONE»\n  } «enum_t:state_t»;\nendpackage\nmodule top;\n  state_pkg::«enum_use:state_t» x;\n  initial begin\n    x = state_pkg::«a0:A0»;\n    x = state_pkg::«a1:A1»;\n    x = state_pkg::«b3:B3»;\n    x = state_pkg::«b2:B2»;\n    x = state_pkg::«b1:B1»;\n    x = state_pkg::«c9:C9»;\n    x = state_pkg::«c10:C10»;\n    x = state_pkg::«done:DONE»;\n  end\nendmodule\n"
+      "top.sv": "package state_pkg;\n  typedef enum logic [3:0] {\n    «family:A»[2], «down:B»[3:1] = 4, «up:C»[9:10], «plain:DONE»\n  } «enum_t:state_t»;\nendpackage\nmodule top;\n  state_pkg::«enum_use:state_t» x;\n  initial begin\n    x = state_pkg::«a0:A0»;\n    x = state_pkg::«a1:A1»;\n    x = state_pkg::«b3:B3»;\n    x = state_pkg::«b2:B2»;\n    x = state_pkg::«b1:B1»;\n    x = state_pkg::«c9:C9»;\n    x = state_pkg::«c10:C10»;\n    x = state_pkg::«done:DONE»;\n  end\nendmodule\n"
     },
     "queries": [
       {
         "at": "a0",
         "newName": "BEGIN_STATE",
-        "renameError": "Cannot rename a generated enum member or its range prefix"
+        "edits": {
+          "family": "BEGIN_STATE",
+          "a0": "BEGIN_STATE0",
+          "a1": "BEGIN_STATE1"
+        },
+        "compileRename": true
       }
     ],
     "expectError": false
@@ -2582,7 +2587,12 @@
       {
         "at": "family",
         "newName": "START",
-        "renameError": "Cannot rename a generated enum member or its range prefix"
+        "edits": {
+          "family": "START",
+          "a0": "START0",
+          "a1": "START1"
+        },
+        "compileRename": true
       },
       {
         "at": "done",
@@ -5421,7 +5431,7 @@
     "cliErrors": []
   },
   {
-    "id": "parameterized-numbered-enum-rejects-rename",
+    "id": "parameterized-numbered-enum-rename",
     "defects": [
       "D019"
     ],
@@ -5433,12 +5443,20 @@
       {
         "at": "family",
         "newName": "STAGE",
-        "renameError": "Cannot rename a generated enum member or its range prefix"
+        "edits": {
+          "family": "STAGE",
+          "member": "STAGE0"
+        },
+        "compileRename": true
       },
       {
         "at": "member",
-        "newName": "START",
-        "renameError": "Cannot rename a generated enum member or its range prefix"
+        "newName": "PHASE0",
+        "edits": {
+          "family": "PHASE",
+          "member": "PHASE0"
+        },
+        "compileRename": true
       },
       {
         "at": "plain_use",

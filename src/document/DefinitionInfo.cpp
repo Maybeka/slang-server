@@ -20,8 +20,12 @@
 #include <type_traits>
 
 #include "slang/analysis/ValueDriver.h"
+#include "slang/ast/EvalContext.h"
 #include "slang/ast/Expression.h"
+#include "slang/ast/ValuePath.h"
+#include "slang/ast/expressions/AssignmentExpressions.h"
 #include "slang/ast/expressions/LiteralExpressions.h"
+#include "slang/ast/expressions/OperatorExpressions.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/CoverSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
@@ -506,89 +510,226 @@ void appendSyntaxTargets(markup::Document& doc,
     }
 }
 
+using DriverBits = std::pair<uint64_t, uint64_t>;
+
+struct DrivenValue {
+    const ast::ValueSymbol* symbol;
+    std::optional<DriverBits> bits;
+    bool operator==(const DrivenValue&) const = default;
+};
+
+std::optional<DriverBits> intersectDriverBits(DriverBits left, DriverBits right) {
+    DriverBits intersection{std::max(left.first, right.first), std::min(left.second, right.second)};
+    if (intersection.first > intersection.second)
+        return std::nullopt;
+    return intersection;
+}
+
+// Bounds are packed offsets from the least significant bit, independent of
+// declaration direction and index base. Follow only the portions that survive
+// assignment conversion and concatenation.
+void appendDriverOperands(const ast::Expression& expression, DriverBits bits,
+                          ast::EvalContext& context, SmallVectorBase<DrivenValue>& values) {
+    const auto& expr = expression.unwrapImplicitConversions();
+    const uint64_t width = expr.type->getBitWidth();
+    if (!width)
+        return;
+    if (bits.first >= width && !expr.type->isSigned())
+        return;
+    bits = {std::min(bits.first, width - 1), std::min(bits.second, width - 1)};
+
+    if (auto* concat = expr.as_if<ast::ConcatenationExpression>()) {
+        uint64_t offset = width;
+        for (const auto* operand : concat->operands()) {
+            const uint64_t operandWidth = operand->type->getBitWidth();
+            if (!operandWidth)
+                continue;
+            offset -= operandWidth;
+            if (auto overlap = intersectDriverBits(bits, {offset, offset + operandWidth - 1})) {
+                appendDriverOperands(*operand, {overlap->first - offset, overlap->second - offset},
+                                     context, values);
+            }
+        }
+        return;
+    }
+
+    ast::ValuePath path(expr, context);
+    const auto* root = path.rootSymbol();
+    if (!root)
+        return;
+    if (!path.lsp) {
+        values.push_back({root, std::nullopt});
+        return;
+    }
+    if (!path.isFullyStatic()) {
+        values.push_back({root, path.lspBounds});
+        return;
+    }
+    auto [low, high] = path.lspBounds;
+    if (bits.first <= high - low)
+        values.push_back(
+            {root, DriverBits{low + bits.first, low + std::min(bits.second, high - low)}});
+}
+
+void appendInputDrivers(const analysis::ValueDriver& driver, DriverBits bits,
+                        SmallVectorBase<DrivenValue>& values) {
+    const auto* body = driver.containingSymbol->as_if<ast::InstanceBodySymbol>();
+    const auto* instance = body ? body->parentInstance : nullptr;
+    if (!instance || !instance->getParentScope())
+        return;
+
+    ast::EvalContext internalContext(ast::ASTContext(*body, ast::LookupLocation::max));
+    ast::EvalContext externalContext(
+        ast::ASTContext(*instance->getParentScope(), ast::LookupLocation::max));
+    for (const auto* connection : instance->getPortConnections()) {
+        const auto* port = connection->port.as_if<ast::PortSymbol>();
+        if (!port || port->direction != ast::ArgumentDirection::In)
+            continue;
+        const auto* expression = connection->getExpression();
+        if (!expression || expression->bad())
+            continue;
+        if (const auto* internal = port->getInternalExpr()) {
+            ast::ValuePath path(*internal, internalContext);
+            if (!path.isFullyStatic() || path.rootSymbol() != &driver.getSymbol() ||
+                internal->sourceRange != driver.getSourceRange())
+                continue;
+            if (auto overlap = intersectDriverBits(bits, path.lspBounds)) {
+                appendDriverOperands(*expression,
+                                     {overlap->first - path.lspBounds.first,
+                                      overlap->second - path.lspBounds.first},
+                                     externalContext, values);
+            }
+        }
+        else if (port->internalSymbol == &driver.getSymbol()) {
+            appendDriverOperands(*expression, bits, externalContext, values);
+        }
+    }
+}
+
+void appendOutputDrivers(const analysis::ValueDriver& driver, DriverBits bits, bool filterBits,
+                         SmallVectorBase<DrivenValue>& values) {
+    const auto* instance = driver.containingSymbol->as_if<ast::InstanceSymbol>();
+    if (!instance || !instance->getParentScope())
+        return;
+
+    ast::EvalContext externalContext(
+        ast::ASTContext(*instance->getParentScope(), ast::LookupLocation::max));
+    ast::EvalContext internalContext(ast::ASTContext(instance->body, ast::LookupLocation::max));
+    for (auto* connection : instance->getPortConnections()) {
+        auto* expression = connection->getExpression();
+        if (!expression)
+            continue;
+        if (auto* assignment = expression->as_if<ast::AssignmentExpression>())
+            expression = &assignment->left();
+        if (expression->sourceRange != driver.getSourceRange())
+            continue;
+
+        const auto addWholePort = [&](const ast::PortSymbol& port) {
+            if (const auto* value = port.internalSymbol
+                                        ? port.internalSymbol->as_if<ast::ValueSymbol>()
+                                        : nullptr)
+                values.push_back({value, std::nullopt});
+        };
+        if (auto* port = connection->port.as_if<ast::PortSymbol>()) {
+            ast::ValuePath path(*expression, externalContext);
+            if (!path.isFullyStatic() || path.rootSymbol() != &driver.getSymbol()) {
+                if (!filterBits)
+                    addWholePort(*port);
+                continue;
+            }
+            const auto overlap = intersectDriverBits(bits, path.lspBounds);
+            if (!overlap)
+                continue;
+            DriverBits portBits{overlap->first - path.lspBounds.first,
+                                overlap->second - path.lspBounds.first};
+            if (const auto* internal = port->getInternalExpr()) {
+                appendDriverOperands(*internal, portBits, internalContext, values);
+            }
+            else if (const auto* value = port->internalSymbol
+                                             ? port->internalSymbol->as_if<ast::ValueSymbol>()
+                                             : nullptr) {
+                const uint64_t width = value->getType().getBitWidth();
+                if (width) {
+                    if (portBits.first < width || value->getType().isSigned()) {
+                        values.push_back({value, DriverBits{std::min(portBits.first, width - 1),
+                                                            std::min(portBits.second, width - 1)}});
+                    }
+                }
+                else if (!filterBits) {
+                    addWholePort(*port);
+                }
+            }
+        }
+        else if (!filterBits) {
+            if (auto* multiPort = connection->port.as_if<ast::MultiPortSymbol>()) {
+                for (auto* port : multiPort->ports)
+                    addWholePort(*port);
+            }
+        }
+    }
+}
+
 void renderDrivers(markup::Document& doc, const ast::Symbol& symbol, ShallowAnalysis& analysis,
                    const SourceManager& sourceManager, const Config::HoverConfig& hovers,
-                   bool renderInputPortDriver, bool followPortDriver,
-                   SmallVector<const syntax::SyntaxNode*, 4>* renderedGroupSyntaxes = nullptr) {
+                   bool renderInputPortDriver, bool followPortDriver) {
     // Constants cannot have drivers. Asking the analysis manager here would
     // bind the private hover model before the full-design diagnostic pass.
     if (!ast::ValueSymbol::isKind(symbol.kind) || symbol.kind == ast::SymbolKind::EnumValue ||
         symbol.kind == ast::SymbolKind::Parameter || symbol.kind == ast::SymbolKind::Specparam)
         return;
 
-    SmallVector<const syntax::SyntaxNode*, 4> rootRenderedGroupSyntaxes;
-    if (!renderedGroupSyntaxes)
-        renderedGroupSyntaxes = &rootRenderedGroupSyntaxes;
-
     std::vector<DriverGroup> groups;
-    SmallVector<const ast::Symbol*, 2> connectedPortSymbols;
-    for (const auto* driver : analysis.getDrivers(symbol.as<ast::ValueSymbol>())) {
-        if (!driver || (driver->isInputPort() && !renderInputPortDriver))
+    SmallVector<DrivenValue, 4> values;
+    values.push_back({&symbol.as<ast::ValueSymbol>(), std::nullopt});
+    for (size_t i = 0; i < values.size(); ++i) {
+        const auto [value, bits] = values[i];
+        const auto priorEnd = values.begin() + i;
+        if (std::find(values.begin(), priorEnd, values[i]) != priorEnd)
             continue;
-
-        const ast::Symbol* containingSymbol = driver->containingSymbol;
-        const auto* containingSyntax = containingSymbol->getSyntax();
-        auto groupIt = std::ranges::find_if(groups, [&](const auto& group) {
-            return group.containingSymbol == containingSymbol ||
-                   (containingSyntax && group.containingSymbol->getSyntax() == containingSyntax);
-        });
-        if (groupIt == groups.end()) {
-            groups.push_back({.containingSymbol = containingSymbol});
-            groupIt = std::prev(groups.end());
-        }
-
-        auto& group = *groupIt;
-        group.drivers.push_back(driver);
-        if (const auto* node = getDriverDisplayNode(*driver)) {
-            auto target = DefinitionInfo::SyntaxTarget::fromNode(node, node->getFirstToken(),
-                                                                 sourceManager);
-            if (std::ranges::find(group.displayTargets, target) == group.displayTargets.end())
-                group.displayTargets.push_back(std::move(target));
-        }
-
-        if (!followPortDriver || !driver->flags.has(analysis::DriverFlags::OutputPort))
-            continue;
-
-        auto* instance = driver->containingSymbol->as_if<ast::InstanceSymbol>();
-        if (!instance)
-            continue;
-
-        for (auto* connection : instance->getPortConnections()) {
-            auto* expression = connection->getExpression();
-            if (!expression)
+        for (const auto* driver : analysis.getDrivers(*value)) {
+            if (!driver || (driver->isInputPort() && !renderInputPortDriver && i == 0))
                 continue;
-            if (auto* assignment = expression->as_if<ast::AssignmentExpression>())
-                expression = &assignment->left();
-            if (expression->sourceRange != driver->getSourceRange())
+            const auto overlap = bits ? intersectDriverBits(*bits, driver->getBounds())
+                                      : std::optional(driver->getBounds());
+            if (!overlap)
                 continue;
 
-            auto addInternalSymbol = [&](const ast::PortSymbol& port) {
-                if (port.internalSymbol &&
-                    std::ranges::find(connectedPortSymbols, port.internalSymbol) ==
-                        connectedPortSymbols.end()) {
-                    connectedPortSymbols.push_back(port.internalSymbol);
-                }
-            };
-            if (auto* port = connection->port.as_if<ast::PortSymbol>()) {
-                addInternalSymbol(*port);
+            if (driver->isInputPort()) {
+                appendInputDrivers(*driver, *overlap, values);
+                // Only show the requested input boundary; forwarding inputs
+                // along the chain do not add an assignment to the hover.
+                if (i > 0)
+                    continue;
             }
-            else if (auto* multiPort = connection->port.as_if<ast::MultiPortSymbol>()) {
-                for (auto* port : multiPort->ports)
-                    addInternalSymbol(*port);
+            else if ((followPortDriver || i > 0) &&
+                     driver->flags.has(analysis::DriverFlags::OutputPort)) {
+                appendOutputDrivers(*driver, *overlap, bits.has_value(), values);
+            }
+
+            const ast::Symbol* containingSymbol = driver->containingSymbol;
+            const auto* containingSyntax = containingSymbol->getSyntax();
+            auto groupIt = std::ranges::find_if(groups, [&](const auto& group) {
+                return group.containingSymbol == containingSymbol ||
+                       (containingSyntax &&
+                        group.containingSymbol->getSyntax() == containingSyntax);
+            });
+            if (groupIt == groups.end()) {
+                groups.push_back({.containingSymbol = containingSymbol});
+                groupIt = std::prev(groups.end());
+            }
+
+            auto& group = *groupIt;
+            group.drivers.push_back(driver);
+            if (const auto* node = getDriverDisplayNode(*driver)) {
+                auto target = DefinitionInfo::SyntaxTarget::fromNode(node, node->getFirstToken(),
+                                                                     sourceManager);
+                if (std::ranges::find(group.displayTargets, target) == group.displayTargets.end())
+                    group.displayTargets.push_back(std::move(target));
             }
         }
     }
 
     for (const auto& group : groups) {
-        const auto* containingSyntax = group.containingSymbol->getSyntax();
-        if (containingSyntax) {
-            if (std::ranges::find(*renderedGroupSyntaxes, containingSyntax) !=
-                renderedGroupSyntaxes->end()) {
-                continue;
-            }
-            renderedGroupSyntaxes->push_back(containingSyntax);
-        }
-
         markup::Paragraph paragraph;
         paragraph.appendText(getDriverGroupHeader(group));
 
@@ -611,10 +752,6 @@ void renderDrivers(markup::Document& doc, const ast::Symbol& symbol, ShallowAnal
             paragraph = {};
         }
     }
-
-    for (const auto* connectedSymbol : connectedPortSymbols)
-        renderDrivers(doc, *connectedSymbol, analysis, sourceManager, hovers, false, false,
-                      renderedGroupSyntaxes);
 }
 
 void renderSymbolValue(markup::Paragraph& infoPg, const ast::Symbol& symbol,

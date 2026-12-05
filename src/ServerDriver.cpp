@@ -7,7 +7,6 @@
 //------------------------------------------------------------------------------
 
 #include "ServerDriver.h"
-#include <limits>
 
 #include "Indexer.h"
 #include "ServerDiagClient.h"
@@ -17,8 +16,8 @@
 #include "ast/TrustedUvmLibrary.h"
 #include "completions/CompletionDispatch.h"
 #include "diagnostics/DiagnosticSnapshotCodec.h"
-#include "document/DocumentEdits.h"
 #include "document/DocumentEditTransaction.h"
+#include "document/DocumentEdits.h"
 #include "document/NativeDiagnosticSnapshot.h"
 #include "document/SlangDoc.h"
 #include "lsp/LspTypes.h"
@@ -36,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <memory>
 #include <queue>
@@ -45,8 +45,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "slang/ast/Compilation.h"
 #include "slang/ast/ASTVisitor.h"
+#include "slang/ast/Compilation.h"
 #include "slang/ast/Symbol.h"
 #include "slang/ast/SystemSubroutine.h"
 #include "slang/ast/symbols/ClassSymbols.h"
@@ -73,6 +73,7 @@
 #include "slang/text/CharInfo.h"
 #include "slang/text/SourceLocation.h"
 #include "slang/text/SourceManager.h"
+#include "slang/util/OS.h"
 
 namespace server {
 using namespace slang;
@@ -1535,7 +1536,7 @@ std::unique_ptr<ServerDriver> ServerDriver::createFromFileLists(
         frozen->modules.value().empty() && frozen->instances.value().size() == 1 &&
         frozen->instances.value().front().find('.') != std::string::npos;
     const bool projectInitialHierarchy =
-        newDriver->m_configLoaded && newDriver->isCooperativeAnalysisEnabled() &&
+        newDriver->m_configLoaded &&
         !retirementContext && !deferOpenDiagnostics && buildfiles.size() == 1 &&
         (!oldDriver || (!oldDriver->comp && oldDriver->m_openDocs.empty())) &&
         (!newDriver->isFrozenSourcesEnabled() || !frozen || frozen->instances.value().empty()) &&
@@ -1671,10 +1672,11 @@ void ServerDriver::openDocument(const URI& uri, const std::string_view text,
         analyzeDocument(*doc);
     }
 
-    // Opening a package can supply context for headers that were already open.
-    // Refresh only headers whose selected context actually changes to this root.
+    // Opening an includer can supply scope to files that were opened before it.
+    // Limit the refresh to actual include occurrences and a changed owner.
     auto tree = doc->getCachedSyntaxTree();
     bool hasPackage = false;
+    std::unordered_set<std::filesystem::path> exploreIncludes;
     if (tree) {
         for (const auto& [node, _] : tree->getMetadata().nodeMeta) {
             if (node->kind == syntax::SyntaxKind::PackageDeclaration) {
@@ -1682,19 +1684,36 @@ void ServerDriver::openDocument(const URI& uri, const std::string_view text,
                 break;
             }
         }
+        if (m_openDocs.size() > 1 && !comp && !hasConfiguredCompilationInputs() &&
+            !hasSourceContextHints() && getExplorePreincludeBuffers(doc->getBuffer()).empty()) {
+            for (const auto& include : tree->getIncludeDirectives()) {
+                if (include.buffer)
+                    exploreIncludes.insert(sm.getFullPath(include.buffer.id));
+            }
+        }
     }
-    if (hasPackage) {
+    if (hasPackage || !exploreIncludes.empty()) {
         for (const auto& openUri : m_openDocs) {
             if (openUri == uri)
                 continue;
             auto openDoc = docs.find(openUri);
             if (openDoc == docs.end())
                 continue;
+            const auto path = sm.getFullPath(openDoc->second->getBuffer());
+            const bool included = exploreIncludes.contains(path);
+            if (!hasPackage && !included)
+                continue;
             auto previous = openDoc->second->getCachedAnalysisTree();
             auto context = getIncludeContext(openUri, previous.get());
-            if (context && context->tree != previous &&
-                sm.getFullPath(context->tree->getSourceBufferIds().front()) ==
-                    sm.getFullPath(doc->getBuffer())) {
+            bool changedToOpenedRoot = context && context->tree != previous &&
+                                       sm.getFullPath(
+                                           context->tree->getSourceBufferIds().front()) ==
+                                           sm.getFullPath(doc->getBuffer());
+            if (!context && included && tree != previous) {
+                auto contexts = getIncludeContexts(path, true);
+                changedToOpenedRoot = !contexts.empty() && contexts.front().source == doc;
+            }
+            if (changedToOpenedRoot) {
                 if (deferred)
                     m_pendingIncludedDiagnostics.insert_or_assign(openUri, m_diagnosticGeneration);
                 else
@@ -1714,7 +1733,8 @@ std::shared_ptr<SlangDoc> ServerDriver::getDocument(const URI& uri) {
     throw lsp::RequestFailed(fmt::format("Cannot read document {}", uri.getPath()));
 }
 
-std::shared_ptr<SlangDoc> ServerDriver::tryGetDocument(const URI& uri) {
+std::shared_ptr<SlangDoc> ServerDriver::tryGetDocument(const URI& requested) {
+    const auto& uri = client.documentIdentity(requested);
     auto it = docs.find(uri);
     if (it != docs.end())
         return it->second;
@@ -4438,6 +4458,14 @@ bool isImplicitPortName(const ShallowAnalysis& analysis, const parsing::Token& t
     return connection && !connection->openParen && connection->name == token;
 }
 
+const syntax::DeclaratorSyntax* rangedEnumDeclaration(const ast::Symbol& symbol) {
+    if (symbol.kind != ast::SymbolKind::EnumValue)
+        return nullptr;
+    const auto* node = symbol.getSyntax();
+    const auto* decl = node ? node->as_if<syntax::DeclaratorSyntax>() : nullptr;
+    return decl && !decl->dimensions.empty() ? decl : nullptr;
+}
+
 bool canBeWildcardEndpoint(const ast::Symbol& symbol) {
     if (ast::PortSymbol::isKind(symbol.kind) || ast::MultiPortSymbol::isKind(symbol.kind) ||
         ast::InterfacePortSymbol::isKind(symbol.kind) || ast::InstanceArraySymbol::isKind(symbol.kind))
@@ -4724,18 +4752,6 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         return std::nullopt;
     }
 
-    constexpr auto generatedEnumRenameError =
-        "Cannot rename a generated enum member or its range prefix. Expand the enum range into "
-        "explicit members first.";
-    if (forRename) {
-        const auto* node = analysis->syntaxes.getTokenParent(declTok);
-        const auto* member = node ? node->as_if<syntax::DeclaratorSyntax>() : nullptr;
-        if (member && member->name == *declTok && !member->dimensions.empty() && member->parent &&
-            member->parent->kind == syntax::SyntaxKind::EnumType) {
-            throw lsp::RequestFailed(generatedEnumRenameError);
-        }
-    }
-
     struct ReferenceTarget {
         const ast::Symbol* symbol;
         std::shared_ptr<ShallowAnalysis> analysis;
@@ -4857,6 +4873,27 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         }
         addTargetSymbol(symbols[1], analysis, doc->getBuffer());
     }
+    else if (forRename) {
+        const auto* node = analysis->syntaxes.getTokenParent(declTok);
+        const auto* member = node ? node->as_if<syntax::DeclaratorSyntax>() : nullptr;
+        if (member && member->name == *declTok && !member->dimensions.empty() && member->parent &&
+            member->parent->kind == syntax::SyntaxKind::EnumType) {
+            const auto* scope = analysis->getScopeAt(*loc);
+            if (!scope)
+                return std::nullopt;
+            for (const auto& entry : scope->members()) {
+                const auto* wrapper = entry.as_if<ast::TransparentMemberSymbol>();
+                const auto& symbol = wrapper ? wrapper->wrapped : entry;
+                if (rangedEnumDeclaration(symbol) == member) {
+                    addTargetSymbol(&symbol, analysis, doc->getBuffer());
+                    break;
+                }
+            }
+        }
+        else {
+            addTargetsAt(doc, analysis, declTok);
+        }
+    }
     else {
         addTargetsAt(doc, analysis, declTok);
     }
@@ -4927,6 +4964,164 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
 
         return configuredSourcesValid;
     };
+
+    if (forRename) {
+        const auto* family = rangedEnumDeclaration(*targetSymbols.front().symbol);
+        if (family) {
+            const auto declaration = sm.getFullyOriginalLoc(family->name.location());
+            const auto path = sm.getFullPath(declaration.buffer());
+            const auto base = family->name.valueText();
+            const auto selected = declTok->valueText();
+            auto newBase = renameTo;
+            if (selected != base && selected.starts_with(base)) {
+                const auto index = selected.substr(base.size());
+                if (newBase.ends_with(index))
+                    newBase.remove_suffix(index.size());
+            }
+            if (newBase.empty() || !sm.isFileLoc(family->name.location()) ||
+                !std::ranges::all_of(targetSymbols, [&](const auto& endpoint) {
+                    return rangedEnumDeclaration(*endpoint.symbol) &&
+                           sameDeclaration(*endpoint.symbol, declaration);
+                }))
+                return std::nullopt;
+
+            const auto spelling = [&](std::string_view name) {
+                return rename->spelling.starts_with('\\')
+                           ? fmt::format("\\{} ", name)
+                           : escapeIdentifier(name).value_or(std::string(name));
+            };
+            const auto isFamilyValue = [&](const auto* symbol) {
+                const auto* member = rangedEnumDeclaration(*symbol);
+                return member && sameDeclaration(*symbol, declaration);
+            };
+            flat_hash_set<const ast::EnumType*> checkedTypes;
+            const auto checkFamily = [&](const ast::EnumValueSymbol& value) {
+                const auto* type = value.getType().getCanonicalType().as_if<ast::EnumType>();
+                const auto* scope = value.getDeclaringScope();
+                if (!type || !scope)
+                    return false;
+                if (!checkedTypes.insert(type).second)
+                    return true;
+                for (const auto& sibling : type->values()) {
+                    if (!isFamilyValue(&sibling))
+                        continue;
+                    const auto next = fmt::format("{}{}", newBase,
+                                                  sibling.name.substr(base.size()));
+                    const auto* occupied = scope->find(next);
+                    if (occupied && occupied->name != sibling.name)
+                        return false;
+                }
+                return true;
+            };
+            for (const auto& target : targetSymbols) {
+                if (!checkFamily(target.symbol->as<ast::EnumValueSymbol>()))
+                    throw lsp::RequestFailed(
+                        "Ranged enum rename conflicts with an existing member");
+            }
+
+            std::set<std::filesystem::path> paths{path, sm.getFullPath(analysis->getBuffer())};
+            if (comp && m_designUsesConfiguredUnits) {
+                if (!ensureConfiguredReferenceSources())
+                    return std::nullopt;
+                for (const auto& [candidate, _] : *configuredSources)
+                    paths.insert(candidate);
+            }
+            else {
+                auto indexed = m_indexer.getIndexedFiles();
+                paths.insert(indexed.begin(), indexed.end());
+            }
+            for (const auto& open : m_openDocs)
+                paths.emplace(open.getPath());
+
+            const auto familyLocation = toOriginalLocation(family->name.range(), sm);
+            references.push_back(familyLocation);
+            addConnectionEdit(familyLocation, spelling(newBase));
+            for (const auto& candidate : paths) {
+                ctx.checkpoint("while searching ranged enum references");
+                const auto fileUri = URI::fromFile(candidate);
+                auto found = docs.find(fileUri);
+                auto file = found == docs.end() ? nullptr : found->second;
+                std::string_view text;
+                SmallVector<char> diskText;
+                if (file)
+                    text = file->getText();
+                else if (!OS::readFile(candidate, diskText))
+                    text = {diskText.data(), diskText.size()};
+                else
+                    continue;
+                const bool written = text.find(base) != std::string_view::npos;
+                if (!written && text.find('`') == std::string_view::npos)
+                    continue;
+                file = file ? file : getDocument(fileUri);
+                if (!written &&
+                    !ShallowAnalysis::hasExpandedEnumName(*file->getSyntaxTree(ctx), base, ctx))
+                    continue;
+                auto bound = file->getAnalysis(ctx);
+                if (bound->hasExpandedEnumUse(declaration, base, ctx))
+                    throw lsp::RequestFailed("Ranged enum use has an ambiguous source spelling");
+                checkedTypes.clear();
+                bool multipleOccurrences = false;
+                if (configuredSources) {
+                    auto occurrences = configuredSources->find(candidate);
+                    multipleOccurrences = occurrences != configuredSources->end() &&
+                                          occurrences->second.size() != 1;
+                }
+                else if (m_indexer.hasPotentialIncluders(candidate)) {
+                    multipleOccurrences = getIncludeContexts(candidate, false, ctx).size() > 1;
+                }
+                if (multipleOccurrences && candidate == path)
+                    throw lsp::RequestFailed("Ranged enum rename has multiple include contexts");
+
+                for (const auto* token : bound->syntaxes.collected) {
+                    ctx.checkpoint("while binding ranged enum references");
+                    const auto name = token->valueText();
+                    if (token->kind != parsing::TokenKind::Identifier || !name.starts_with(base) ||
+                        name.size() == base.size() ||
+                        !std::ranges::all_of(name.substr(base.size()), isDecimalDigit))
+                        continue;
+                    auto symbols = bound->getReferenceSymbolsAtToken(token);
+                    const bool shorthand = isImplicitPortName(*bound, *token);
+                    if (shorthand) {
+                        auto endpoints = bound->getSymbolsAtToken(token);
+                        if (!endpoints.empty() && endpoints.size() % 2 == 0) {
+                            symbols.clear();
+                            for (size_t i = 0; i < endpoints.size(); i += 2)
+                                symbols.push_back(endpoints[i]);
+                        }
+                    }
+                    auto target = std::ranges::find_if(symbols, isFamilyValue);
+                    if (target == symbols.end())
+                        continue;
+                    if (multipleOccurrences)
+                        throw lsp::RequestFailed(
+                            "Ranged enum rename has multiple include contexts");
+                    if (!sm.isFileLoc(token->location()) ||
+                        !std::ranges::all_of(symbols, isFamilyValue))
+                        throw lsp::RequestFailed(
+                            "Ranged enum use has an ambiguous source spelling");
+                    const auto next = fmt::format("{}{}", newBase, name.substr(base.size()));
+                    const auto* scope = shorthand ? bound->getScopeAt(token->location()) : nullptr;
+                    const bool rebinds = next != name &&
+                                         (shorthand ? !scope || scope->lookupName(next)
+                                                    : wouldRebindClassMethod(*bound, *token, next));
+                    if (rebinds || !checkFamily((*target)->as<ast::EnumValueSymbol>()))
+                        throw lsp::RequestFailed(
+                            "Ranged enum rename conflicts with an existing member");
+                    auto location = toOriginalLocation(token->range(), sm);
+                    std::string edit = spelling(next);
+                    if (shorthand) {
+                        auto original = std::string(token->rawText());
+                        if (original.starts_with('\\'))
+                            original += ' ';
+                        edit = fmt::format("{}({})", original, edit);
+                    }
+                    if (!addConnectionEdit(location, std::move(edit)))
+                        return std::nullopt;
+                }
+            }
+            return references;
+        }
+    }
 
     auto scanClassReferenceDocument = [&](const SlangDoc& fileDoc,
                                           const ShallowAnalysis& fileAnalysis,
@@ -5345,12 +5540,6 @@ std::optional<std::vector<lsp::Location>> ServerDriver::getDocReferences(
         ctx.throwIfCancelled("while finding references");
         const auto target = targetSymbols[targetIndex];
         const auto* targetSymbol = target.symbol;
-        if (forRename && targetSymbol->kind == ast::SymbolKind::EnumValue) {
-            const auto* node = targetSymbol->getSyntax();
-            const auto* member = node ? node->as_if<syntax::DeclaratorSyntax>() : nullptr;
-            if (member && !member->dimensions.empty())
-                throw lsp::RequestFailed(generatedEnumRenameError);
-        }
         if (forRename && targetSymbol->name != renameTo) {
             if (auto* constraint = targetSymbol->as_if<ast::ConstraintBlockSymbol>()) {
                 if (!renamedConstraintFamily && !collectConstraintRename(*constraint))

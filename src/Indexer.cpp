@@ -20,11 +20,13 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <set>
 #include <string_view>
 #include <unordered_map>
 
 #include "slang/driver/SourceLoader.h"
+#include "slang/parsing/InheritedMacroChange.h"
 #include "slang/parsing/Parser.h"
 #include "slang/parsing/ParserMetadata.h"
 #include "slang/parsing/Preprocessor.h"
@@ -211,7 +213,7 @@ void Indexer::extractHeaderSymbols(const slang::syntax::CompilationUnitSyntax& r
 }
 
 template<typename MacroRange>
-void Indexer::extractMacros(const MacroRange& macros, const slang::SourceManager& sourceManager,
+void Indexer::extractMacros(MacroRange&& macros, const slang::SourceManager& sourceManager,
                             slang::BufferID primaryBuffer, IndexedPath& dest) {
     for (const auto* macro : macros) {
         if (!macro)
@@ -285,8 +287,19 @@ std::vector<Indexer::IndexedPath> Indexer::indexPaths(const std::vector<fs::path
     // Creates its own SourceManager and options to avoid contention when threaded
     auto processRange = [this, &loadResults, &paths, preparsed](size_t start, size_t end) {
         SourceManager sourceManager;
-        Bag options;
-        options.set(PreprocessorOptions{.maxIncludeDepth = 0});
+        Bag standaloneOptions;
+        standaloneOptions.set(PreprocessorOptions{.maxIncludeDepth = 0});
+        auto configuredOptions = standaloneOptions;
+        auto& configured = configuredOptions.insertOrGet<PreprocessorOptions>();
+        configured.predefines = predefines_;
+        configured.undefines = undefines_;
+        BumpAllocator macroAllocator;
+        Diagnostics macroDiagnostics;
+        std::optional<PreprocessorMetadata> macros;
+        if (!predefines_.empty() || !undefines_.empty()) {
+            Preprocessor seed(sourceManager, macroAllocator, macroDiagnostics, configuredOptions);
+            macros = seed.getMetadata();
+        }
 
         SmallVector<char> bufferData;
         for (size_t i = start; i < end; i++) {
@@ -329,10 +342,6 @@ std::vector<Indexer::IndexedPath> Indexer::indexPaths(const std::vector<fs::path
             }
             SourceBuffer buffer{.data = source, .id = BufferID::getPlaceholder()};
 
-            BumpAllocator alloc;
-            Diagnostics diagnostics;
-            Preprocessor preprocessor(sourceManager, alloc, diagnostics, options, {});
-            preprocessor.pushSource(buffer);
             if (const char* trace = std::getenv("SLANG_UVM_PARSE_TRACE")) {
                 if (auto* file = std::fopen(trace, "a")) {
                     auto bytes = bufferData.size();
@@ -345,23 +354,50 @@ std::vector<Indexer::IndexedPath> Indexer::indexPaths(const std::vector<fs::path
                     std::fclose(file);
                 }
             }
-            Parser parser(preprocessor, options);
-
-            auto& root = parser.parseCompilationUnit();
-            const auto& meta = parser.getMetadata();
-            for (const auto& include : preprocessor.getMetadata().includeDirectives) {
-                if (!include.isSystem)
-                    dest.includes.emplace_back(include.path);
+            auto parse = [&](bool inherit) {
+                BumpAllocator alloc;
+                Diagnostics diagnostics;
+                const auto& opts = inherit ? standaloneOptions : configuredOptions;
+                auto inherited = inherit ? std::span{macros->definedMacros}
+                                         : std::span<const syntax::DefineDirectiveSyntax*>{};
+                Preprocessor preprocessor(
+                    sourceManager, alloc, diagnostics, opts, inherited, inherit,
+                    inherit ? std::optional<std::span<const BufferID>>(macros->predefineBufferIds)
+                            : std::nullopt);
+                preprocessor.pushSource(buffer);
+                Parser parser(preprocessor, opts);
+                auto& root = parser.parseCompilationUnit();
+                const auto& meta = parser.getMetadata();
+                const auto& pp = preprocessor.getMetadata();
+                for (const auto& include : pp.includeDirectives) {
+                    if (!include.isSystem)
+                        dest.includes.emplace_back(include.path);
+                }
+                extractHeaderSymbols(root, root.getFirstToken().location().buffer(), paths[i],
+                                     dest);
+                if (!meta.nodeMeta.empty()) {
+                    extractFromRoot(root, meta, sourceManager, buffer.id, dest);
+                }
+                else if (meta.classDecls.empty()) {
+                    // Configured definitions belong to the project, not to this file.
+                    auto localMacros =
+                        pp.definedMacros | std::views::filter([&](const auto* macro) {
+                            return !(macros && std::ranges::find(macros->predefineBufferIds,
+                                                                 macro->name.location().buffer()) !=
+                                                   macros->predefineBufferIds.end()) &&
+                                   std::ranges::find(pp.predefineBufferIds,
+                                                     macro->name.location().buffer()) ==
+                                       pp.predefineBufferIds.end();
+                        });
+                    extractMacros(localMacros, sourceManager, buffer.id, dest);
+                }
+            };
+            try {
+                parse(macros.has_value());
             }
-            extractHeaderSymbols(root, root.getFirstToken().location().buffer(), paths[i], dest);
-
-            // Extract macros only if no global symbols were found (header files)
-            if (!meta.nodeMeta.empty()) {
-                extractFromRoot(root, meta, sourceManager, buffer.id, dest);
-            }
-            else if (meta.classDecls.empty()) {
-                // If an svh file contains a class, it's likely actually included in a package
-                extractMacros(preprocessor.getDefinedMacros(), sourceManager, buffer.id, dest);
+            catch (const InheritedMacroChange&) {
+                // Reset/redefine must execute with the original command-line macro options.
+                parse(false);
             }
         }
     };
@@ -379,6 +415,19 @@ std::vector<Indexer::IndexedPath> Indexer::indexPaths(const std::vector<fs::path
 }
 
 Indexer::Indexer() = default;
+
+bool Indexer::setPreprocessorMacros(std::vector<std::string> defines,
+                                    std::vector<std::string> undefines) {
+    IndexWriteGuard guard(*this, false);
+    if (predefines_ == defines && undefines_ == undefines)
+        return false;
+
+    predefines_ = std::move(defines);
+    undefines_ = std::move(undefines);
+    for (auto& [_, file] : indexedFiles)
+        file.standaloneSource.reset();
+    return true;
+}
 
 void Indexer::setReuseStandaloneSources(bool enabled) {
     IndexWriteGuard guard(*this, false);
@@ -1426,6 +1475,15 @@ void Indexer::indexAndReport(std::vector<fs::path> pathsToIndex, bool inferInclu
          "unique URIs (~{} KB)",
          symbolToFiles_.size(), symbolsSize / 1024, macroToFiles_.size(), macrosSize / 1024,
          symbolReferences_.size(), refsSize / 1024, uniqueUris_.size(), urisSize / 1024);
+}
+
+std::vector<fs::path> Indexer::getIndexedFiles() const {
+    IndexReadGuard guard(*this);
+    std::vector<fs::path> paths;
+    paths.reserve(indexedFiles.size());
+    for (const auto& [path, _] : indexedFiles)
+        paths.push_back(*path);
+    return paths;
 }
 
 uint64_t Indexer::getRevision() const {

@@ -285,6 +285,7 @@ async def client(my_options: Flags) -> AsyncGenerator[SlangClient, None]:
         )
     )
     assert response is not None
+    client.initialized(types.InitializedParams())
 
     yield client
 

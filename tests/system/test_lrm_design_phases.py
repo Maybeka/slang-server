@@ -8,7 +8,7 @@ from queue import Empty
 
 import pytest
 
-from .test_lrm_regressions import connected, decode_sources, point, write_sources
+from .test_lrm_regressions import connected, decode_sources, open_documents, point, write_sources
 
 
 CASES = Path(__file__).resolve().parents[1] / "lrm" / "design-language.json"
@@ -18,6 +18,36 @@ MISMATCH = "extern module 'leaf' does not match implementation"
 
 def is_diagnostic(event):
     return event.get("method") == DIAGNOSTICS
+
+
+def test_module_include_diagnostics_refresh_when_owner_opens(my_options, tmp_path):
+    sources = {
+        "top.sv": 'module top(input logic clk_i);\n`ifdef CHECKS\n'
+                  '  `include "checks.sv"\n`endif\nendmodule\n',
+        "checks.sv": "assert property (@(posedge clk_i) 1'b1);\n",
+    }
+    write_sources(tmp_path, sources)
+    binary = Path(my_options.binary).resolve()
+    header_uri = (tmp_path / "checks.sv").as_uri()
+    owner_uri = (tmp_path / "top.sv").as_uri()
+    with connected(binary, tmp_path, "utf-16") as client:
+        diagnostics = open_documents(client, tmp_path, sources, ["checks.sv"])
+        assert any(diag["severity"] == 1 for diag in diagnostics[header_uri])
+        # The editor can supply a different first version from the indexed disk text.
+        client.notify("textDocument/didOpen", {"textDocument": {
+            "uri": owner_uri, "version": 1, "languageId": "systemverilog",
+            "text": "`define CHECKS\n" + sources["top.sv"],
+        }})
+        message, _ = client.wait(
+            lambda event: is_diagnostic(event) and event["params"]["uri"] == header_uri
+            and not any(diag["severity"] == 1 for diag in event["params"]["diagnostics"])
+        )
+        assert message["params"]["version"] == 1
+        location = point(sources["checks.sv"], sources["checks.sv"].index("clk_i"), "utf-16")
+        definitions, _ = client.request("textDocument/definition", {
+            "textDocument": {"uri": header_uri}, "position": location,
+        })
+        assert [link["targetUri"] for link in definitions] == [owner_uri]
 
 
 @pytest.mark.parametrize("single_unit", [False, True], ids=["separate", "shared"])

@@ -940,8 +940,10 @@ std::optional<ServerDriver::PackageIncludeContext> ServerDriver::getExplicitIncl
                     updatePackageContextKind(uri, tree);
                     return PackageIncludeContext{tree, matches.front()};
                 }
-                if (!firstInclude && included.valid())
-                    firstInclude = PackageIncludeContext{tree, included, true};
+                if (!firstInclude && !candidate.includes.empty()) {
+                    firstInclude = PackageIncludeContext{
+                        tree, included.valid() ? included : candidate.includes.front(), true};
+                }
             }
             // Reuse the ordinary document input and its indexes. Only query
             // binding changes here; switching to the entire configured CST

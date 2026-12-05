@@ -584,6 +584,10 @@ std::set<ConeLeaf> ServerCompilationAnalysis::getDriverCone(const std::string& p
 std::set<ConeLeaf> ServerCompilationAnalysis::getLoadCone(const std::string& path,
                                                           const lsp::RequestContext& ctx) {
     const auto& symbol = lookupConeSymbol(path, ctx);
+    const auto* concrete = ConeLeaf::concreteSymbol(&symbol);
+    const auto* value = concrete ? concrete->as_if<ast::ValueSymbol>() : nullptr;
+    if (!value)
+        throw std::runtime_error(fmt::format("Path is not a value symbol: {}", path));
     if (!m_references) {
         ReferenceIndexer prepared;
         prepared.reset(&compilation.getRoot(), ctx);
@@ -591,11 +595,9 @@ std::set<ConeLeaf> ServerCompilationAnalysis::getLoadCone(const std::string& pat
         m_references.emplace(std::move(prepared));
     }
 
-    auto it = m_references->symbolToUses.find(
-        ConeLeaf::concreteSymbol(&symbol)->as_if<slang::ast::ValueSymbol>());
-    if (it == m_references->symbolToUses.end()) {
-        throw std::runtime_error(fmt::format("Could not find reference to: {}", path));
-    }
+    auto it = m_references->symbolToUses.find(value);
+    if (it == m_references->symbolToUses.end())
+        return {};
 
     std::set<ConeLeaf> leaves;
     for (const auto* use : it->second) {
