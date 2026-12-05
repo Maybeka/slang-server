@@ -4,6 +4,7 @@
 import json
 from contextlib import contextmanager
 from pathlib import Path
+from queue import Empty
 
 import pytest
 
@@ -40,6 +41,141 @@ def open_file(client, path, text):
         **doc, "languageId": "systemverilog", "version": 1, "text": text,
     }})
     return doc
+
+
+def test_legacy_build_publishes_diagnostics_after_initialized(tmp_path, my_options):
+    class DelayedInitialization(Client):
+        def notify(self, method, params):
+            if method != "initialized":
+                return super().notify(method, params)
+
+    root = tmp_path.resolve()
+    (root / ".slang").mkdir()
+    (root / ".slang/server.json").write_text('{"build":"design.f"}')
+    (root / "design.f").write_text("top.sv\n")
+    (root / "top.sv").write_text("module top; int value = missing_source; endmodule\n")
+    client = DelayedInitialization(Path(my_options.binary).resolve(), root, test_mode=False)
+    diagnostic = lambda event: event.get("method") == "textDocument/publishDiagnostics"
+    try:
+        assert not any(diagnostic(event) for event, _ in client.pending)
+        with pytest.raises(Empty):
+            client.wait(diagnostic, timeout=0.1)
+        Client.notify(client, "initialized", {})
+        event, _ = client.wait(lambda item: diagnostic(item) and item["params"]["diagnostics"])
+        assert event["params"]["uri"] == (root / "top.sv").as_uri()
+        assert any("missing_source" in item["message"] for item in event["params"]["diagnostics"])
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize("alias_first", [True, False])
+def test_symlinked_editors_share_build_context_and_diagnostics(project, alias_first):
+    original = "module top; import pkg::*; int value = shared; endmodule\n"
+    changed = original.replace("shared", "missing_alias")
+    files = {"top.sv": original, "pkg.sv": "package pkg; parameter int shared=1; endpackage\n",
+             "design.f": "pkg.sv\ntop.sv\n"}
+    with project(files, {"build": "design.f", "flags": "--single-unit"}) as (client, root):
+        (root / "alias.sv").symlink_to("top.sv")
+        names = ("alias.sv", "top.sv") if alias_first else ("top.sv", "alias.sv")
+        docs = {name: open_file(client, root / name, original) for name in names}
+
+        def publication(name, version, error=None):
+            def matches(message):
+                if (message.get("method") != "textDocument/publishDiagnostics"
+                        or message["params"]["uri"] != docs[name]["uri"]
+                        or message["params"].get("version") != version):
+                    return False
+                errors = [item["message"] for item in message["params"]["diagnostics"]
+                          if item["severity"] == 1]
+                return not errors if error is None else any(error in text for text in errors)
+
+            event, received = client.wait(matches, timeout=5)
+            return event["params"], received
+
+        for name in names:
+            publication(name, 1)
+            links, _ = client.request("textDocument/definition", at(docs[name], original, "= sh"))
+            assert [link["targetUri"] for link in links] == [(root / "pkg.sv").as_uri()]
+        start = original.index("shared")
+        client.notify("textDocument/didChange", {
+            "textDocument": {**docs["alias.sv"], "version": 4},
+            "contentChanges": [{"range": {"start": position(original, start),
+                                          "end": position(original, start + len("shared"))},
+                                "text": "missing_alias"}],
+        })
+        publication("alias.sv", 4, "missing_alias")
+        publication("top.sv", 1, "missing_alias")
+        (root / "top.sv").write_text(changed)
+        client.notify("textDocument/didSave", {"textDocument": docs["alias.sv"], "text": changed})
+        client.request("workspace/executeCommand", {
+            "command": "slang.setBuildFile", "arguments": [str(root / "design.f")],
+        })
+        publication("alias.sv", 4, "missing_alias")
+        publication("top.sv", 1, "missing_alias")
+
+        (root / "top.sv").write_text(original)
+        client.notify("workspace/didChangeWatchedFiles", {"changes": [
+            {"uri": docs["top.sv"]["uri"], "type": 2},
+        ]})
+        links, _ = client.request("textDocument/definition", at(docs["alias.sv"], changed, "= mis"))
+        assert not links
+
+        client.notify("textDocument/didClose", {"textDocument": docs["alias.sv"]})
+        cleared, closed_at = publication("alias.sv", None)
+        assert cleared["diagnostics"] == []
+        # This editor's old buffer never contained the alias's longer identifier.
+        client.notify("textDocument/didChange", {
+            "textDocument": {**docs["top.sv"], "version": 2},
+            "contentChanges": [{"range": {"start": position(original, len(original)),
+                                          "end": position(original, len(original))},
+                                "text": "// kept the original binding\n"}],
+        })
+        publication("top.sv", 2)
+        links, _ = client.request("textDocument/definition", at(docs["top.sv"], original, "= sh"))
+        assert [link["targetUri"] for link in links] == [(root / "pkg.sv").as_uri()]
+        assert not any(event.get("method") == "textDocument/publishDiagnostics"
+                       and event["params"]["uri"] == docs["alias.sv"]["uri"]
+                       and received > closed_at
+                       for event, received in client.pending)
+
+
+def test_default_hierarchy_projects_repeated_instance_bodies(tmp_path, my_options):
+    root = tmp_path.resolve()
+    text = """module leaf; endmodule
+module branch;
+  leaf a(), b();
+endmodule
+module top;
+  for (genvar i = 0; i < 16; i++) begin : lane
+    branch u();
+  end
+endmodule
+"""
+    (root / "top.sv").write_text(text)
+    (root / "design.f").write_text("top.sv\n")
+    trace = root / "phases.tsv"
+    client = Client(Path(my_options.binary).resolve(), root,
+                    {"SLANG_UVM_PHASE_TRACE": str(trace)})
+    try:
+        def command(name, *arguments):
+            return client.request("workspace/executeCommand", {
+                "command": "slang." + name, "arguments": arguments,
+            })[0]
+
+        command("setBuildFile", str(root / "design.f"))
+        modules = {entry["declName"]: entry["instCount"] for entry in command("getScopesByModule")}
+        assert modules == {"leaf": 32, "branch": 16, "top": 1}
+        paths = [entry["instPath"] for entry in command("getInstancesOfModule", "leaf")]
+        assert set(paths) == {f"top.lane[{i}].u.{leaf}" for i in range(16) for leaf in ("a", "b")}
+        assert len(paths) == 32
+        target = "top.lane[13].u.b"
+        assert command("setActiveInstance", target)
+        assert command("getActiveInstance", "leaf")["instPath"] == target
+        phases = [line.split("\t")[1] for line in trace.read_text().splitlines()]
+        assert "model-projected-instance-index" in phases
+        assert "model-instance-indexing" not in phases
+    finally:
+        client.close()
 
 
 def at(doc, text, marker):
@@ -765,6 +901,36 @@ endmodule
             hits = command("get" + direction + "WithLocation", signal)
             assert [(h["path"], h["location"]["range"]["start"]) for h in hits] == [
                 (name, position(text, text.index(decl))) for name, decl in expected]
+
+
+def test_cursor_signal_drivers_and_loads(project):
+    text = """module lane(input wire data, output wire dest);
+  wire middle, unused;
+  assign middle = data;
+  assign dest = middle;
+endmodule
+module top(input wire a, b, output wire x, y);
+  lane first(a, x), second(b, y);
+endmodule
+"""
+    with project({"top.sv": text, "design.f": "top.sv\n"},
+                 {"build": "design.f", "flags": "--top top"}) as (client, root):
+        doc = open_file(client, root / "top.sv", text)
+
+        def command(name, argument):
+            return client.request("workspace/executeCommand", {
+                "command": "slang." + name, "arguments": [argument],
+            })[0]
+
+        instances = command("getInstances", at(doc, text, "assign dest = mid"))
+        assert sorted(set(instances)) == ["top.first.middle", "top.second.middle"]
+        for side in ("first", "second"):
+            for name, expected in [("Drivers", "data"), ("Loads", "dest")]:
+                endpoints = command("get" + name + "WithLocation", f"top.{side}.middle")
+                assert [(entry["path"], entry["location"]["uri"]) for entry in endpoints] == [
+                    (f"top.{side}.{expected}", doc["uri"]),
+                ]
+        assert command("getLoadsWithLocation", "top.first.unused") == []
 
 
 def test_virtual_interface_driver_mapping_for_repeated_instances(project):

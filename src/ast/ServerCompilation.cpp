@@ -751,7 +751,7 @@ bool ServerCompilation::releaseUnsharedModel() {
 void ServerCompilation::prepareUnpublishedDiagnostics(const lsp::RequestContext& ctx,
                                                       bool projectInitialHierarchy) {
     if (projectInitialHierarchy) {
-        SLANG_ASSERT(m_dirty && !m_analysis && m_disposableRoot);
+        SLANG_ASSERT(m_dirty && !m_analysis);
         refreshImpl(ctx, true, {}, false, true);
         return;
     }
@@ -928,8 +928,9 @@ void ServerCompilation::refreshImpl(
     const bool deferIndex = indexMode == InstanceIndexMode::OnDemand && !completeDiagnostics &&
         m_disposableRoot && !m_activeInstancesByModule.empty() && m_initialSelectionPaths.empty() &&
         m_options.getOrDefault<ast::CompilationOptions>().errorLimit == 0;
-    const bool postponeInstanceIndex = completeDiagnostics && m_disposableRoot &&
-        (projectInitialHierarchy || ctx.method() == "background/diagnostics") &&
+    const bool postponeInstanceIndex = completeDiagnostics &&
+        (projectInitialHierarchy ||
+         (m_disposableRoot && ctx.method() == "background/diagnostics")) &&
         m_options.getOrDefault<ast::CompilationOptions>().errorLimit == 0;
     auto nativePlan = std::exchange(m_initialNativePlan, {});
     if (nativePlan && (!nativeInputs || !currentIndexedTrees ||
@@ -969,7 +970,7 @@ void ServerCompilation::refreshImpl(
             }
         }
         if (!projectedSelection)
-            analysis->buildInstanceIndex(ctx, true);
+            analysis->buildInstanceIndex(ctx, m_disposableRoot);
     }
     auto activeInstances = deferIndex ? m_activeInstancesByModule
                          : projectedSelection ? std::move(*projectedSelection)
@@ -1285,7 +1286,7 @@ void ServerCompilation::ensurePhysicalInstanceIndex(const lsp::RequestContext& c
         UvmPhaseTrace().mark("query-instance-index-materialized");
     }
     if (m_analysis->m_projectedInstances && m_analysis->instances.empty()) {
-        m_analysis->buildInstanceIndex(ctx, true);
+        m_analysis->buildInstanceIndex(ctx, m_disposableRoot);
         m_analysis->m_projectedInstances.reset();
     }
 }
@@ -1293,8 +1294,6 @@ void ServerCompilation::ensurePhysicalInstanceIndex(const lsp::RequestContext& c
 std::optional<std::vector<hier::QualifiedInstance>> ServerCompilation::getProjectedModuleInstances(
     std::string_view moduleName, const lsp::RequestContext& ctx) const {
     // An engaged empty result means the module is absent from this index.
-    if (!m_disposableRoot)
-        return std::nullopt;
     ensureCurrent(ctx);
     const auto& projected = m_analysis->m_projectedInstances;
     if (!projected || !m_analysis->instances.empty())

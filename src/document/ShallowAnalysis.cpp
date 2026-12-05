@@ -288,9 +288,11 @@ ShallowAnalysis::ShallowAnalysis(BufferID buffer, std::shared_ptr<ShallowCompila
     for (auto& ref : tree->getPreprocessorMetadata().macroRefs)
         macroUsageDefinitions[ref.syntax] = ref.definition;
 
+    SmallVector<SourceLocation, 2> includeSites;
     for (auto loc = m_sourceManager.getIncludedFrom(buffer); loc;
          loc = m_sourceManager.getIncludedFrom(loc.buffer())) {
         m_symbolIndexer.enclosingBuffers.push_back(loc.buffer());
+        includeSites.push_back(m_sourceManager.getFullyExpandedLoc(loc));
     }
     if (!m_shallowCompilation->getBodyQueryRoots().empty()) {
         for (auto* body : m_shallowCompilation->getBodyQueryRoots())
@@ -321,11 +323,18 @@ ShallowAnalysis::ShallowAnalysis(BufferID buffer, std::shared_ptr<ShallowCompila
     const auto definitions = getCompilation()->getDefinitions();
     for (auto* symbol : definitions) {
         auto* definition = symbol->as_if<ast::DefinitionSymbol>();
-        if (!definition ||
-            m_sourceManager.getFullyExpandedLoc(definition->location).buffer() != m_buffer ||
-            m_symbolIndexer.getSymbol(definition->getSyntax()))
+        if (!definition || m_symbolIndexer.getSymbol(definition->getSyntax()))
             continue;
-        unindexedDefinitions.push_back(definition);
+        const auto declaration = m_sourceManager.getFullyExpandedLoc(definition->location);
+        // A module can own the editor buffer through an include inside its body.
+        // Its instance may be nested under a top in a different source buffer.
+        if (declaration.buffer() == m_buffer || std::ranges::any_of(includeSites, [&](auto site) {
+                return site.buffer() == declaration.buffer() && definition->getSyntax() &&
+                       m_sourceManager.getFullyExpandedRange(definition->getSyntax()->sourceRange())
+                           .contains(site);
+            })) {
+            unindexedDefinitions.push_back(definition);
+        }
     }
     // Module declarations can be reached through instances in sibling includes and arrays.
     if (!unindexedDefinitions.empty()) {
@@ -1394,7 +1403,8 @@ bool ShallowAnalysis::addBindReferences(std::vector<lsp::Location>& references,
         auto* hierarchy = getBindInstantiation(instance->getSyntax());
         if (!visited.insert(hierarchy).second)
             continue;
-        SmallVector<const syntax::SyntaxNode*, 16> pending{hierarchy};
+        SmallVector<const syntax::SyntaxNode*, 16> pending;
+        pending.push_back(hierarchy);
         while (!pending.empty()) {
             const auto* node = pending.back();
             pending.pop_back();
@@ -1438,7 +1448,8 @@ bool ShallowAnalysis::addConfigReferences(std::vector<lsp::Location>& references
         const auto* declaration = config->getSyntax();
         if (!declaration)
             continue;
-        SmallVector<const syntax::SyntaxNode*, 32> pending{declaration};
+        SmallVector<const syntax::SyntaxNode*, 32> pending;
+        pending.push_back(declaration);
         while (!pending.empty()) {
             auto* node = pending.back();
             pending.pop_back();
@@ -1528,8 +1539,10 @@ SymbolList ShallowAnalysis::getReferenceSymbolsAtToken(const parsing::Token* tok
         if (auto* syntax = syntaxes.getTokenParent(token)) {
             symbols = getBoundProviderSymbolsAtToken(*token, *syntax);
             if (symbols.empty()) {
-                if (auto binding = getExternFormalBinding(*token, *syntax))
-                    return {binding->symbol};
+                if (auto binding = getExternFormalBinding(*token, *syntax)) {
+                    symbols.push_back(binding->symbol);
+                    return symbols;
+                }
             }
         }
     }
@@ -3787,8 +3800,8 @@ const ast::Expression* ShallowAnalysis::getMemberReceiver(const parsing::Token& 
     auto* scope = getScopeAt(dot.location());
     if (!scope)
         return nullptr;
-    auto& expression = ast::Expression::bind(*receiver,
-                                             ast::ASTContext(*scope, ast::LookupLocation::max));
+    ast::ASTContext context(*scope, ast::LookupLocation::max);
+    auto& expression = ast::Expression::bind(*receiver, context);
     return m_memberReceivers.emplace(&dot, &expression).first->second;
 }
 
@@ -3879,7 +3892,8 @@ const ast::Expression& ShallowAnalysis::bindArrayMethodCall(
     const syntax::ExpressionSyntax& syntax, const ast::Scope& scope) const {
     if (auto cached = m_arrayMethodCalls.find(&syntax); cached != m_arrayMethodCalls.end())
         return *cached->second;
-    auto& bound = ast::Expression::bind(syntax, ast::ASTContext(scope, ast::LookupLocation::max));
+    ast::ASTContext context(scope, ast::LookupLocation::max);
+    auto& bound = ast::Expression::bind(syntax, context);
     return *m_arrayMethodCalls.emplace(&syntax, &bound).first->second;
 }
 
@@ -4537,7 +4551,7 @@ void ShallowAnalysis::addLocalReferences(std::vector<lsp::Location>& references,
 namespace {
 template<typename Visitor>
 bool visitExpandedName(const syntax::SyntaxTree& tree, std::string_view name,
-                       const lsp::RequestContext& ctx, Visitor&& visit) {
+                       const lsp::RequestContext& ctx, Visitor&& visit, bool enumFamily = false) {
     const auto& sources = tree.sourceManager();
     std::vector<const syntax::SyntaxNode*> pending{&tree.root()};
     while (!pending.empty()) {
@@ -4554,7 +4568,12 @@ bool visitExpandedName(const syntax::SyntaxTree& tree, std::string_view name,
                 !sources.isMacroLoc(token->location()))
                 continue;
             auto written = token->valueText();
-            if (written != name) {
+            if (enumFamily) {
+                if (!written.starts_with(name) || written.size() == name.size() ||
+                    !std::ranges::all_of(written.substr(name.size()), isDecimalDigit))
+                    continue;
+            }
+            else if (written != name) {
                 const auto* declarator = node->as_if<syntax::SpecparamDeclaratorSyntax>();
                 if (!declarator || declarator->name != *token)
                     continue;
@@ -4574,6 +4593,32 @@ bool ShallowAnalysis::hasExpandedName(const syntax::SyntaxTree& tree, std::strin
                                       const lsp::RequestContext& ctx) {
     return !tree.getMacroRefs().empty() &&
            !visitExpandedName(tree, name, ctx, [](const auto&, const auto&) { return false; });
+}
+
+bool ShallowAnalysis::hasExpandedEnumUse(SourceLocation target, std::string_view base,
+                                         const lsp::RequestContext& ctx) const {
+    const auto& tree = *getSyntaxTree();
+    if (tree.getMacroRefs().empty())
+        return false;
+    return !visitExpandedName(
+        tree, base, ctx,
+        [&](const auto& token, const auto& parent) {
+            if (m_sourceManager.getFullyExpandedLoc(token.location()).buffer() != m_buffer)
+                return true;
+            auto symbols = getSymbolsAtToken(&token, &parent);
+            return !symbols.empty() && std::ranges::none_of(symbols, [&](const auto* symbol) {
+                return symbol->kind == ast::SymbolKind::EnumValue &&
+                       sameDeclarationLocation(symbol->location, target, m_sourceManager);
+            });
+        },
+        true);
+}
+
+bool ShallowAnalysis::hasExpandedEnumName(const syntax::SyntaxTree& tree, std::string_view base,
+                                          const lsp::RequestContext& ctx) {
+    return !tree.getMacroRefs().empty() &&
+           !visitExpandedName(
+               tree, base, ctx, [](const auto&, const auto&) { return false; }, true);
 }
 
 std::optional<SourceRange> ShallowAnalysis::editableMacroArgument(

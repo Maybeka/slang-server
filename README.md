@@ -18,6 +18,8 @@ Informative hovers and gotos on nearly every symbol across your workspace and li
 
 ![](docs/assets/images/hovers.gif)
 
+Format SystemVerilog documents using the built-in formatter. It keeps macro invocations, compiler directives, and inactive branches as written.
+
 Find references across your entire workspace.
 
 ![](docs/assets/images/gotorefs.gif)

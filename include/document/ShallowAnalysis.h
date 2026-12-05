@@ -332,6 +332,10 @@ public:
                                 std::string_view name, std::vector<lsp::Location>& edits,
                                 std::vector<lsp::Location>& otherBindings,
                                 const lsp::RequestContext& ctx) const;
+    bool hasExpandedEnumUse(slang::SourceLocation target, std::string_view base,
+                            const lsp::RequestContext& ctx) const;
+    static bool hasExpandedEnumName(const slang::syntax::SyntaxTree& tree, std::string_view base,
+                                    const lsp::RequestContext& ctx);
 
     static std::optional<slang::SourceRange> editableMacroArgument(
         slang::SourceLocation location, std::string_view name, const SourceManager& sources);

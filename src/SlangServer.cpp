@@ -13,11 +13,14 @@
 #include "ast/WcpClient.h"
 #include "completions/CompletionContext.h"
 #include "completions/CompletionDispatch.h"
+#include "document/DocumentEdits.h"
+#include "document/DocumentFormatting.h"
 #include "document/DocumentEditTransaction.h"
 #include "lsp/LspTypeExtensions.h"
 #include "lsp/LspTypes.h"
 #include "lsp/URI.h"
 #include "util/Converters.h"
+#include "util/DisposableParseRequest.h"
 #include "util/Logging.h"
 #include "util/SourceHistoryPolicy.h"
 #include "util/UvmPhaseTrace.h"
@@ -43,6 +46,7 @@
 #include <variant>
 #include <vector>
 
+#include "slang/parsing/Preprocessor.h"
 #include "slang/syntax/AllSyntax.h"
 #include "slang/syntax/SyntaxVisitor.h"
 #include "slang/text/SourceLocation.h"
@@ -137,6 +141,7 @@ lsp::InitializeResult SlangServer::getInitialize(const lsp::InitializeParams& pa
     registerDocDefinition();
     registerDocHover();
     registerDocSignatureHelp();
+    registerDocFormatting();
     registerDocDocumentSymbol();
     registerDocDocumentLink();
     registerDocCompletion();
@@ -506,6 +511,7 @@ lsp::InitializeResult SlangServer::getInitialize(const lsp::InitializeParams& pa
                         .workDoneProgress = false,
                     },
                 .workspaceSymbolProvider = true,
+                .documentFormattingProvider = true,
                 .renameProvider = true,
                 .executeCommandProvider =
                     lsp::ExecuteCommandOptions{
@@ -534,6 +540,7 @@ void SlangServer::onInitialized(const lsp::InitializedParams&) {
     INFO("Server initialized at {}", m_workspaceFolder ? m_workspaceFolder->uri.getPath() : "none");
     m_client.setConfig(m_config);
     m_initialized = true;
+    m_client.finishDiagnosticStartup();
 
     if (m_workspaceFolder) {
         auto options = lsp::DidChangeWatchedFilesRegistrationOptions{
@@ -1226,6 +1233,9 @@ bool SlangServer::loadConfig(const Config& config, bool forceIndexing, bool requ
 
     m_indexer.setReuseStandaloneSources(m_config.experimentalMethodScopeOverlay.value() ||
                                         m_config.experimentalMethodBodyCertification.value());
+    auto indexPreprocessing = m_driver->options.getOrDefault<slang::parsing::PreprocessorOptions>();
+    forceIndexing |= m_indexer.setPreprocessorMacros(std::move(indexPreprocessing.predefines),
+                                                     std::move(indexPreprocessing.undefines));
     if (!m_config.indexGlobs.get().empty() || !m_config.excludeDirs.get().empty()) {
         // Deprecated config globs
         WARN("Using legacy indexGlobs or excludeDirs from config, please migrate to 'index' "
@@ -1283,7 +1293,8 @@ bool SlangServer::loadConfig(const Config& config, bool forceIndexing, bool requ
         m_contextBaseBytes = m_contextBudget = m_contextHardBudget = 0;
     }
     m_contextEdits = 0;
-    m_client.setConfig(m_config);
+    if (m_initialized)
+        m_client.setConfig(m_config);
     return true;
 }
 
@@ -1740,6 +1751,42 @@ std::optional<lsp::SignatureHelp> SlangServer::getDocSignatureHelp(
     return m_driver->getDocSignatureHelp(uri, params.position, ctx);
 }
 
+std::optional<std::vector<lsp::TextEdit>> SlangServer::getDocFormatting(
+    const lsp::DocumentFormattingParams& params, lsp::RequestContext ctx) {
+    const auto& uri = params.textDocument.uri;
+    const auto& identity = m_client.documentIdentity(uri);
+    auto doc = m_driver->getDocument(identity);
+    std::string text(m_driver->editorText(identity));
+    if (auto* views = m_client.editorViews(identity)) {
+        if (const auto it = views->find(uri); it != views->end() && it->second.text)
+            text = *it->second.text;
+    }
+    const auto withoutTerminator = [](std::string_view value) {
+        if (!value.empty() && value.back() == '\0')
+            value.remove_suffix(1);
+        return value;
+    };
+    text.resize(withoutTerminator(text).size());
+
+    if (withoutTerminator(doc->getText()) == text) {
+        auto tree = doc->getSyntaxTree(ctx, true);
+        if (tree && withoutTerminator(doc->getText()) == text)
+            return formatDocument(text, *tree, doc->getBuffer(), params.options, ctx);
+    }
+
+    // An editor alias or a deferred edit may have text that is not in the shared tree yet.
+    // Parse that snapshot without IO and leave conditional branches intact without its context.
+    slang::SourceManager sources;
+    auto buffer = sources.assignText(text);
+    auto options = m_driver->options;
+    options.insertOrGet<slang::parsing::PreprocessorOptions>().maxIncludeDepth = 0;
+    DisposableParseRequest parse(ctx, true);
+    parse.apply(options);
+    auto tree = slang::syntax::SyntaxTree::fromBuffer(buffer, sources, options);
+    return formatDocument(text, *tree, buffer.id, params.options, ctx,
+                          /*preserveConditionals=*/true);
+}
+
 std::optional<lsp::Hover> SlangServer::previewHover(const PreviewHoverArgs& args,
                                                     const lsp::RequestContext& ctx) {
     m_driver->requireFixedScopeQueryCoordinates(args.textDocument.uri);
@@ -2144,22 +2191,80 @@ void SlangServer::runBackgroundWork(const lsp::RequestContext& ctx) {
 }
 
 void SlangServer::onDocDidOpen(const lsp::DidOpenTextDocumentParams& params) {
+    const auto& opened = params.textDocument;
+    const auto physical = opened.uri.str().starts_with("file:")
+                              ? URI::fromFile(normalizeWatchedPath(fs::path(opened.uri.getPath())))
+                              : opened.uri;
+    const URI identity = m_client.primaryEditor(physical, opened.uri);
+    if (auto* views = m_client.editorViews(identity); views && !views->contains(opened.uri)) {
+        for (auto& [_, view] : *views) {
+            if (!view.text) {
+                view.text = m_driver->editorText(identity);
+            }
+        }
+    }
+    auto& views = m_client.openEditor(opened.uri, physical, identity, opened.version);
+    if (views.size() > 1) {
+        auto& text = views.at(opened.uri).text;
+        text = opened.text;
+        text->push_back('\0');
+        const auto& diagnostics = m_driver->diagClient->renderedDiagnostics();
+        auto current = diagnostics.find(identity);
+        m_client.publishEditorDiagnostics({
+            .uri = opened.uri,
+            .version = opened.version,
+            .diagnostics = current == diagnostics.end() ? std::vector<lsp::Diagnostic>{}
+                                                        : current->second.values(),
+        });
+        return;
+    }
     if (m_contextRetirement.awaitsInputs()) {
-        if (m_driver->retainFixedScopeOpen(params.textDocument.uri, params.textDocument.text,
-                                           params.textDocument.version))
+        if (m_driver->retainFixedScopeOpen(identity, opened.text, opened.version))
             return;
-        m_driver->deferDocumentOpen(params);
+        m_driver->deferDocumentOpen({.textDocument = {.uri = identity,
+                                                      .languageId = opened.languageId,
+                                                      .version = opened.version,
+                                                      .text = opened.text}});
         return;
     }
     discardMethodScope();
     if (m_config.experimentalMethodBodyQueries.value())
         m_driver->completions.requireCompletionEpoch();
-    m_driver->openDocument(params.textDocument.uri, params.textDocument.text,
-                           params.textDocument.version, !m_diagnosticExecutable.empty());
+    m_driver->openDocument(identity, opened.text, opened.version,
+                           !m_diagnosticExecutable.empty());
 }
 
-void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
+void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& request,
                                  lsp::RequestContext ctx) {
+    const auto& source = request.textDocument.uri;
+    const auto& identity = m_client.documentIdentity(source);
+    std::optional<lsp::DidChangeTextDocumentParams> normalized;
+    if (auto* views = m_client.editorViews(identity); views && views->contains(source)) {
+        auto& view = views->at(source);
+        auto version = request.textDocument.version;
+        if (source != identity || view.text) {
+            if (version <= view.version)
+                return;
+            auto previous = m_driver->editorVersion(identity);
+            if (previous && version <= *previous)
+                version = *previous + 1;
+            normalized.emplace();
+            normalized->textDocument = {.version = version, .uri = identity};
+            if (view.text) {
+                auto changed = applyDocumentChanges(*view.text, request.contentChanges,
+                                                    m_client.capabilities.utf8Positions);
+                view.text->assign(changed.data(), changed.size());
+                normalized->contentChanges.emplace_back(
+                    lsp::TextDocumentContentChangeWholeDocument{
+                        .text = std::string(changed.data(), changed.size() - 1)});
+            }
+            else {
+                normalized->contentChanges = request.contentChanges;
+            }
+        }
+        view.version = request.textDocument.version;
+    }
+    const auto& params = normalized ? *normalized : request;
     if (m_driver->retainFixedScopeChanges(params))
         return;
     if (m_contextRetirement.awaitsInputs()) {
@@ -2243,8 +2348,21 @@ void SlangServer::onDocDidChange(const lsp::DidChangeTextDocumentParams& params,
     maybeRetireParsedContext();
 }
 
-void SlangServer::onDocDidSave(const lsp::DidSaveTextDocumentParams& params,
+void SlangServer::onDocDidSave(const lsp::DidSaveTextDocumentParams& request,
                              lsp::RequestContext ctx) {
+    const auto& source = request.textDocument.uri;
+    const auto& identity = m_client.documentIdentity(source);
+    std::optional<lsp::DidSaveTextDocumentParams> normalized;
+    if (source != identity)
+        normalized = lsp::DidSaveTextDocumentParams{.textDocument = {.uri = identity},
+                                                    .text = request.text};
+    if (auto* views = m_client.editorViews(identity); views && request.text) {
+        if (auto found = views->find(source); found != views->end() && found->second.text) {
+            found->second.text = *request.text;
+            found->second.text->push_back('\0');
+        }
+    }
+    const auto& params = normalized ? *normalized : request;
     if (m_driver->retainFixedScopeSave(params))
         return;
     if (m_contextRetirement.awaitsInputs()) {
@@ -2281,21 +2399,36 @@ void SlangServer::onDocDidSave(const lsp::DidSaveTextDocumentParams& params,
 void SlangServer::onDocDidClose(const lsp::DidCloseTextDocumentParams& params) {
     // didClose must not be dropped when invalid build inputs prevent admission.
     // closeDocument removes its deferred overlay; the next candidate reads disk.
+    const URI identity = m_client.documentIdentity(params.textDocument.uri);
+    const auto* views = m_client.editorViews(identity);
+    const bool sharedEditor = params.textDocument.uri != identity ||
+                              (views && views->contains(params.textDocument.uri) &&
+                               views->at(params.textDocument.uri).text.has_value());
+    if (m_client.closeEditor(params.textDocument.uri, identity))
+        return;
     discardMethodScope();
     // TODO: Add method in ServerDriver to check that the rc of the document is 1 before
     // removing (non-compilation mode)
     bool restorePreinclude = !m_driver->comp && !m_buildfile && !m_topFile &&
-                             m_driver->isDocumentOpen(params.textDocument.uri) &&
-                             (m_driver->isExplorePreinclude(params.textDocument.uri) ||
+                             m_driver->isDocumentOpen(identity) &&
+                             (m_driver->isExplorePreinclude(identity) ||
                               m_driver->hasConfiguredCompilationInputs() ||
                               m_driver->hasSourceContextHints());
-    m_driver->closeDocument(params.textDocument.uri);
+    m_driver->closeDocument(identity);
     if (restorePreinclude) {
         // didClose returns content authority to disk, including discarded edits.
         // A fresh cache also handles an unsaved header that never existed on disk.
         // copyOpenDocumentsFrom retains every other open unsaved buffer.
         setExplore();
         m_driver->refreshOpenIncludeContexts();
+    }
+    else if (sharedEditor) {
+        std::error_code error;
+        if (fs::is_regular_file(fs::path(identity.getPath()), error)) {
+            m_driver->onWorkspaceDidChangeWatchedFiles({
+                .changes = {{.uri = identity, .type = lsp::FileChangeType::Changed}},
+            });
+        }
     }
 }
 

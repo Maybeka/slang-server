@@ -323,6 +323,9 @@ public:
     std::optional<lsp::SignatureHelp> getDocSignatureHelp(
         const lsp::SignatureHelpParams&, lsp::RequestContext ctx = {}) override;
 
+    std::optional<std::vector<lsp::TextEdit>> getDocFormatting(
+        const lsp::DocumentFormattingParams&, lsp::RequestContext ctx = {}) override;
+
     /// Code Actions (quick fixes, refactoring)
     std::optional<std::vector<rfl::Variant<lsp::Command, lsp::CodeAction>>> getDocCodeAction(
         const lsp::CodeActionParams&, lsp::RequestContext ctx = {}) override;

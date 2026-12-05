@@ -100,6 +100,7 @@ local function parse_nodes(nodes, parent_node)
          parent_node and parent_node.kind or nil
       )
       treeNode._uid = treeNode.path
+      treeNode._payload = node
 
       if node.children then
          treeNode._populated = #node.children > 0
@@ -120,7 +121,24 @@ end
 ---@param node NuiTree.Node
 ---@param take_focus boolean?
 local function select_tree(node, take_focus)
-   local _, start_linenr = M.state.tree:get_node(node:get_id())
+   local tree = M.state.tree
+   local _, start_linenr = tree:get_node(node:get_id())
+   if not start_linenr then
+      local parent_id = node:get_parent_id()
+      while parent_id do
+         local parent = tree:get_node(parent_id)
+         if not parent then
+            return
+         end
+         parent:expand()
+         parent_id = parent:get_parent_id()
+      end
+      tree:render()
+      _, start_linenr = tree:get_node(node:get_id())
+   end
+   if not start_linenr then
+      return
+   end
    vim.api.nvim_win_set_cursor(M.state.split.winid, { start_linenr, 0 })
    vim.api.nvim_win_call(M.state.split.winid, function()
       vim.cmd("normal! zz")
@@ -283,22 +301,50 @@ end
 
 ---@param node slang-server.navigation.TreeNode
 ---@return slang-server.navigation.TreeNode
-local function preserve_subtree(node)
-   local children = get_children(node)
-   for index, child in ipairs(children) do
-      children[index] = preserve_subtree(child)
+local function copy_subtree(node, payload)
+   local children = {}
+   for _, child in ipairs(get_children(node)) do
+      if child._payload then
+         children[#children + 1] = copy_subtree(child, child._payload)
+      end
    end
-   node.__children = children
-   node._child_ids = nil
-   return node
+   -- NuiTree still needs the live node's children to detach it in set_nodes.
+   local copy = ui.NuiTree.Node(vim.tbl_extend("error", {
+      path = node.path,
+      _uid = node._uid,
+      _payload = payload,
+      _populated = node._populated,
+   }, payload), children)
+   if node:is_expanded() then
+      copy:expand()
+   end
+   return copy
 end
 
 ---@param parent slang-server.navigation.TreeNode?
 ---@param nodes slang-server.lsp.Node[]
 ---@return slang-server.navigation.TreeNode[]
 local function refresh_children(parent, nodes)
+   local current = get_children(parent)
+   local unchanged = #current == #nodes
+   if unchanged then
+      for index, node in ipairs(nodes) do
+         if not vim.deep_equal(current[index]._payload, node) then
+            unchanged = false
+            break
+         end
+      end
+   end
+   if unchanged then
+      if parent then
+         parent._populated = true
+         parent:expand()
+      end
+      return current
+   end
+
    local existing = {}
-   for _, child in ipairs(get_children(parent)) do
+   for _, child in ipairs(current) do
       if child.instName then
          existing[child.instName] = child
       end
@@ -307,14 +353,8 @@ local function refresh_children(parent, nodes)
    local refreshed = {}
    for _, node in ipairs(nodes) do
       local child = existing[node.instName]
-      if child then
-         for key, value in pairs(node) do
-            if key ~= "children" then
-               child[key] = value
-            end
-         end
-         preserve_subtree(child)
-         refreshed[#refreshed + 1] = child
+      if child and child.kind == node.kind then
+         refreshed[#refreshed + 1] = copy_subtree(child, node)
       else
          refreshed[#refreshed + 1] = parse_nodes({ node }, parent)[1]
       end

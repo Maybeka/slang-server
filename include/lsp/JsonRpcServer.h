@@ -180,6 +180,7 @@ protected:
              request.method != "textDocument/definition" &&
              request.method != "textDocument/signatureHelp" &&
              request.method != "textDocument/rename" &&
+             request.method != "textDocument/formatting" &&
              request.method != "textDocument/documentHighlight" &&
              request.method != "textDocument/inlayHint" &&
              request.method != "textDocument/documentLink" &&

@@ -41,6 +41,14 @@ local lsp_execute = function(bufnr, params, handlers)
    end
 end
 
+---Find dataflow endpoints of an elaborated signal.
+function M.getSignalCone(bufnr, handlers, path, direction)
+   lsp_execute(bufnr, {
+      command = "slang.get" .. direction .. "WithLocation",
+      arguments = { path },
+   }, handlers)
+end
+
 ---@param bufnr integer
 ---@param handlers RespHandlers
 ---@param params { uri: string }

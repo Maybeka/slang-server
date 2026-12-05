@@ -358,6 +358,7 @@ add_library(
   src/ast/ShallowCompilation.cpp
   src/ast/WcpClient.cpp
   src/document/DefinitionInfo.cpp
+  src/document/DocumentFormatting.cpp
   src/document/CallHierarchy.cpp
   src/document/ShallowAnalysis.cpp
   src/document/MethodScopeOverlay.cpp

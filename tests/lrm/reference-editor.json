@@ -1,0 +1,232 @@
+[
+  {
+    "id": "conditional-module-include-dash-define",
+    "defects": [
+      "reference-669"
+    ],
+    "configureBuild": false,
+    "singleUnit": false,
+    "flags": [
+      "-DCHECKS"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "files": {
+      "top.sv": "module top(input logic «clk:clk_i», input logic q_o);\n`ifdef CHECKS\n  `include \"checks.sv\"\n`endif\nendmodule\n",
+      "checks.sv": "  assert property (@(posedge «use_clk:clk_i») q_o);\n"
+    },
+    "open": [
+      "checks.sv"
+    ],
+    "errors": {
+      "checks.sv": []
+    },
+    "queries": [
+      {
+        "at": "use_clk",
+        "definition": [
+          "clk"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "conditional-module-include-plus-define",
+    "defects": [
+      "reference-669"
+    ],
+    "configureBuild": false,
+    "singleUnit": false,
+    "flags": [
+      "+define+CHECKS"
+    ],
+    "entries": [
+      "top.sv"
+    ],
+    "files": {
+      "top.sv": "module top(input logic «clk:clk_i», input logic q_o);\n`ifdef CHECKS\n  `include \"checks.sv\"\n`endif\nendmodule\n",
+      "checks.sv": "  assert property (@(posedge «use_clk:clk_i») q_o);\n"
+    },
+    "open": [
+      "checks.sv"
+    ],
+    "errors": {
+      "checks.sv": []
+    },
+    "queries": [
+      {
+        "at": "use_clk",
+        "definition": [
+          "clk"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "conditional-module-include-filelist",
+    "defects": [
+      "reference-669"
+    ],
+    "configureBuild": true,
+    "singleUnit": false,
+    "flags": [
+      "-DCHECKS"
+    ],
+    "entries": [
+      "top.sv",
+      "root.sv"
+    ],
+    "files": {
+      "top.sv": "module top(input logic «clk:clk_i», input logic q_o);\n`ifdef CHECKS\n  `include \"checks.sv\"\n`endif\nendmodule\n",
+      "checks.sv": "  assert property (@(posedge «use_clk:clk_i») q_o);\n",
+      "root.sv": "module root; top child(1'b1, 1'b1); endmodule\n"
+    },
+    "open": [
+      "checks.sv"
+    ],
+    "errors": {
+      "checks.sv": []
+    },
+    "queries": [
+      {
+        "at": "use_clk",
+        "definition": [
+          "clk"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "packed-port-driver-trace",
+    "defects": [
+      "reference-660"
+    ],
+    "files": {
+      "top.sv": "module leaf(input wire data);\nendmodule\nmodule source_bits(output wire [3:2] out);\n  assign out[3] = 1'b0;\n  assign out[2] = 1'b1;\nendmodule\nmodule top;\n  wire [3:0] value;\n  assign value[0] = 1'b0;\n  assign value[1] = 1'b0;\n  assign value[3] = 1'b0;\n  assign value[2] = 1'b1;\n  leaf narrow(.«data:data»(value[3:2]));\n  wire [2:5] ascending;\n  assign ascending[2] = 1'b0;\n  assign ascending[5] = 1'b1;\n  leaf other(.«concat_data:data»({value[0], ascending[2:5]}));\n  wire [3:2] via_output;\n  source_bits src(.out(via_output));\n  leaf chained(.«through_output:data»(via_output));\nendmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "queries": [
+      {
+        "at": "data",
+        "hover": [
+          "Driven via port",
+          "assign value[2]"
+        ],
+        "hoverAbsent": [
+          "assign value[0]",
+          "assign value[1]",
+          "assign value[3]",
+          "assign ascending"
+        ]
+      },
+      {
+        "at": "concat_data",
+        "hover": [
+          "Driven via port",
+          "assign ascending[5]"
+        ],
+        "hoverAbsent": [
+          "assign value[0]",
+          "assign ascending[2]"
+        ]
+      },
+      {
+        "at": "through_output",
+        "hover": [
+          "Driven via port",
+          "assign out[2]"
+        ],
+        "hoverAbsent": [
+          "assign out[3]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ranged-enum-rename-cross-file-explore",
+    "defects": [
+      "reference-666"
+    ],
+    "files": {
+      "states.sv": "package states; typedef enum int {«base:LEVEL2»[10:9], «unrelated_member:LEVEL21»} mode; endpackage\n",
+      "top.sv": "module top; import states::«imported:LEVEL210»; states::mode a = «use:LEVEL210», b = states::«other:LEVEL29»; endmodule\nmodule unrelated; int LEVEL210, shadowed = LEVEL210; endmodule\n"
+    },
+    "open": [
+      "top.sv"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "configureBuild": false,
+    "queries": [
+      {
+        "at": "imported",
+        "newName": "PHASE710",
+        "edits": {
+          "base": "PHASE7",
+          "imported": "PHASE710",
+          "use": "PHASE710",
+          "other": "PHASE79"
+        },
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "ranged-enum-rename-cross-file-filelist",
+    "defects": [
+      "reference-666"
+    ],
+    "files": {
+      "states.sv": "package states; typedef enum int {«base:LEVEL2»[10:9], «unrelated_member:LEVEL21»} mode; endpackage\n",
+      "top.sv": "module top; import states::«imported:LEVEL210»; states::mode a = «use:LEVEL210», b = states::«other:LEVEL29»; endmodule\nmodule unrelated; int LEVEL210, shadowed = LEVEL210; endmodule\n"
+    },
+    "open": [
+      "top.sv"
+    ],
+    "errors": {
+      "top.sv": []
+    },
+    "configureBuild": true,
+    "queries": [
+      {
+        "at": "imported",
+        "newName": "PHASE710",
+        "edits": {
+          "base": "PHASE7",
+          "imported": "PHASE710",
+          "use": "PHASE710",
+          "other": "PHASE79"
+        },
+        "compileRename": true
+      }
+    ]
+  },
+  {
+    "id": "ranged-enum-rename-rejects-collision-and-macro-spellings",
+    "defects": [
+      "reference-666"
+    ],
+    "files": {
+      "top.sv": "`define PICK STATE0\npackage states; typedef enum int {STATE[2], OTHER0, SECOND[2]} mode; mode a = `PICK, b = «ordinary:STATE1», c = «collision:SECOND0»; endpackage\nmodule top; endmodule\n"
+    },
+    "errors": {
+      "top.sv": []
+    },
+    "queries": [
+      {
+        "at": "ordinary",
+        "newName": "NAME",
+        "renameError": "Ranged enum use has an ambiguous source spelling"
+      },
+      {
+        "at": "collision",
+        "newName": "OTHER",
+        "renameError": "Ranged enum rename conflicts with an existing member"
+      }
+    ]
+  }
+]

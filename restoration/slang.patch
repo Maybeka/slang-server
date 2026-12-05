@@ -707,7 +707,7 @@ index 133958b902d1d14a385158be0f64acfc62cfcab7..6208d74756b29fcfcaad116cfb2e229d
  
  template<typename TVisitor>
 diff --git a/include/slang/ast/Compilation.h b/include/slang/ast/Compilation.h
-index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541edab09e105 100644
+index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55df845a730 100644
 --- a/include/slang/ast/Compilation.h
 +++ b/include/slang/ast/Compilation.h
 @@ -7,7 +7,10 @@
@@ -1035,7 +1035,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      /// Gets the set of syntax trees that have been added to the compilation.
      std::span<const std::shared_ptr<syntax::SyntaxTree>> getSyntaxTrees() const;
-@@ -348,10 +582,66 @@ public:
+@@ -348,10 +582,68 @@ public:
      /// so will result in an exception.
      const RootSymbol& getRoot();
  
@@ -1098,12 +1098,14 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// defparams will not be resolved, root instances will not have been created, etc.
 -    const RootSymbol& getRootNoFinalize() const { return *root; }
 +    const RootSymbol& getRootNoFinalize() const {
-+        return bodyQueryContext ? bodyQueryContext->getRootNoFinalize() : *root;
++        if (bodyQueryContext)
++            return bodyQueryContext->getRootNoFinalize();
++        return *root;
 +    }
  
      /// Indicates whether the design has been compiled and can no longer accept modifications.
      bool isFinalized() const { return finalized; }
-@@ -373,6 +663,11 @@ public:
+@@ -373,6 +665,11 @@ public:
      /// for lazy evaluation.
      const Diagnostics& getSemanticDiagnostics();
  
@@ -1115,7 +1117,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// Gets all of the diagnostics produced during compilation.
      const Diagnostics& getAllDiagnostics();
  
-@@ -400,6 +695,7 @@ public:
+@@ -400,6 +697,7 @@ public:
  
      /// Queries if any errors have been issued on any scope within this compilation.
      bool hasIssuedErrors() const { return numErrors > 0; };
@@ -1123,7 +1125,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      /// Returns true if there are any fatal errors reported in the compilation,
      /// or if we've hit the configured error limit and stopped elaboration early
-@@ -448,6 +744,21 @@ public:
+@@ -448,6 +746,21 @@ public:
      /// Gets the source library with the given name, or nullptr if there is no such library.
      const SourceLibrary* getSourceLibrary(std::string_view name) const;
  
@@ -1145,7 +1147,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// Gets the default library object.
      const SourceLibrary& getDefaultLibrary() const { return *defaultLibPtr; }
  
-@@ -509,6 +820,9 @@ public:
+@@ -509,6 +822,9 @@ public:
      /// Gets a list of all definitions (including primitives) in the design.
      std::vector<const Symbol*> getDefinitions() const;
  
@@ -1155,7 +1157,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// Gets a list of definitions that are unreferenced in the design.
      std::span<const DefinitionSymbol* const> getUnreferencedDefinitions() const {
          return unreferencedDefs;
-@@ -516,6 +830,11 @@ public:
+@@ -516,6 +832,11 @@ public:
  
      /// Gets the package with the give name, or nullptr if there is no such package.
      const PackageSymbol* getPackage(std::string_view name) const;
@@ -1167,7 +1169,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      /// Gets the built-in 'std' package.
      const PackageSymbol& getStdPackage() const { return *stdPkg; }
-@@ -540,6 +859,9 @@ public:
+@@ -540,6 +861,9 @@ public:
      /// registered.
      const SystemSubroutine* getSystemSubroutine(std::string_view name) const;
  
@@ -1177,7 +1179,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// Gets a system subroutine with the given KnownSystemName, or nullptr if there is no such
      /// subroutine registered.
      const SystemSubroutine* getSystemSubroutine(parsing::KnownSystemName knownNameId) const;
-@@ -680,12 +1002,29 @@ public:
+@@ -680,12 +1004,29 @@ public:
      /// Notes that the given syntax node is "referenced" somewhere in the AST.
      /// This is used to diagnose unused variables, nets, etc. The @a isLValue parameter
      /// is used to tell whether a value is only assigned or whether it's also read somewhere.
@@ -1209,7 +1211,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      /// Checks whether the given syntax node has been referenced in the AST thus far.
      /// The result is a pair, the first item of which is true if the node has been used
-@@ -693,6 +1032,14 @@ public:
+@@ -693,6 +1034,14 @@ public:
      /// The second item is only relevant for nodes where it makes sense; e.g. variables and nets.
      std::pair<bool, bool> isReferenced(const syntax::SyntaxNode& node) const;
  
@@ -1224,7 +1226,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// Notes that the given symbol has a name conflict in its parent scope.
      /// This will cause appropriate errors to be issued.
      void noteNameConflict(const Symbol& symbol);
-@@ -710,7 +1057,8 @@ public:
+@@ -710,7 +1059,8 @@ public:
      void noteUpwardReference(const Scope& scope, const HierarchicalReference& ref);
  
      /// Notes the existence of an assignment to a hierarchical reference.
@@ -1234,7 +1236,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      /// Registers and returns the given virtual interface instance with the compilation,
      /// or if it matches an already existing instance returns that one instead.
-@@ -723,6 +1071,10 @@ public:
+@@ -723,6 +1073,10 @@ public:
      /// be elaborated and any relevant diagnostics to be issued.
      void forceElaborate(const Symbol& symbol);
  
@@ -1245,7 +1247,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// Gets the default time scale to use when none is specified in the source code.
      std::optional<TimeScale> getDefaultTimeScale() const { return options.defaultTimeScale; }
  
-@@ -794,6 +1146,9 @@ public:
+@@ -794,6 +1148,9 @@ public:
      /// to represent an invalid type.
      const Type& getErrorType() const { return *errorType; }
  
@@ -1255,7 +1257,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      /// Get the built-in `int unsigned` type.
      const Type& getUnsignedIntType();
  
-@@ -858,6 +1213,130 @@ private:
+@@ -858,6 +1215,130 @@ private:
      friend class Scope;
      friend struct DiagnosticVisitor;
  
@@ -1386,7 +1388,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      // Collected information about a resolved bind directive.
      struct ResolvedBind {
          SmallVector<const Symbol*> instTargets;
-@@ -885,9 +1364,11 @@ private:
+@@ -885,9 +1366,11 @@ private:
  
      Diagnostic& addDiag(Diagnostic diag);
  
@@ -1400,7 +1402,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      void parseParamOverrides(
          bool skipDefParams,
          flat_hash_map<std::string_view, HierarchyOverrideNode::ParamOverride>& results);
-@@ -896,7 +1377,10 @@ private:
+@@ -896,7 +1379,10 @@ private:
      void checkModportExports(
          std::span<const std::pair<const InterfacePortSymbol*, const ModportSymbol*>> modports);
      void checkElemTimeScale(std::optional<TimeScale> timeScale, SourceRange sourceRange);
@@ -1412,7 +1414,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      void resolveBindTargets(const syntax::BindDirectiveSyntax& syntax, const Scope& scope,
                              ResolvedBind& resolvedBind);
      void checkBindTargetParams(const syntax::BindDirectiveSyntax& syntax, const Scope& scope,
-@@ -936,7 +1420,25 @@ private:
+@@ -936,7 +1422,25 @@ private:
      // A map of syntax nodes that have been referenced in the AST.
      // The value indicates whether the node has been used as an lvalue vs non-lvalue,
      // for things like variables and nets.
@@ -1439,7 +1441,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      // The name map for all module, interface, program, and primitive definitions.
      // The key is a combination of definition name + the scope in which it was declared.
-@@ -962,6 +1464,7 @@ private:
+@@ -962,6 +1466,7 @@ private:
  
      // A list of known system subroutines, indexed via KnownSystemName values.
      std::vector<std::shared_ptr<SystemSubroutine>> systemSubroutines;
@@ -1447,7 +1449,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      // The name map for system methods.
      flat_hash_map<std::tuple<std::string_view, SymbolKind>, std::shared_ptr<SystemSubroutine>>
-@@ -982,7 +1485,7 @@ private:
+@@ -982,7 +1487,7 @@ private:
      };
  
      // Map from syntax nodes to parse-time metadata about them.
@@ -1456,7 +1458,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      // A list of all created definitions, as storage for their memory.
      std::vector<std::unique_ptr<DefinitionSymbol>> definitionMemory;
-@@ -1001,6 +1504,10 @@ private:
+@@ -1001,6 +1506,10 @@ private:
      std::unique_ptr<RootSymbol> root;
      SourceManager* sourceManager = nullptr;
      size_t numErrors = 0; // total number of errors inserted into the diagMap
@@ -1467,7 +1469,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
      bool finalized = false;
      bool finalizing = false; // to prevent reentrant calls to getRoot()
      bool anyElemsWithTimescales = false;
-@@ -1015,6 +1522,7 @@ private:
+@@ -1015,6 +1524,7 @@ private:
      TypedBumpAllocator<AssertionInstanceDetails> assertionDetailsAllocator;
      TypedBumpAllocator<ConfigBlockSymbol> configBlockAllocator;
      TypedBumpAllocator<Scope::WildcardImportData> wildcardImportAllocator;
@@ -1475,7 +1477,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      // This is storage for a temporary diagnostic that is being constructed.
      // Typically this is done in-place within the diagMap, but for diagnostics
-@@ -1024,6 +1532,20 @@ private:
+@@ -1024,6 +1534,20 @@ private:
      // A map of instances that have been created by virtual interface type declarations.
      flat_hash_map<InstanceCacheKey, const InstanceSymbol*> virtualIfaceCache;
      std::vector<const InstanceSymbol*> virtualIfaceInstances;
@@ -1496,7 +1498,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      // A list of assignments via hierarchical reference.
      std::vector<const HierarchicalReference*> hierarchicalAssignments;
-@@ -1110,6 +1632,11 @@ private:
+@@ -1110,6 +1634,11 @@ private:
      // The key is a combination of definition name + the scope in which it was declared.
      flat_hash_map<std::tuple<std::string_view, const Scope*>, const syntax::SyntaxNode*>
          externDefMap;
@@ -1508,7 +1510,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..1fc808c9ff5a886dca14b6234eb541ed
  
      // A list of syntax trees that were parsed for CLI parameter override expressions.
      std::vector<std::shared_ptr<syntax::SyntaxTree>> paramOverrideTrees;
-@@ -1139,6 +1666,23 @@ private:
+@@ -1139,6 +1668,23 @@ private:
      // The default library.
      std::unique_ptr<SourceLibrary> defaultLibMem;
      const SourceLibrary* defaultLibPtr;
@@ -7445,7 +7447,7 @@ index cb4f631f8f0fe237a9bf4b0212627f3069fc5721..fd031fc70bcacb4a0c873f52046874f7
                      d.coalesceCount = 1;
                  results.emplace_back(std::move(d));
 diff --git a/source/ast/Compilation.cpp b/source/ast/Compilation.cpp
-index e0a0da4294227df1c93afed6bbde341be927cd43..c5ab96162810ef7af1933e2945494e0d6ebfcfc5 100644
+index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c690416e55 100644
 --- a/source/ast/Compilation.cpp
 +++ b/source/ast/Compilation.cpp
 @@ -6,18 +6,25 @@
@@ -11342,7 +11344,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..c5ab96162810ef7af1933e2945494e0d
 +                            return nullptr;
 +                        const auto& sequence = ordered->expr->template as<SimplePropertyExprSyntax>();
 +                        const auto simple = sequence.expr->template as_if<SimpleSequenceExprSyntax>();
-+                        return simple && !simple->repetition ? simple->expr : nullptr;
++                        return simple && !simple->repetition ? simple->expr.get() : nullptr;
 +                    };
 +                    const auto level = argument(0), target = argument(1);
 +                    // Native rejects a string literal as a scope target before

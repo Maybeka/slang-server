@@ -103,7 +103,7 @@
     "include/slang/ast/ASTSerializer.h": "1a9048a7a974395488d9f49ce42f3b2d24abf3bf047141d2ab13ff3737a853c4",
     "include/slang/ast/ASTVisitor.h": "934d79035c649c0af5d703347e95428e22f5cd0ffbe02efbeccd159eda5f9ada",
     "include/slang/ast/Bitstream.h": "2fc314ea7e6c73ac2f975fb6ba172ae6d265940602d289ec2c5fda7b688bd38c",
-    "include/slang/ast/Compilation.h": "8b37b7a8494d335d01ab49faa2e71ff1fbdc3962bf1d900e643eb04dc0938e43",
+    "include/slang/ast/Compilation.h": "000930a8048bd2554ddea0f22d586f406f493eb0d717deb11d6037a18d295bec",
     "include/slang/ast/Constraints.h": "b3cb153ac7f856c2943be8b03294dd43838bb2418d4189ddbb618f8ad0447473",
     "include/slang/ast/EvalContext.h": "c9365741ca1677ea5a129ee5103b7d646a9e030aba5278db9e1b853c9f198db1",
     "include/slang/ast/EvaluatedDimension.h": "7ee6066a7694b42d46fec1cdb1e0fb45db8e6aee53d7a57c72e3a86c82bbb765",
@@ -294,7 +294,7 @@
     "source/ast/ASTSerializer.cpp": "2077d42785c300e2f6970337c8ae8c5c20df9b6019e3d8c7f97a4d9c85c94b7f",
     "source/ast/Bitstream.cpp": "b4e58f7cfe87d043f71d8ab1d05cd15dac8ca3349019e3825d1c4158eb9fc25e",
     "source/ast/CMakeLists.txt": "49d4a2542bfeccf6a01fa258d78a613f38a88a5d05b25aba8456b5c8cdb6c87e",
-    "source/ast/Compilation.cpp": "c3a3fb02451054232bbdafb8008b50e44f5981bbd1469bc1a5baa536f7f8457a",
+    "source/ast/Compilation.cpp": "d4414670bdf9a27d13ea00426bb4fac36b56f72ed2e4ecb09fbedd65acd6bd59",
     "source/ast/Constraints.cpp": "ae1996d4085960745350334bfddd48bc7d9d44f99e812ecf08f6f6cb4d482ffc",
     "source/ast/DefParamResolver.cpp": "3cd676f2a7e298f418a9819e794e4beebdf4f10ad165738b48121643f1ccc4db",
     "source/ast/ElabVisitors.h": "9f657ab87d730a23960204481c33def51b5b7267049c0a87b7af4002a5cad89e",
@@ -747,5 +747,5 @@
     "tools/tidy/tests/XilinxDoNotCareValuesTest.cpp": "ca43761c0273045d9b6815c78e253c51decf7216c316fa2baaefcf65079e446b"
   },
   "format": 1,
-  "patch_sha256": "29b88ab6528476b597180121427ed6236455b1e720596cec946061a3d9ee4c9b"
+  "patch_sha256": "d5b6fc80954b34438563c7152769b9fe3d0baff104b5e4baca754e418e473a0a"
 }

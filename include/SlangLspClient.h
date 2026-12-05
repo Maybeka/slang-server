@@ -16,6 +16,7 @@
 #include <rfl/to_generic.hpp>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -102,6 +103,10 @@ public:
     } capabilities;
 
 private:
+    bool m_diagnosticPublicationReady = false;
+    std::unordered_map<URI, lsp::PublishDiagnosticsParams> m_startupDiagnostics;
+    std::unordered_map<URI, URI> m_editorIdentities;
+
     /// Pack arbitrary values into the LSP `arguments` array via rfl serialization.
     template<typename... Args>
     static std::vector<lsp::LSPAny> passArgs(Args&&... args) {
@@ -109,6 +114,105 @@ private:
     }
 
 public:
+    struct EditorView {
+        int version;
+        // Only needed when separate editors can send incremental edits against
+        // different versions of the same physical document.
+        std::optional<std::string> text;
+    };
+    using EditorViews = std::unordered_map<URI, EditorView>;
+
+    const URI& documentIdentity(const URI& uri) const {
+        auto found = m_editorIdentities.find(uri);
+        return found == m_editorIdentities.end() ? uri : found->second;
+    }
+
+    const URI& primaryEditor(const URI& physical, const URI& opened) const {
+        auto found = m_primaryByPhysical.find(physical);
+        return found == m_primaryByPhysical.end() ? opened : found->second;
+    }
+
+    EditorViews& openEditor(const URI& uri, const URI& physical, const URI& identity,
+                            int version) {
+        if (uri != identity)
+            m_editorIdentities.insert_or_assign(uri, identity);
+        m_primaryByPhysical.try_emplace(physical, identity);
+        auto& views = m_editorDocuments.try_emplace(identity, EditorDocument{physical, {}})
+                          .first->second.views;
+        views.insert_or_assign(uri, EditorView{.version = version, .text = std::nullopt});
+        return views;
+    }
+
+    EditorViews* editorViews(const URI& identity) {
+        auto found = m_editorDocuments.find(identity);
+        return found == m_editorDocuments.end() ? nullptr : &found->second.views;
+    }
+
+    bool closeEditor(const URI& uri, const URI& identity) {
+        m_editorIdentities.erase(uri);
+        auto found = m_editorDocuments.find(identity);
+        if (found == m_editorDocuments.end())
+            return false;
+        auto& document = found->second;
+        document.views.erase(uri);
+        if (uri != document.physical || !document.views.empty())
+            publishEditorDiagnostics({.uri = uri, .version = std::nullopt, .diagnostics = {}});
+        if (!document.views.empty())
+            return true;
+        m_primaryByPhysical.erase(document.physical);
+        m_editorDocuments.erase(found);
+        return false;
+    }
+
+    void publishEditorDiagnostics(const lsp::PublishDiagnosticsParams& params) {
+        if (m_diagnosticPublicationReady)
+            lsp::LspClient::onDocPublishDiagnostics(params);
+        else
+            m_startupDiagnostics.insert_or_assign(params.uri, params);
+    }
+
+    void onDocPublishDiagnostics(const lsp::PublishDiagnosticsParams& params) override {
+        auto* views = editorViews(params.uri);
+        if (!views) {
+            publishEditorDiagnostics(params);
+            return;
+        }
+        for (const auto& [uri, view] : *views) {
+            if (uri == params.uri && view.version == params.version)
+                publishEditorDiagnostics(params);
+            else
+                publishEditorDiagnostics(
+                    {.uri = uri, .version = view.version, .diagnostics = params.diagnostics});
+        }
+    }
+
+    void finishDiagnosticStartup() {
+        m_diagnosticPublicationReady = true;
+        for (const auto& [_, params] : m_startupDiagnostics)
+            lsp::LspClient::onDocPublishDiagnostics(params);
+        m_startupDiagnostics.clear();
+    }
+
+    void onTextDocumentInactiveRegions(const lsp::InactiveRegionsParams& params) override {
+        if (auto* views = editorViews(params.uri)) {
+            for (const auto& [uri, _] : *views)
+                lsp::LspClient::onTextDocumentInactiveRegions({.uri = uri, .regions = params.regions});
+        }
+        else {
+            lsp::LspClient::onTextDocumentInactiveRegions(params);
+        }
+    }
+
+private:
+    struct EditorDocument {
+        URI physical;
+        EditorViews views;
+    };
+    std::unordered_map<URI, URI> m_primaryByPhysical;
+    std::unordered_map<URI, EditorDocument> m_editorDocuments;
+
+public:
+
     virtual void setConfig(const Config& params) {
         lsp::sendNotification("slang/setConfig", rfl::to_generic(params));
     }
