@@ -699,6 +699,14 @@ void ServerCompilation::refresh(const lsp::RequestContext& ctx) {
     refreshImpl(ctx, false);
 }
 
+std::vector<std::string> ServerCompilation::lastModelSharedRoots() const {
+    // A published root can bind bodies lazily. Its imports may grow after the
+    // last publication, especially when queries postpone hierarchy indexing.
+    if (hasCurrentModel())
+        return m_analysis->compilation.getImportedInstanceBodyPaths();
+    return m_lastModelSharedRoots;
+}
+
 bool ServerCompilation::releaseUnsharedAnalysisCaches() {
     if (m_refreshing || !m_analysis || m_analysis.use_count() != 1)
         return false;

@@ -68,7 +68,7 @@ public:
     bool needsDiagnosticPreparation() const {
         return m_dirty || !m_analysis || !m_analysis->diagnosticsReady();
     }
-    const std::vector<std::string>& lastModelSharedRoots() const { return m_lastModelSharedRoots; }
+    std::vector<std::string> lastModelSharedRoots() const;
     const TrustedImportStatus& lastModelLibraryImport() const { return m_lastModelLibraryImport; }
     bool hasCurrentModel() const { return !m_dirty && bool(m_analysis); }
     /// Preserve the root and selections while releasing unborrowed derived analysis.
