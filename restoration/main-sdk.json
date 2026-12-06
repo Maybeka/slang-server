@@ -103,7 +103,7 @@
     "include/slang/ast/ASTSerializer.h": "1a9048a7a974395488d9f49ce42f3b2d24abf3bf047141d2ab13ff3737a853c4",
     "include/slang/ast/ASTVisitor.h": "934d79035c649c0af5d703347e95428e22f5cd0ffbe02efbeccd159eda5f9ada",
     "include/slang/ast/Bitstream.h": "2fc314ea7e6c73ac2f975fb6ba172ae6d265940602d289ec2c5fda7b688bd38c",
-    "include/slang/ast/Compilation.h": "000930a8048bd2554ddea0f22d586f406f493eb0d717deb11d6037a18d295bec",
+    "include/slang/ast/Compilation.h": "8ef8c6c20984c28a22fa07d396e8cb4c142664432eb50e62966095496ea9f397",
     "include/slang/ast/Constraints.h": "b3cb153ac7f856c2943be8b03294dd43838bb2418d4189ddbb618f8ad0447473",
     "include/slang/ast/EvalContext.h": "c9365741ca1677ea5a129ee5103b7d646a9e030aba5278db9e1b853c9f198db1",
     "include/slang/ast/EvaluatedDimension.h": "7ee6066a7694b42d46fec1cdb1e0fb45db8e6aee53d7a57c72e3a86c82bbb765",
@@ -294,7 +294,7 @@
     "source/ast/ASTSerializer.cpp": "2077d42785c300e2f6970337c8ae8c5c20df9b6019e3d8c7f97a4d9c85c94b7f",
     "source/ast/Bitstream.cpp": "b4e58f7cfe87d043f71d8ab1d05cd15dac8ca3349019e3825d1c4158eb9fc25e",
     "source/ast/CMakeLists.txt": "49d4a2542bfeccf6a01fa258d78a613f38a88a5d05b25aba8456b5c8cdb6c87e",
-    "source/ast/Compilation.cpp": "d4414670bdf9a27d13ea00426bb4fac36b56f72ed2e4ecb09fbedd65acd6bd59",
+    "source/ast/Compilation.cpp": "165b578715822f1bf9cbcd221c1cc48a58bf6816526558f2df2a05cdd69b6adc",
     "source/ast/Constraints.cpp": "ae1996d4085960745350334bfddd48bc7d9d44f99e812ecf08f6f6cb4d482ffc",
     "source/ast/DefParamResolver.cpp": "3cd676f2a7e298f418a9819e794e4beebdf4f10ad165738b48121643f1ccc4db",
     "source/ast/ElabVisitors.h": "9f657ab87d730a23960204481c33def51b5b7267049c0a87b7af4002a5cad89e",
@@ -367,7 +367,7 @@
     "source/ast/types/TypePrinter.cpp": "ce77f5852376558ba3a74fc40c7e6c371e02175472c13052fe388a9c302a65d1",
     "source/diagnostics/DiagnosticClient.cpp": "cbd79510c21fab9ffbceaa3ecd98cf889a8eb3e6282a5c3f4e5ffc60e2295688",
     "source/diagnostics/DiagnosticEngine.cpp": "186b47bdc0ed923926dfec060f86a64c754cfca8420a80e73e2efd6942b3b4bd",
-    "source/diagnostics/Diagnostics.cpp": "4138f74354fb59c38d07520219148e854a2c2116dde36d24b90f012e70ae9e7f",
+    "source/diagnostics/Diagnostics.cpp": "18ab284da97988e8246480b90e2e8c330aed841a3477c7514255329a4a458e12",
     "source/diagnostics/JsonDiagnosticClient.cpp": "06f2283f403e332340e97573fb0041ee6f4b8d90157621d3f7808935ee0b7242",
     "source/diagnostics/StderrDiagnosticClient.cpp": "5a773e524363851bb4504f44fe3ff9e7a07bdc234764d5d4afc8b13d03371dee",
     "source/diagnostics/TextDiagnosticClient.cpp": "1c1cf0edb2749339044fa7732fe5e9ece8501a386a1d7d0736d024985b94960e",
@@ -491,10 +491,10 @@
     "tests/unittests/CMakeLists.txt": "e399d670fa8a039143cc91e89590b4680c54557d64687ff4ca8588251427d035",
     "tests/unittests/DriverTests.cpp": "a354f4a2a86f94d61f25a4571603a74a50039a05e1f9330dd5a333551eed509a",
     "tests/unittests/FileTests.cpp": "ffe6769446977af0aa8b115e85d4755bd95b1d5f63ee1deec79d33d37570adb1",
-    "tests/unittests/SourceSnapshotTests.cpp": "e56ae24e3e9f1f432264376fb7e521aba498bb2c31392a32bc267cd47c099560",
+    "tests/unittests/SourceSnapshotTests.cpp": "78613781765bc8bf2e33bc4a32b831fec5980cce5c963e1313be0901225d6954",
     "tests/unittests/Test.cpp": "f3f7fc33e5535acc1372ddd07af051a9a3f745763698bc0259fa644574698c0a",
     "tests/unittests/Test.h": "4093c059114fc2f068316f315eb8f7398789dbcf6b9848548d9c856fdc7747ae",
-    "tests/unittests/analysis/AnalysisQueryTests.cpp": "4f06a07647ddaa897a1c6652b3b6c37ec58ea96bc99764ab4231728e0a529ba6",
+    "tests/unittests/analysis/AnalysisQueryTests.cpp": "22cfa38f811e42b900ac1aa0e3ab5be76b8883332fd30709af597bfac10e343a",
     "tests/unittests/analysis/AnalysisTests.h": "b3d420cdcc7d450561d4ca4bdcb42fc8b9e71b56e9b1ef9780d8da21881e1441",
     "tests/unittests/analysis/AssertionAnalysisTests.cpp": "bf9ee4154308d1072bc1f710042a39db74b305c7d3767afd1b86570679497e98",
     "tests/unittests/analysis/CaseAnalysisTests.cpp": "13a792498a310ce541092cd844b45c805922b2bc3acde3dc28985615192708dd",
@@ -747,5 +747,5 @@
     "tools/tidy/tests/XilinxDoNotCareValuesTest.cpp": "ca43761c0273045d9b6815c78e253c51decf7216c316fa2baaefcf65079e446b"
   },
   "format": 1,
-  "patch_sha256": "d5b6fc80954b34438563c7152769b9fe3d0baff104b5e4baca754e418e473a0a"
+  "patch_sha256": "8cb3688fe4433cc32390493c0c16927068def7d3455307e47f9b56b689792da1"
 }

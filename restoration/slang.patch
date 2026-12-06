@@ -707,7 +707,7 @@ index 133958b902d1d14a385158be0f64acfc62cfcab7..6208d74756b29fcfcaad116cfb2e229d
  
  template<typename TVisitor>
 diff --git a/include/slang/ast/Compilation.h b/include/slang/ast/Compilation.h
-index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55df845a730 100644
+index cf2ec0151e03963c32ef02f8c5de980822ca3814..7093716c187a5a4ad9718772a71070dacc6a6f1e 100644
 --- a/include/slang/ast/Compilation.h
 +++ b/include/slang/ast/Compilation.h
 @@ -7,7 +7,10 @@
@@ -1414,16 +1414,23 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
      void resolveBindTargets(const syntax::BindDirectiveSyntax& syntax, const Scope& scope,
                              ResolvedBind& resolvedBind);
      void checkBindTargetParams(const syntax::BindDirectiveSyntax& syntax, const Scope& scope,
-@@ -936,7 +1422,25 @@ private:
+@@ -936,7 +1422,32 @@ private:
      // A map of syntax nodes that have been referenced in the AST.
      // The value indicates whether the node has been used as an lvalue vs non-lvalue,
      // for things like variables and nets.
 -    flat_hash_map<const syntax::SyntaxNode*, std::pair<bool, bool>> referenceStatusMap;
 +    ReferenceUsageMap referenceStatusMap;
 +    struct ReferenceOrigins {
-+        std::pair<bool, bool> fixed{};
-+        SmallVector<std::pair<const SubroutineSymbol*, std::pair<bool, bool>>, 2> bodies;
-+        SmallVector<std::pair<const ClassType*, std::pair<bool, bool>>, 2> classes;
++        using Flags = std::pair<bool, bool>;
++        using Inline = SmallVector<std::pair<const Scope*, Flags>, 2>;
++        using Indexed = flat_hash_map<const Scope*, Flags>;
++
++        void record(const Scope& origin, bool isLValue);
++        template<typename TPredicate>
++        Flags getUsage(TPredicate&& include) const;
++
++        Flags fixed{};
++        std::variant<Inline, Indexed> contributions;
 +    };
 +    flat_hash_map<const syntax::SyntaxNode*, ReferenceOrigins> referenceOriginStatus;
 +
@@ -1441,7 +1448,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
  
      // The name map for all module, interface, program, and primitive definitions.
      // The key is a combination of definition name + the scope in which it was declared.
-@@ -962,6 +1466,7 @@ private:
+@@ -962,6 +1473,7 @@ private:
  
      // A list of known system subroutines, indexed via KnownSystemName values.
      std::vector<std::shared_ptr<SystemSubroutine>> systemSubroutines;
@@ -1449,7 +1456,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
  
      // The name map for system methods.
      flat_hash_map<std::tuple<std::string_view, SymbolKind>, std::shared_ptr<SystemSubroutine>>
-@@ -982,7 +1487,7 @@ private:
+@@ -982,7 +1494,7 @@ private:
      };
  
      // Map from syntax nodes to parse-time metadata about them.
@@ -1458,7 +1465,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
  
      // A list of all created definitions, as storage for their memory.
      std::vector<std::unique_ptr<DefinitionSymbol>> definitionMemory;
-@@ -1001,6 +1506,10 @@ private:
+@@ -1001,6 +1513,10 @@ private:
      std::unique_ptr<RootSymbol> root;
      SourceManager* sourceManager = nullptr;
      size_t numErrors = 0; // total number of errors inserted into the diagMap
@@ -1469,7 +1476,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
      bool finalized = false;
      bool finalizing = false; // to prevent reentrant calls to getRoot()
      bool anyElemsWithTimescales = false;
-@@ -1015,6 +1524,7 @@ private:
+@@ -1015,6 +1531,7 @@ private:
      TypedBumpAllocator<AssertionInstanceDetails> assertionDetailsAllocator;
      TypedBumpAllocator<ConfigBlockSymbol> configBlockAllocator;
      TypedBumpAllocator<Scope::WildcardImportData> wildcardImportAllocator;
@@ -1477,7 +1484,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
  
      // This is storage for a temporary diagnostic that is being constructed.
      // Typically this is done in-place within the diagMap, but for diagnostics
-@@ -1024,6 +1534,20 @@ private:
+@@ -1024,6 +1541,20 @@ private:
      // A map of instances that have been created by virtual interface type declarations.
      flat_hash_map<InstanceCacheKey, const InstanceSymbol*> virtualIfaceCache;
      std::vector<const InstanceSymbol*> virtualIfaceInstances;
@@ -1498,7 +1505,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
  
      // A list of assignments via hierarchical reference.
      std::vector<const HierarchicalReference*> hierarchicalAssignments;
-@@ -1110,6 +1634,11 @@ private:
+@@ -1110,6 +1641,11 @@ private:
      // The key is a combination of definition name + the scope in which it was declared.
      flat_hash_map<std::tuple<std::string_view, const Scope*>, const syntax::SyntaxNode*>
          externDefMap;
@@ -1510,7 +1517,7 @@ index cf2ec0151e03963c32ef02f8c5de980822ca3814..d380634e8ca8c06bebf2492d22bfe55d
  
      // A list of syntax trees that were parsed for CLI parameter override expressions.
      std::vector<std::shared_ptr<syntax::SyntaxTree>> paramOverrideTrees;
-@@ -1139,6 +1668,23 @@ private:
+@@ -1139,6 +1675,23 @@ private:
      // The default library.
      std::unique_ptr<SourceLibrary> defaultLibMem;
      const SourceLibrary* defaultLibPtr;
@@ -7447,7 +7454,7 @@ index cb4f631f8f0fe237a9bf4b0212627f3069fc5721..fd031fc70bcacb4a0c873f52046874f7
                      d.coalesceCount = 1;
                  results.emplace_back(std::move(d));
 diff --git a/source/ast/Compilation.cpp b/source/ast/Compilation.cpp
-index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c690416e55 100644
+index e0a0da4294227df1c93afed6bbde341be927cd43..f60a28254ee955ed0d8f2c5d26708b1672043e64 100644
 --- a/source/ast/Compilation.cpp
 +++ b/source/ast/Compilation.cpp
 @@ -6,18 +6,25 @@
@@ -7929,24 +7936,17 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
      // Construct all built-in types.
      auto& bi = builtins::Builtins::Instance;
      bitType = &bi.bitType;
-@@ -101,70 +542,4263 @@ Compilation::Compilation(const Bag& options, const SourceLibrary* defaultLib) :
-     knownNetTypes[TokenKind::type##Keyword] = std::make_unique<NetType>( \
-         NetType::type, LexerFacts::getTokenKindText(TokenKind::type##Keyword), *logicType)
+@@ -97,74 +538,4267 @@ Compilation::Compilation(const Bag& options, const SourceLibrary* defaultLib) :
+     knownTypes[SyntaxKind::PropertyType] = propertyType;
+     knownTypes[SyntaxKind::Unknown] = errorType;
  
--    knownNetTypes.reserve(16);
--    MAKE_NETTYPE(Wire);
--    MAKE_NETTYPE(WAnd);
--    MAKE_NETTYPE(WOr);
--    MAKE_NETTYPE(Tri);
--    MAKE_NETTYPE(TriAnd);
--    MAKE_NETTYPE(TriOr);
--    MAKE_NETTYPE(Tri0);
--    MAKE_NETTYPE(Tri1);
--    MAKE_NETTYPE(TriReg);
--    MAKE_NETTYPE(Supply0);
--    MAKE_NETTYPE(Supply1);
--    MAKE_NETTYPE(UWire);
--    MAKE_NETTYPE(Interconnect);
+-#define MAKE_NETTYPE(type)                                               \
+-    knownNetTypes[TokenKind::type##Keyword] = std::make_unique<NetType>( \
+-        NetType::type, LexerFacts::getTokenKindText(TokenKind::type##Keyword), *logicType)
++#define MAKE_NETTYPE(type)                                               \
++    knownNetTypes[TokenKind::type##Keyword] = std::make_unique<NetType>( \
++        NetType::type, LexerFacts::getTokenKindText(TokenKind::type##Keyword), *logicType)
++
 +    knownNetTypes.reserve(16);
 +    MAKE_NETTYPE(Wire);
 +    MAKE_NETTYPE(WAnd);
@@ -12013,15 +12013,11 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +    auto it = importedBodyFrames.find(&body);
 +    return it == importedBodyFrames.end() ? body : *it->second;
 +}
- 
--    knownNetTypes[TokenKind::Unknown] = std::make_unique<NetType>(NetType::Unknown, "<error>",
--                                                                  *logicType);
--    wireNetType = knownNetTypes[TokenKind::WireKeyword].get();
++
 +bool Compilation::isImportedInstanceBody(const InstanceBodySymbol& body) const {
 +    return importedBodyViews.contains(&body);
 +}
- 
--#undef MAKE_NETTYPE
++
 +std::vector<std::string> Compilation::getImportedInstanceBodyPaths() const {
 +    std::vector<std::string> result;
 +    for (auto certificate : importedBodyCertificates)
@@ -12030,8 +12026,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +    result.erase(std::unique(result.begin(), result.end()), result.end());
 +    return result;
 +}
- 
--    root = std::make_unique<RootSymbol>(*this);
++
 +const InstanceBodySymbol* Compilation::getCanonicalInstanceBody(
 +    const InstanceSymbol& instance) const {
 +    if (auto found = importedBodyCanonicalInstances.find(&instance);
@@ -12040,10 +12035,20 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +    return instance.getCanonicalBody();
 +}
  
--    // Copy in all built-in system tasks, functions, and methods.
--    systemSubroutines = bi.systemSubroutines;
--    subroutineNameMap = bi.subroutineNameMap;
--    methodMap = bi.methodMap;
+-    knownNetTypes.reserve(16);
+-    MAKE_NETTYPE(Wire);
+-    MAKE_NETTYPE(WAnd);
+-    MAKE_NETTYPE(WOr);
+-    MAKE_NETTYPE(Tri);
+-    MAKE_NETTYPE(TriAnd);
+-    MAKE_NETTYPE(TriOr);
+-    MAKE_NETTYPE(Tri0);
+-    MAKE_NETTYPE(Tri1);
+-    MAKE_NETTYPE(TriReg);
+-    MAKE_NETTYPE(Supply0);
+-    MAKE_NETTYPE(Supply1);
+-    MAKE_NETTYPE(UWire);
+-    MAKE_NETTYPE(Interconnect);
 +void Compilation::noteDefinitionInstantiated(const DefinitionSymbol& definition,
 +                                             const Scope* scope) {
 +    if (trackBodyReferences && scope)
@@ -12076,9 +12081,9 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +        definition.noteInstantiated();
 +}
  
--    // Register the built-in std package.
--    stdPkg = &builtins::createStdPackage(*this);
--    packageMap.emplace(stdPkg->name, stdPkg);
+-    knownNetTypes[TokenKind::Unknown] = std::make_unique<NetType>(NetType::Unknown, "<error>",
+-                                                                  *logicType);
+-    wireNetType = knownNetTypes[TokenKind::WireKeyword].get();
 +size_t Compilation::getDefinitionInstanceCount(const DefinitionSymbol& definition) const {
 +    if (bodyQueryContext)
 +        return bodyQueryContext->getDefinitionInstanceCount(definition);
@@ -12089,8 +12094,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +    return definition.getInstanceCount();
 +}
  
--    // Register the built-in gate types.
--    builtins::registerGateTypes(*this);
+-#undef MAKE_NETTYPE
 +size_t Compilation::getDiagnosticDefinitionInstanceCount(const DefinitionSymbol& definition) const {
 +    if (bodyQueryContext)
 +        return bodyQueryContext->getDiagnosticDefinitionInstanceCount(definition);
@@ -12105,9 +12109,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +    return count;
 +}
  
--    // Register the default library.
--    if (defaultLibPtr) {
--        SLANG_ASSERT(defaultLibPtr->isDefault);
+-    root = std::make_unique<RootSymbol>(*this);
 +void Compilation::noteDefinitionBind(const DefinitionSymbol& definition,
 +                                     const BindDirectiveInfo& info) {
 +    SLANG_ASSERT(!isFrozen());
@@ -12117,24 +12119,27 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +    if (!importedDefinitions.contains(&definition)) {
 +        const_cast<DefinitionSymbol&>(definition).bindDirectives.push_back(info);
 +        return;
-     }
--    else {
--        defaultLibMem = std::make_unique<SourceLibrary>("work"s, INT_MAX);
--        defaultLibMem->isDefault = true;
--        defaultLibPtr = defaultLibMem.get();
++    }
 +    auto [it, inserted] = importedDefinitionBinds.try_emplace(&definition);
 +    if (inserted)
 +        it->second = definition.bindDirectives;
 +    it->second.push_back(info);
 +}
-+
+ 
+-    // Copy in all built-in system tasks, functions, and methods.
+-    systemSubroutines = bi.systemSubroutines;
+-    subroutineNameMap = bi.subroutineNameMap;
+-    methodMap = bi.methodMap;
 +std::span<const BindDirectiveInfo> Compilation::getDefinitionBinds(
 +    const DefinitionSymbol& definition) const {
 +    if (auto it = importedDefinitionBinds.find(&definition); it != importedDefinitionBinds.end())
 +        return it->second;
 +    return definition.bindDirectives;
 +}
-+
+ 
+-    // Register the built-in std package.
+-    stdPkg = &builtins::createStdPackage(*this);
+-    packageMap.emplace(stdPkg->name, stdPkg);
 +detail::ClassSpecializationState& Compilation::getImportedClassState(
 +    const GenericClassDefSymbol& symbol) {
 +    auto& state = importedClassStates[&symbol];
@@ -12142,7 +12147,9 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +        state = std::make_unique<detail::ClassSpecializationState>();
 +    return *state;
 +}
-+
+ 
+-    // Register the built-in gate types.
+-    builtins::registerGateTypes(*this);
 +std::vector<const Type*> Compilation::getImportedClassSpecializations() const {
 +    std::vector<const Type*> result = importedBodyClasses;
 +    for (const auto& [_, state] : importedClassStates)
@@ -12151,7 +12158,15 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +                result.push_back(type);
 +    return result;
 +}
-+
+ 
+-    // Register the default library.
+-    if (defaultLibPtr) {
+-        SLANG_ASSERT(defaultLibPtr->isDefault);
+-    }
+-    else {
+-        defaultLibMem = std::make_unique<SourceLibrary>("work"s, INT_MAX);
+-        defaultLibMem->isDefault = true;
+-        defaultLibPtr = defaultLibMem.get();
 +const detail::ClassSpecializationState* Compilation::findRetainedBodyClassState(
 +    const GenericClassDefSymbol& symbol) const {
 +    if (bodyQueryContext && bodyQueryContext->isElaborated()) {
@@ -13255,11 +13270,59 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
  
              searchScope = searchScope->asSymbol().getParentScope();
          } while (searchScope);
-@@ -1437,27 +6721,317 @@ const SyntaxNode* Compilation::getExternDefinition(std::string_view name,
+@@ -1437,27 +6721,348 @@ const SyntaxNode* Compilation::getExternDefinition(std::string_view name,
      return nullptr;
  }
  
 -void Compilation::noteReference(const SyntaxNode& node, bool isLValue) {
++void Compilation::ReferenceOrigins::record(const Scope& origin, bool isLValue) {
++    const Flags usage{!isLValue, isLValue};
++    auto combine = [&](Flags& flags) {
++        flags.first |= usage.first;
++        flags.second |= usage.second;
++    };
++    if (auto* indexed = std::get_if<Indexed>(&contributions)) {
++        combine((*indexed)[&origin]);
++        return;
++    }
++    auto& entries = std::get<Inline>(contributions);
++    auto found = std::ranges::find(entries, &origin, &Inline::value_type::first);
++    if (found != entries.end()) {
++        combine(found->second);
++        return;
++    }
++    // Shared syntax can have thousands of distinct instances of a subroutine.
++    // Bound linear lookup while keeping the usual one- or two-origin case inline.
++    constexpr size_t maxLinearOrigins = 8;
++    if (entries.size() < maxLinearOrigins) {
++        entries.emplace_back(&origin, usage);
++        return;
++    }
++    Indexed indexed;
++    indexed.reserve(maxLinearOrigins * 2);
++    for (const auto& [scope, flags] : entries)
++        indexed.emplace(scope, flags);
++    indexed.emplace(&origin, usage);
++    contributions.emplace<Indexed>(std::move(indexed));
++}
++
++template<typename TPredicate>
++Compilation::ReferenceOrigins::Flags Compilation::ReferenceOrigins::getUsage(
++    TPredicate&& include) const {
++    return std::visit([&](const auto& entries) {
++        Flags result = fixed;
++        for (const auto& [origin, usage] : entries) {
++            if (include(*origin)) {
++                result.first |= usage.first;
++                result.second |= usage.second;
++            }
++            if (result.first && result.second)
++                break;
++        }
++        return result;
++    }, contributions);
++}
++
 +void Compilation::noteReference(const SyntaxNode& node, bool isLValue, const Scope* origin) {
 +    if (bodyQueryReferenceTarget && bodyQueryReferenceTarget != this) {
 +        bodyQueryReferenceTarget->noteReference(node, isLValue, origin);
@@ -13315,21 +13378,9 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +                    entry->second.fixed.second |= exported->second.second;
 +                }
 +        }
-+        auto record = [&](auto& origins, auto* origin) {
-+            auto found = std::ranges::find_if(origins, [&](const auto& value) {
-+                return value.first == origin;
-+            });
-+            if (found == origins.end())
-+                origins.emplace_back(origin, std::pair<bool, bool>{!isLValue, isLValue});
-+            else {
-+                found->second.first |= !isLValue;
-+                found->second.second |= isLValue;
-+            }
-+        };
-+        if (body)
-+            record(entry->second.bodies, body);
-+        else
-+            record(entry->second.classes, enclosingClass);
++        const Scope& contributingScope = body ? static_cast<const Scope&>(*body)
++                                              : static_cast<const Scope&>(*enclosingClass);
++        entry->second.record(contributingScope, isLValue);
 +    }
  }
  
@@ -13517,17 +13568,12 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +                if (&compilation == this && (!bodies.empty() || !classes.empty())) {
 +                    if (auto found = referenceOriginStatus.find(node);
 +                        found != referenceOriginStatus.end()) {
-+                        usage = found->second.fixed;
-+                        for (auto [origin, contribution] : found->second.classes)
-+                            if (!excludedClass(origin)) {
-+                                usage.first |= contribution.first;
-+                                usage.second |= contribution.second;
-+                            }
-+                        for (auto [origin, contribution] : found->second.bodies)
-+                            if (!excludedBody(origin)) {
-+                                usage.first |= contribution.first;
-+                                usage.second |= contribution.second;
-+                            }
++                        usage = found->second.getUsage([&](const Scope& origin) {
++                            const auto& symbol = origin.asSymbol();
++                            if (auto body = symbol.as_if<SubroutineSymbol>())
++                                return !excludedBody(body);
++                            return !excludedClass(&symbol.as<ClassType>());
++                        });
 +                    }
 +                }
 +                auto& combined = result[node];
@@ -13582,7 +13628,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
  }
  
  const NameSyntax& Compilation::parseName(std::string_view name) {
-@@ -1489,7 +7063,66 @@ CompilationUnitSymbol& Compilation::createScriptScope() {
+@@ -1489,7 +7094,66 @@ CompilationUnitSymbol& Compilation::createScriptScope() {
      return *unit;
  }
  
@@ -13650,7 +13696,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
      SLANG_ASSERT(!isFrozen());
  
      // Make sure our root is created. It's possible that this results in a fatal
-@@ -1499,20 +7132,59 @@ void Compilation::elaborate() {
+@@ -1499,20 +7163,59 @@ void Compilation::elaborate() {
      if (sawFatalError)
          return;
  
@@ -13713,7 +13759,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
      // Note for the following checks here: anything that depends on a list
      // stored in the compilation object should think carefully about taking
      // a copy of that list first before iterating over it, because your check
-@@ -1539,10 +7211,12 @@ void Compilation::elaborate() {
+@@ -1539,10 +7242,12 @@ void Compilation::elaborate() {
      // Double check any bind directives for correctness. These were already
      // resolved prior to full elaboration but their diagnostics were not
      // issued so we need to check again.
@@ -13730,7 +13776,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
      }
  
      // Report any lingering name conflicts.
-@@ -1659,14 +7333,524 @@ const Diagnostics& Compilation::getParseDiagnostics() {
+@@ -1659,14 +7364,516 @@ const Diagnostics& Compilation::getParseDiagnostics() {
      return *cachedParseDiagnostics;
  }
  
@@ -14088,17 +14134,9 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
 +                    poll();
 +                    if (auto found = context->referenceOriginStatus.find(node);
 +                        found != context->referenceOriginStatus.end()) {
-+                        usage = found->second.fixed;
-+                        for (auto [origin, flags] : found->second.classes)
-+                            if (!omit(*origin)) {
-+                                usage.first |= flags.first;
-+                                usage.second |= flags.second;
-+                            }
-+                        for (auto [origin, flags] : found->second.bodies)
-+                            if (!omit(*origin)) {
-+                                usage.first |= flags.first;
-+                                usage.second |= flags.second;
-+                            }
++                        usage = found->second.getUsage([&](const Scope& origin) {
++                            return !omit(origin);
++                        });
 +                    }
 +                    auto key = node;
 +                    if (!replacedBodies.empty() && node == bindingScope.asSymbol().getSyntax() &&
@@ -14258,7 +14296,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
      return *cachedSemanticDiagnostics;
  }
  
-@@ -1765,7 +7949,16 @@ Diagnostic& Compilation::addDiag(Diagnostic diag) {
+@@ -1765,7 +7972,16 @@ Diagnostic& Compilation::addDiag(Diagnostic diag) {
      if (activeCapture)
          return activeCapture->add(std::move(diag), isNew);
  
@@ -14276,7 +14314,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
      if (isNew && isError)
          numErrors++;
  
-@@ -1793,17 +7986,53 @@ const ImplicitTypeSyntax& Compilation::createEmptyTypeSyntax(SourceLocation loc)
+@@ -1793,17 +8009,53 @@ const ImplicitTypeSyntax& Compilation::createEmptyTypeSyntax(SourceLocation loc)
                                          Token(*this, TokenKind::Placeholder, {}, {}, loc));
  }
  
@@ -14333,7 +14371,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
  }
  
  const Type& Compilation::getType(SyntaxKind typeKind) const {
-@@ -1894,7 +8123,7 @@ void Compilation::parseParamOverrides(
+@@ -1894,7 +8146,7 @@ void Compilation::parseParamOverrides(
                              ExpressionSyntax::isKind(treeRoot.kind)) {
  
                              paramOverrideTrees.push_back(std::move(tree));
@@ -14342,7 +14380,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
                                                        ConstantValue{},
                                                        &treeRoot.as<ExpressionSyntax>(), nullptr});
                              continue;
-@@ -2021,7 +8250,19 @@ void Compilation::checkDPIMethods(std::span<const SubroutineSymbol* const> dpiIm
+@@ -2021,7 +8273,19 @@ void Compilation::checkDPIMethods(std::span<const SubroutineSymbol* const> dpiIm
              continue;
          }
  
@@ -14363,7 +14401,7 @@ index e0a0da4294227df1c93afed6bbde341be927cd43..5467c07051ecfa7ef897d7700d0699c6
              auto& diag = scope->addDiag(diag::DPIExportDifferentScope, syntax->name.range());
              diag.addNote(diag::NoteDeclarationHere, sub.location);
              continue;
-@@ -2215,6 +8456,8 @@ void Compilation::resolveBindTargets(const BindDirectiveSyntax& syntax, const Sc
+@@ -2215,6 +8479,8 @@ void Compilation::resolveBindTargets(const BindDirectiveSyntax& syntax, const Sc
      }
      else {
          LookupResult result;
@@ -20121,6 +20159,42 @@ index 3fa297e9c399e3143a30eeebacbcd569f3f30159..b221a21f76c87638b96dde4eb9a6e1f1
      auto byOffset = std::ranges::lower_bound(mappings, fileLoc.offset(), {},
                                               &DiagnosticMapping::offset);
      if (byOffset == mappings.begin())
+diff --git a/source/diagnostics/Diagnostics.cpp b/source/diagnostics/Diagnostics.cpp
+index cfa1a62ed74b04a21ae0d56a7fdb0889975b18f9..ff2c29587dafb09b4965ce761f48638334f0317f 100644
+--- a/source/diagnostics/Diagnostics.cpp
++++ b/source/diagnostics/Diagnostics.cpp
+@@ -153,21 +153,21 @@ Diagnostic& Diagnostics::add(const ast::Symbol& source, DiagCode code, SourceRan
+ }
+ 
+ void Diagnostics::sort(const SourceManager& sourceManager) {
+-    auto compare = [&sourceManager](auto& x, auto& y) {
++    auto compare = [&sourceManager](const Diagnostic& x, const Diagnostic& y) {
+         SourceLocation xl = sourceManager.getFullyExpandedLoc(x.location);
+         SourceLocation yl = sourceManager.getFullyExpandedLoc(y.location);
+ 
+         auto xb = sourceManager.getSortKey(xl.buffer());
+         auto yb = sourceManager.getSortKey(yl.buffer());
+-        if (xb < yb)
+-            return true;
+-        if (xb == yb) {
+-            if (xl.offset() < yl.offset())
+-                return true;
+-            if (xl == yl)
+-                return x.code < y.code;
+-        }
+-        return false;
++        if (xb != yb)
++            return xb < yb;
++        if (xl.offset() != yl.offset())
++            return xl.offset() < yl.offset();
++        // Retained diagnostics and a replacement buffer can share a sort key.
++        // Break the tie before comparing codes to keep equivalence transitive.
++        if (xl.buffer() != yl.buffer())
++            return xl.buffer() < yl.buffer();
++        return x.code < y.code;
+     };
+ 
+     std::ranges::stable_sort(*this, compare);
 diff --git a/source/driver/CompatSettings.cpp b/source/driver/CompatSettings.cpp
 index f814eab492efe6e0663d2c1d7e76c6c1bf222742..3ffbd8a429e664b9f93441c4ab16be0129ccbf37 100644
 --- a/source/driver/CompatSettings.cpp
@@ -28850,10 +28924,10 @@ index 3cc9c1759f071f94f618dcf62193d721e699dd71..3c0085328d2a78eb62c344191c8920b7
 +}
 diff --git a/tests/unittests/SourceSnapshotTests.cpp b/tests/unittests/SourceSnapshotTests.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..543bb1fb89cd712fb32d35b99b690129b12d9116
+index 0000000000000000000000000000000000000000..2360226068042e84ba25ffcf43953c0b28d6ca71
 --- /dev/null
 +++ b/tests/unittests/SourceSnapshotTests.cpp
-@@ -0,0 +1,2149 @@
+@@ -0,0 +1,2175 @@
 +// SPDX-License-Identifier: MIT
 +#include "Test.h"
 +#include "slang/ast/symbols/CompilationUnitSymbols.h"
@@ -28872,6 +28946,32 @@ index 0000000000000000000000000000000000000000..543bb1fb89cd712fb32d35b99b690129
 +#include "slang/syntax/AllSyntax.h"
 +#include "slang/text/SourceManager.h"
 +#include "slang/util/String.h"
++
++TEST_CASE("Diagnostics sort consistently across revisions with a shared sort key",
++          "[source-snapshot][diagnostics]") {
++    SourceManager sm;
++    const auto original = sm.assignText("shared-sort-key.sv", "old\n");
++    auto pin = sm.retainBuffers({&original.id, 1});
++    SmallVector<char> replacement{'n', 'e', 'w', '\n', '\0'};
++    const auto updated = sm.replaceBuffer(original.id, std::move(replacement));
++    REQUIRE(original.id != updated.id);
++    REQUIRE(sm.getSortKey(original.id) == sm.getSortKey(updated.id));
++
++    const SourceLocation oldLoc(original.id, 1);
++    const SourceLocation newLoc(updated.id, 1);
++    constexpr DiagCode low(DiagSubsystem::General, 1);
++    constexpr DiagCode high(DiagSubsystem::General, 2);
++    Diagnostics diagnostics;
++    diagnostics.add(high, oldLoc);
++    diagnostics.add(low, newLoc);
++    diagnostics.add(low, oldLoc);
++    diagnostics.sort(sm);
++    CHECK(diagnostics[0].location == oldLoc);
++    CHECK(diagnostics[0].code == low);
++    CHECK(diagnostics[1].location == oldLoc);
++    CHECK(diagnostics[1].code == high);
++    CHECK(diagnostics[2].location == newLoc);
++}
 +
 +TEST_CASE("Native buffer pins keep replaced source locations readable until final release",
 +          "[source-snapshot][native-buffer-pin]") {
@@ -31005,10 +31105,10 @@ index 0000000000000000000000000000000000000000..543bb1fb89cd712fb32d35b99b690129
 +}
 diff --git a/tests/unittests/analysis/AnalysisQueryTests.cpp b/tests/unittests/analysis/AnalysisQueryTests.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..97beaf7262ea2462db260cc32f86ddf1b924b2e1
+index 0000000000000000000000000000000000000000..19f47edfd3922cd906cba0fba75e2dc9da745c1f
 --- /dev/null
 +++ b/tests/unittests/analysis/AnalysisQueryTests.cpp
-@@ -0,0 +1,1657 @@
+@@ -0,0 +1,1704 @@
 +// SPDX-FileCopyrightText: Michael Popoloski
 +// SPDX-License-Identifier: MIT
 +
@@ -31439,6 +31539,53 @@ index 0000000000000000000000000000000000000000..97beaf7262ea2462db260cc32f86ddf1
 +    CHECK(owner->getTotalBytesAllocated() == oldBytes);
 +    edited.unfreeze();
 +    owner->unfreeze();
++}
++
++TEST_CASE("Replicated bodies keep individual reference contributions", "[body-reference-origin]") {
++    auto tree = SyntaxTree::fromText(R"(
++package shared;
++  int sampled, assigned, fixed_use;
++endpackage
++module replica #(parameter int Index=0);
++  function automatic int step();
++    shared::assigned = shared::sampled + Index;
++    return shared::fixed_use + shared::assigned;
++  endfunction
++  int result;
++  initial result = step();
++endmodule
++module top;
++  for (genvar i=0; i<16; ++i) begin : group
++    replica #(.Index(i)) node();
++  end
++  int outside;
++  initial outside = shared::fixed_use;
++endmodule
++)");
++    CompilationOptions options;
++    options.flags |= CompilationFlags::TrackSubroutineBodyDependencies;
++    Compilation compilation(options);
++    compilation.addSyntaxTree(tree);
++    NO_COMPILATION_ERRORS;
++
++    const auto& package = *compilation.getPackage("shared");
++    const auto& top = compilation.getRoot().topInstances.front()->body;
++    const auto& group = top.find<GenerateBlockArraySymbol>("group");
++    std::vector<const SubroutineSymbol*> bodies;
++    for (const auto* entry : group.entries)
++        bodies.push_back(&entry->find<InstanceSymbol>("node").body.find<SubroutineSymbol>("step"));
++    REQUIRE(bodies.size() == 16);
++    const auto usage = [&](std::span<const SubroutineSymbol* const> excluded, std::string_view name) {
++        auto remaining = compilation.getReferenceUsageExcludingBodies(excluded);
++        REQUIRE(remaining);
++        return remaining->at(package.find(name)->getSyntax());
++    };
++    const auto allButOne = std::span(bodies).last(15);
++    CHECK(usage(allButOne, "sampled") == std::pair{true, false});
++    CHECK(usage(allButOne, "assigned") == std::pair{true, true});
++    CHECK(usage(bodies, "sampled") == std::pair{false, false});
++    CHECK(usage(bodies, "assigned") == std::pair{false, false});
++    CHECK(usage(bodies, "fixed_use") == std::pair{true, false});
 +}
 +
 +TEST_CASE("Body reference provenance preserves signatures and independent uses",

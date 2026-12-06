@@ -3626,6 +3626,8 @@ rfl::Generic ServerDriver::scopeLibraryStatus() const {
     };
     const auto& library = m_trustedScopes;
     const auto bodies = m_scopeBodies ? m_scopeBodies->status() : ScopeBodyCache::Stats{};
+    auto sharedRoots = comp ? comp->lastModelSharedRoots() : std::vector<std::string>{};
+    const auto sharedRootCount = sharedRoots.size();
     const auto config = m_config.frozenSources.value().value_or(Config::FrozenSourcesConfig{});
     const auto syntaxLimit = m_config.syntaxPrefixBudgetMiB();
     const auto& preparation = library && library->preparationReport
@@ -3649,17 +3651,17 @@ rfl::Generic ServerDriver::scopeLibraryStatus() const {
                library ? library->packages : std::vector<std::string>{},
                library ? library->definitions : std::vector<std::string>{},
                library && library->hasUnitDeclarations, m_scopeInstanceSelections,
-               comp ? comp->lastModelSharedRoots() : std::vector<std::string>{},
+               std::move(sharedRoots),
                comp ? comp->lastModelLibraryImport() : TrustedImportStatus{},
                comp && comp->hasCurrentModel(),
-               comp && !comp->lastModelSharedRoots().empty(),
+               sharedRootCount != 0,
                bodies, m_scopeReason,
                preparation ? *preparation : ScopePreparationReport{},
                preparation ? preparation->chargedBytes() : 0,
                std::move(nativeRemainders),
                Coverage{config.packages.value(), config.modules.value(), config.instances.value(),
                    preparation ? preparation->preparedDeclarations : 0,
-                   bodies.retainedRoots.size(), comp ? comp->lastModelSharedRoots().size() : 0},
+                   bodies.retainedRoots.size(), sharedRootCount},
                SyntaxReplay{m_config.experimentalSyntaxPrefixCache.value(), !syntaxLimit,
                    uint64_t(syntaxLimit.value_or(0)) * 1024 * 1024,
                    m_syntaxPrefixBytes, m_pendingSyntaxRoots, m_syntaxPrefixRoots,
